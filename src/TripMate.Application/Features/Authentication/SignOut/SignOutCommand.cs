@@ -4,36 +4,61 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.Authentication.SignOut;
 
-public sealed record SignOutCommand(string? RefreshToken) : IRequest<Result>;
+public sealed record SignOutCommand(
+    string? RefreshToken,
+    string Platform = "Mobile",
+    string? TraceId = null,
+    string? ClientIp = null) : IRequest<Result<bool>>;
 
 public sealed class SignOutCommandHandler(
     IApplicationDbContext dbContext,
     IJwtTokenService jwtTokenService,
     IDateTimeProvider dateTimeProvider)
-    : IRequestHandler<SignOutCommand, Result>
+    : IRequestHandler<SignOutCommand, Result<bool>>
 {
-    public async Task<Result> Handle(SignOutCommand request, CancellationToken cancellationToken)
+    public Task<Result<bool>> Handle(SignOutCommand request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+        var now = dateTimeProvider.UtcNow;
+
+        return dbContext.ExecuteInTransactionAsync(async transactionCancellationToken =>
         {
-            return Result.Success();
-        }
+            string? tokenHash = null;
+            RefreshToken? session = null;
 
-        var tokenHash = jwtTokenService.HashRefreshToken(request.RefreshToken);
-        var session = await dbContext.RefreshTokens
-            .FirstOrDefaultAsync(token => token.TokenHash == tokenHash, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(request.RefreshToken))
+            {
+                tokenHash = jwtTokenService.HashRefreshToken(request.RefreshToken);
+                session = await dbContext.RefreshTokens
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(
+                        token => token.TokenHash == tokenHash,
+                        transactionCancellationToken);
+            }
 
-        if (session is null || session.RevokedAtUtc is not null)
-        {
-            return Result.Success();
-        }
+            var revokedCount = tokenHash is null
+                ? 0
+                : await dbContext.RevokeRefreshTokenAsync(
+                    tokenHash,
+                    now,
+                    transactionCancellationToken);
 
-        session.RevokedAtUtc = dateTimeProvider.UtcNow;
-        await dbContext.SaveChangesAsync(cancellationToken);
+            if (revokedCount == 1)
+            {
+                dbContext.AuditLogs.Add(AuditLog.CreateSignOut(
+                    session!.UserId,
+                    session.Id,
+                    now,
+                    request.Platform,
+                    request.TraceId,
+                    request.ClientIp));
+                await dbContext.SaveChangesAsync(transactionCancellationToken);
+            }
 
-        return Result.Success();
+            return Result.Success(true);
+        }, cancellationToken);
     }
 }
