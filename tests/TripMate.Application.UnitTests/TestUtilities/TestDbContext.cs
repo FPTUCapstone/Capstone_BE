@@ -93,6 +93,8 @@ public class TestDbContext(
 
     public DbSet<ServiceProvider> ServiceProviders => Set<ServiceProvider>();
 
+    public DbSet<ProviderPoiLink> ProviderPoiLinks => Set<ProviderPoiLink>();
+
     public DbSet<CommercialService> CommercialServices => Set<CommercialService>();
 
     public DbSet<Voucher> Vouchers => Set<Voucher>();
