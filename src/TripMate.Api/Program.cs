@@ -46,6 +46,7 @@ try
     builder.Services.AddDevTourSearch(builder.Configuration, builder.Environment);
     builder.Services.AddSignalR();
     builder.Services.AddScoped<TripMate.Application.Features.DirectChat.IDirectChatNotifier, SignalRDirectChatNotifier>();
+    builder.Services.AddScoped<TripMate.Application.Features.ChatGroups.IChatGroupNotifier, SignalRChatGroupNotifier>();
     builder.Services.AddSingleton<IWeatherSafetyReviewNotifier, SignalRWeatherSafetyReviewNotifier>();
     builder.Services.AddSingleton<IInAppNotificationNotifier, SignalRInAppNotificationNotifier>();
 
