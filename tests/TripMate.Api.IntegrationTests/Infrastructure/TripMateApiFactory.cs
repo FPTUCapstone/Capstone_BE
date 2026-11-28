@@ -165,6 +165,7 @@ public sealed class TripMateApiFactory(
                             is "TripMate.Infrastructure.Services.TourMediaCleanupBackgroundService"
                             or "TripMate.Infrastructure.Services.TravelerAvatarCleanupBackgroundService"
                             or "TripMate.Infrastructure.Services.PendingBookingExpiryBackgroundService"
+                            or "TripMate.Infrastructure.Services.VoucherExpirationTrackerBackgroundService"
                             or "TripMate.Infrastructure.Services.UserAdministrationNotificationDeliveryBackgroundService"
                             or "TripMate.Infrastructure.Services.TourApprovalNoticeDeliveryBackgroundService"
                             or "TripMate.Infrastructure.Services.RefundProcessingBackgroundService"
@@ -752,6 +753,21 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
 
     public Task<int> RevokeActiveTicketQrCodesAsync(long bookingId, DateTimeOffset revokedAtUtc,
         CancellationToken cancellationToken) => Task.FromResult(0);
+
+    public List<string> FinalizedAvatarReservations { get; } = [];
+    public List<string> QueuedAvatarCleanups { get; } = [];
+
+    public Task FinalizeTravelerAvatarReservationAsync(string publicId, CancellationToken cancellationToken)
+    {
+        FinalizedAvatarReservations.Add(publicId);
+        return Task.CompletedTask;
+    }
+
+    public Task EnqueueTravelerAvatarCleanupAsync(string publicId, DateTimeOffset nowUtc, CancellationToken cancellationToken)
+    {
+        QueuedAvatarCleanups.Add(publicId);
+        return Task.CompletedTask;
+    }
 
     public void ClearTrackedEntities() => ChangeTracker.Clear();
 

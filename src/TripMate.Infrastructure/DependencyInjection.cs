@@ -89,7 +89,7 @@ public static class DependencyInjection
         services.AddScoped<TripMate.Application.Features.Operator.Contracts.OperatorContractWorkflow>();
         services.AddScoped<TripMate.Application.Features.Operator.Contracts.Common.IContractSignatureImageInspector, TripMate.Infrastructure.Contracts.ContractSignatureImageInspector>();
         services.AddScoped<TripMate.Application.Features.Operator.Contracts.Common.IContractPdfSignatureStamper, TripMate.Infrastructure.Contracts.ContractPdfSignatureStamper>();
-        services.AddScoped<TripMate.Application.Features.Operator.Contracts.Common.IOperatorContractDocumentComposer, TripMate.Infrastructure.Contracts.OperatorContractDocumentComposer>();
+        services.AddScoped<TripMate.Application.Features.Operator.Contracts.Common.IOperatorContractDocumentComposer, TripMate.Infrastructure.Contracts.PdfAcroFormContractDocumentComposer>();
         services.AddScoped<TripMate.Application.Features.Operator.Contracts.Common.IOperatorContractOtpProtector>(provider =>
             new TripMate.Infrastructure.Contracts.OperatorContractOtpProtector(() => provider.GetRequiredService<IOtpProtectionService>()));
         services.AddScoped<TripMate.Application.Features.Operator.Contracts.Common.IOperatorContractOtpEmailSender>(provider =>
@@ -98,23 +98,20 @@ public static class DependencyInjection
             services.AddHostedService<OperatorContractPreparationBackgroundService>();
         services.Configure<ContractTemplateArtifactOptions>(configuration.GetSection("ContractTemplates:Artifacts"));
         services.Configure<ContractTemplateRendererOptions>(configuration.GetSection("ContractTemplates:Renderer"));
-        services.AddScoped<IContractTemplateDocumentProcessor, DocxContractTemplateProcessor>();
+        services.AddScoped<IContractTemplateDocumentProcessor, PdfAcroFormContractTemplateProcessor>();
         services.AddScoped<IContractTemplateArtifactStorage, PrivateContractTemplateArtifactStorage>();
-        services.AddHttpClient<RemoteContractTemplateRenderer>()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
-        services.AddScoped<IContractTemplatePdfRenderer>(provider =>
-            !string.IsNullOrWhiteSpace(configuration["ContractTemplates:Renderer:RemoteEndpoint"])
-                ? provider.GetRequiredService<RemoteContractTemplateRenderer>()
-                : string.IsNullOrWhiteSpace(configuration["ContractTemplates:Renderer:DockerImage"])
-                ? new LibreOfficeContractTemplateRenderer(provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ContractTemplateRendererOptions>>())
-                : new DockerContractTemplateRenderer(provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ContractTemplateRendererOptions>>()));
+        services.AddScoped<IContractTemplatePdfRenderer, PdfAcroFormContractTemplateRenderer>();
         services.AddScoped<ContractTemplateWorkflow>();
         if (configuration.GetValue<bool>("ContractTemplates:PreviewWorkerEnabled"))
             services.AddHostedService<ContractTemplatePreviewBackgroundService>();
         // Database-first: the schema is owned by database/tripmate_schema_v7.sql, applied via
         // database/apply-schema.sh. This context only maps to it — no EF Core migrations here.
-        services.AddDbContext<ApplicationDbContext>(options =>
-            options.UseSqlServer(configuration.GetConnectionString("Default")));
+        services.AddSingleton(sp =>
+            new InAppNotificationChangeInterceptor(sp.GetService<IInAppNotificationNotifier>()));
+        services.AddDbContext<ApplicationDbContext>((sp, options) =>
+            options
+                .UseSqlServer(configuration.GetConnectionString("Default"))
+                .AddInterceptors(sp.GetRequiredService<InAppNotificationChangeInterceptor>()));
 
         services.AddScoped<IApplicationDbContext>(sp =>
             sp.GetRequiredService<ApplicationDbContext>());
@@ -373,6 +370,8 @@ public static class DependencyInjection
         services.AddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IOptions<TourBookingOptions>>().Value);
         services.AddHostedService<PendingBookingExpiryBackgroundService>();
+        services.AddScoped<TripMate.Application.Features.Coupons.Lifecycle.VoucherExpirationTrackerProcessor>();
+        services.AddHostedService<VoucherExpirationTrackerBackgroundService>();
 
         services.AddOptions<RefundProcessingOptions>()
             .Bind(configuration.GetSection(RefundProcessingOptions.SectionName))
