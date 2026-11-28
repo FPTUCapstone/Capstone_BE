@@ -47,6 +47,7 @@ public class SignOutCommandHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         (await db.RefreshTokens.SingleAsync()).RevokedAtUtc.Should().BeNull();
+        (await db.Users.SingleAsync(candidate => candidate.Id == user.Id)).SessionVersion.Should().Be(0);
         (await db.AuditLogs.AnyAsync()).Should().BeFalse();
     }
 
@@ -65,6 +66,7 @@ public class SignOutCommandHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         (await db.RefreshTokens.SingleAsync()).RevokedAtUtc.Should().Be(firstRevokedAt);
+        (await db.Users.SingleAsync(candidate => candidate.Id == user.Id)).SessionVersion.Should().Be(0);
         (await db.AuditLogs.AnyAsync()).Should().BeFalse();
     }
 
@@ -102,6 +104,7 @@ public class SignOutCommandHandlerTests
         persistedUser.CreatedAtUtc.Should().Be(_clock.UtcNow.AddDays(-30));
         persistedUser.UpdatedAtUtc.Should().Be(_clock.UtcNow.AddDays(-1));
         persistedUser.LastLoginAtUtc.Should().Be(_clock.UtcNow.AddHours(-2));
+        persistedUser.SessionVersion.Should().Be(1);
         db.TransactionExecutionCount.Should().Be(1);
     }
 

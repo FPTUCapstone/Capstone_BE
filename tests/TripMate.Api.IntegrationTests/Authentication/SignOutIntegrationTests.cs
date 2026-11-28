@@ -255,7 +255,7 @@ public class SignOutIntegrationTests
     }
 
     [Fact]
-    public async Task Post_WebLogout_SaveChangesThrows_Returns500PreservesCookieAndDoesNotLogSecrets()
+    public async Task Post_WebLogout_SaveChangesThrows_Returns500DeletesCookieAndDoesNotLogSecrets()
     {
         var interceptor = new ToggleSaveChangesFailureInterceptor();
         await using var factory = new TripMateApiFactory(saveChangesInterceptor: interceptor);
@@ -286,9 +286,8 @@ public class SignOutIntegrationTests
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         problem.GetProperty("status").GetInt32().Should().Be(500);
         problem.GetProperty("title").GetString().Should().Be("An unexpected error occurred.");
-        response.Headers.TryGetValues("Set-Cookie", out _)
-            .Should()
-            .BeFalse("a persistence failure must preserve the refresh cookie for retry");
+        // BR-13: a persistence failure must still clear the browser credential.
+        AssertDeletionCookie(response);
         interceptor.FaultCount.Should().Be(1);
 
         var logged = await ReadLogUntil(
