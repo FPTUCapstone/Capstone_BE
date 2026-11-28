@@ -7,6 +7,7 @@ public static class AuditActionTypes
     public const string AdministrationAccessDenied = "ADMINISTRATION_ACCESS_DENIED";
     public const string RouteCreate = "ROUTE_CREATE";
     public const string PoiCreate = "POI_CREATE";
+    public const string PoiUpdate = "POI_UPDATE";
     public const string PoiDeactivated = "POI_DEACTIVATED";
 
     public const string OperatorApplicationApprove = "ApproveOperatorApplication";

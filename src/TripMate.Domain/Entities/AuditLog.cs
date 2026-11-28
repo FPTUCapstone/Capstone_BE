@@ -187,6 +187,44 @@ public class AuditLog : BaseEntity
             result: AuditOutcome.Success);
     }
 
+    public static AuditLog CreatePoiUpdated(
+        long actorUserId,
+        long pointOfInterestId,
+        string beforeData,
+        string afterData,
+        DateTimeOffset createdAtUtc)
+    {
+        if (actorUserId <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(actorUserId));
+        }
+
+        if (pointOfInterestId <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pointOfInterestId));
+        }
+
+        if (string.IsNullOrWhiteSpace(beforeData))
+        {
+            throw new ArgumentException("Audit data is required.", nameof(beforeData));
+        }
+
+        if (string.IsNullOrWhiteSpace(afterData))
+        {
+            throw new ArgumentException("Audit data is required.", nameof(afterData));
+        }
+
+        return CreateRecordedOutcome(
+            actorUserId: actorUserId,
+            actionType: AuditActionTypes.PoiUpdate,
+            affectedEntity: AuditEntityTypes.PointOfInterest,
+            affectedEntityId: pointOfInterestId,
+            createdAtUtc: createdAtUtc,
+            beforeData: beforeData,
+            afterData: afterData,
+            result: AuditOutcome.Success);
+    }
+
     public static AuditLog CreateOperatorApplicationApproved(
         long actorUserId,
         long operatorUserId,
