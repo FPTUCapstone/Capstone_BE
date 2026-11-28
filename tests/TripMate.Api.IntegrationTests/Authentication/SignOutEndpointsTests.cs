@@ -105,7 +105,7 @@ public class SignOutEndpointsTests
     }
 
     [Fact]
-    public async Task WebLogout_WhenPersistenceFails_PreservesCredentialForSuccessfulRetry()
+    public async Task WebLogout_WhenPersistenceFails_StillDeletesCookieAndRetryRevokes()
     {
         var failureInterceptor = new FailNextSaveChangesInterceptor();
         await using var factory = new TripMateApiFactory(dbInterceptor: failureInterceptor);
@@ -120,7 +120,9 @@ public class SignOutEndpointsTests
 
         failedResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         failedResponse.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
-        failedResponse.Headers.Contains("Set-Cookie").Should().BeFalse();
+        // BR-13: the browser must lose its refresh credential even when server-side revoke fails,
+        // otherwise a reload silently restores the signed-out session.
+        AssertDeletesRefreshCookie(failedResponse);
         await factory.WithDbContextAsync(async db =>
         {
             (await db.RefreshTokens.SingleAsync(token => token.TokenHash == tokenHash))
@@ -165,6 +167,56 @@ public class SignOutEndpointsTests
             (await db.AuditLogs.SingleAsync()).ActionType.Should().Be(AuditActionTypes.AuthSignOut);
             return true;
         });
+    }
+
+    [Fact]
+    public async Task MobileLogout_ActiveSession_ImmediatelyRejectsSignedOutAccessToken()
+    {
+        await using var factory = new TripMateApiFactory(authenticationMode: ApiTestAuthenticationMode.JwtBearer);
+        const string rawToken = "mobile-jwt-revoke-refresh";
+        var (userId, _) = await SeedSessionsAsync(factory, rawToken, includeSecondUser: false);
+        var accessToken = await IssueAccessTokenAsync(factory, userId);
+
+        using var protectedClient = factory.CreateJwtClient(accessToken);
+        (await protectedClient.GetAsync("/api/v1/traveler/profile"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var logoutClient = factory.CreateClient();
+        var logoutResponse = await logoutClient.PostAsJsonAsync(
+            "/api/v1/auth/logout",
+            new { refreshToken = rawToken });
+        logoutResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var afterLogoutResponse = await protectedClient.GetAsync("/api/v1/traveler/profile");
+        afterLogoutResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task WebLogout_ActiveSession_ImmediatelyRejectsSignedOutAccessToken()
+    {
+        await using var factory = new TripMateApiFactory(authenticationMode: ApiTestAuthenticationMode.JwtBearer);
+        const string rawToken = "web-jwt-revoke-refresh";
+        var (userId, _) = await SeedSessionsAsync(factory, rawToken, includeSecondUser: false);
+        var accessToken = await IssueAccessTokenAsync(factory, userId);
+
+        using var protectedClient = factory.CreateJwtClient(accessToken);
+        (await protectedClient.GetAsync("/api/v1/traveler/profile"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var webClient = factory.CreateClient();
+        webClient.DefaultRequestHeaders.Add("Cookie", $"tripmate_refresh={rawToken}");
+        var logoutResponse = await webClient.PostAsync("/api/v1/auth/web/logout", null);
+        logoutResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var afterLogoutResponse = await protectedClient.GetAsync("/api/v1/traveler/profile");
+        afterLogoutResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    private static async Task<string> IssueAccessTokenAsync(TripMateApiFactory factory, long userId)
+    {
+        var user = await factory.WithDbContextAsync(db => db.Users.AsNoTracking().SingleAsync(u => u.Id == userId));
+        using var scope = factory.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<IJwtTokenService>().GenerateAccessToken(user).Token;
     }
 
     private static void AssertDeletesRefreshCookie(HttpResponseMessage response)

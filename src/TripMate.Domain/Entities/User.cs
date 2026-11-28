@@ -49,6 +49,9 @@ public class User : BaseEntity
 
     public int SessionVersion { get; private set; }
 
+    /// <summary>Invalidates previously issued access tokens without mutating profile metadata or <see cref="UpdatedAtUtc"/> (UC-05).</summary>
+    public void InvalidateAccessTokens() => SessionVersion = checked(SessionVersion + 1);
+
     public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
 
     public void BecomeServiceProvider(DateTimeOffset nowUtc)
