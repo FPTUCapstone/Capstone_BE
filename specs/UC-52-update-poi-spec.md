@@ -69,6 +69,10 @@ may update POIs"), FE scope matrix screens #16/#18.
   ProblemDetails with `errorCode = POI_MANAGEMENT_ACCESS_REQUIRED` (existing `ManagedPoiErrors`
   code, same as the list endpoint) and message MSG126 *"You do not have permission to access this
   function."*. No or invalid token: `401`.
+- Message text note (ruling 2026-11-29): the MVC filter's 403 title is the existing generic text of the
+  list endpoint ("You do not have permission to access this resource."); the handler DB re-check uses the
+  MSG126 text. The contract clients rely on is the `errorCode`; the filter text is left unchanged so the
+  shipped list endpoint does not change.
 - Enforced twice: an MVC authorization filter (same pattern as `ManagedPoiReadAuthorizationFilter`,
   `Cache-Control: no-store`) and again inside the handler by re-reading the actor from the database
   (role and `Active` status), inside the transaction, as Deactivate does.
