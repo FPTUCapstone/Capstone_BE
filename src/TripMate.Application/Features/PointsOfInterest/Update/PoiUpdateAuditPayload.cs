@@ -1,0 +1,78 @@
+using System.Text.Json;
+
+using TripMate.Domain.Entities;
+
+namespace TripMate.Application.Features.PointsOfInterest.Update;
+
+/// <summary>Counts and token the admin confirmed in the MSG194 dialog before a planning-affecting update.</summary>
+public sealed record PoiReferenceAcknowledgement(
+    int ActiveItinerariesCount,
+    int ActiveRoutesCount,
+    int OpenCommercialBookingsCount,
+    string ReferenceSnapshotToken);
+
+/// <summary>Builds the BeforeData / AfterData JSON of the POI_UPDATE audit row (changed fields only).</summary>
+internal static class PoiUpdateAuditPayload
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public static (string BeforeData, string AfterData) Build(
+        PoiMasterData before,
+        PoiMasterData after,
+        IReadOnlyList<string> changedFields,
+        PoiReferenceAcknowledgement? acknowledged)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(changedFields);
+
+        var beforeData = new
+        {
+            changes = PickChanges(before, changedFields),
+        };
+
+        var afterData = new
+        {
+            changedFields,
+            changes = PickChanges(after, changedFields),
+            acknowledgedReferences = acknowledged,
+        };
+
+        return (
+            JsonSerializer.Serialize(beforeData, JsonOptions),
+            JsonSerializer.Serialize(afterData, JsonOptions));
+    }
+
+    private static Dictionary<string, object?> PickChanges(
+        PoiMasterData data,
+        IReadOnlyList<string> changedFields)
+    {
+        var changes = new Dictionary<string, object?>(changedFields.Count, StringComparer.Ordinal);
+        foreach (var field in changedFields)
+        {
+            changes[field] = ValueOf(data, field);
+        }
+
+        return changes;
+    }
+
+    private static object? ValueOf(PoiMasterData data, string field) =>
+        field switch
+        {
+            PoiMasterDataFields.Name => data.Name,
+            PoiMasterDataFields.CategoryId => data.CategoryId,
+            PoiMasterDataFields.Latitude => data.Latitude,
+            PoiMasterDataFields.Longitude => data.Longitude,
+            PoiMasterDataFields.Address => data.Address,
+            PoiMasterDataFields.Description => data.Description,
+            PoiMasterDataFields.IndoorOutdoor => data.IndoorOutdoor.ToString(),
+            PoiMasterDataFields.AverageVisitDurationMinutes => data.AverageVisitDurationMinutes,
+            PoiMasterDataFields.HasShelter => data.HasShelter,
+            PoiMasterDataFields.OpeningHours => data.OpeningHours.ToArray(),
+            PoiMasterDataFields.TagIds => data.TagIds.Order().ToArray(),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(field),
+                field,
+                "Unknown POI master-data field."),
+        };
+}
