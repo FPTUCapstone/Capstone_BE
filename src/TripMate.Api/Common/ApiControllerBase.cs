@@ -283,6 +283,11 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             PoiErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
 
+            PoiErrorCodes.Inactive or
+                PoiErrorCodes.StaleVersion or
+                PoiErrorCodes.CategoryChangeBlocked =>
+                StatusCodes.Status409Conflict,
+
             TourErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
 
