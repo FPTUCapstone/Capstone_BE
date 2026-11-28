@@ -131,6 +131,12 @@ public sealed class Voucher : BaseEntity
         UpdatedAtUtc = updatedAtUtc;
     }
 
+    public void MarkExpired(DateTimeOffset updatedAtUtc)
+    {
+        Status = VoucherStatus.Expired;
+        UpdatedAtUtc = updatedAtUtc;
+    }
+
     public void Activate(DateTimeOffset updatedAtUtc)
     {
         if (ValidToUtc <= updatedAtUtc)

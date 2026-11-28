@@ -202,7 +202,7 @@ public sealed class ContractTemplateWorkflow(IApplicationDbContext db, ICurrentU
         if (!string.Equals(Hash(bytes.Value), preview ? template.PreviewSha256 : template.SourceSha256, StringComparison.OrdinalIgnoreCase))
             return Result.Failure<ContractTemplateDocument>(ContractTemplateDocumentErrors.StorageUnavailable, "Document integrity check failed.");
         return Result.Success(new ContractTemplateDocument(bytes.Value,
-            preview ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/pdf",
             preview ? $"contract-template-{id}-preview.pdf" : template.SourceFileName));
     }
 
@@ -310,7 +310,7 @@ public sealed class ContractTemplateWorkflow(IApplicationDbContext db, ICurrentU
                 ["signature_block"] = "TRIPMATE_SIGNATURE_ANCHOR"
             };
             var prepared = await processor.PreparePreviewDocxAsync(new(job.Template.SourceFileName,
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", source.Value), values, ct);
+                "application/pdf", source.Value), values, ct);
             rendered = prepared.IsFailure ? Fail<RenderedContractTemplate>(prepared) : await renderer.RenderPreviewAsync(prepared.Value, ct);
         }
         StoredContractTemplateArtifact? stored = null;
