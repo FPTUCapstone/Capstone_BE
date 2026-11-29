@@ -340,13 +340,23 @@ public sealed class Tm77AcceptanceTests(ITestOutputHelper output)
         await using var factory = CreateApi(database, seed.Now);
         using var traveler = factory.CreateAuthenticatedClient(seed.TravelerId, UserRole.Traveler);
 
-        (await traveler.GetFromJsonAsync<StayInquiryView[]>(Requests))!.Should().HaveCount(30)
-            .And.OnlyContain(item => item.Status == StayInquiry.Sent);
-        (await traveler.GetFromJsonAsync<StayInquiryView[]>($"{Requests}?status=Declined"))!.Select(item => item.Id)
-            .Should().Equal(newer.Id, oldest.Id);
-        (await traveler.GetFromJsonAsync<StayInquiryView[]>($"{Requests}?status=Declined&beforeId={newer.Id}"))!
-            .Should().ContainSingle(item => item.Id == oldest.Id);
-        (await traveler.GetAsync($"{Requests}?status=Pending")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var provider = factory.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
+        using var otherProvider = factory.CreateAuthenticatedClient(seed.OtherProviderId, UserRole.ServiceProvider);
+
+        await VerifyHistory(traveler, Requests);
+        await VerifyHistory(provider, ProviderRequests);
+        (await otherProvider.GetFromJsonAsync<StayInquiryView[]>($"{ProviderRequests}?status=Declined"))!.Should().BeEmpty();
+
+        async Task VerifyHistory(HttpClient client, string path)
+        {
+            (await client.GetFromJsonAsync<StayInquiryView[]>(path))!.Should().HaveCount(30)
+                .And.OnlyContain(item => item.Status == StayInquiry.Sent);
+            (await client.GetFromJsonAsync<StayInquiryView[]>($"{path}?status=Declined"))!.Select(item => item.Id)
+                .Should().Equal(newer.Id, oldest.Id);
+            (await client.GetFromJsonAsync<StayInquiryView[]>($"{path}?status=Declined&beforeId={newer.Id}"))!
+                .Should().ContainSingle(item => item.Id == oldest.Id);
+            (await client.GetAsync($"{path}?status=Pending")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
 
         StayInquiry Add()
         {

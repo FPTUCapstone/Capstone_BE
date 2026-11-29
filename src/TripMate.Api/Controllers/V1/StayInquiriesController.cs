@@ -60,8 +60,8 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
 
     [Authorize(Roles = nameof(UserRole.ServiceProvider))]
     [HttpGet("api/v1/provider/stay-inquiries")]
-    public async Task<IActionResult> ProviderRequests([FromQuery] long? beforeId, CancellationToken token) =>
-        Respond(await Sender.Send(new ListStayInquiries(true, null, beforeId), token));
+    public async Task<IActionResult> ProviderRequests([FromQuery] long? beforeId, [FromQuery] string? status, CancellationToken token) =>
+        Respond(await Sender.Send(new ListStayInquiries(true, null, beforeId, status), token));
 
     [Authorize(Roles = nameof(UserRole.ServiceProvider))]
     [HttpGet("api/v1/provider/stay-inquiries/{id:long:min(1)}")]
