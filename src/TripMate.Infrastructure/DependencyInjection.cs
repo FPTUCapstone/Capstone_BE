@@ -370,6 +370,8 @@ public static class DependencyInjection
         services.AddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IOptions<TourBookingOptions>>().Value);
         services.AddHostedService<PendingBookingExpiryBackgroundService>();
+        services.AddScoped<TripMate.Application.Features.Coupons.Lifecycle.VoucherExpirationTrackerProcessor>();
+        services.AddHostedService<VoucherExpirationTrackerBackgroundService>();
 
         services.AddOptions<RefundProcessingOptions>()
             .Bind(configuration.GetSection(RefundProcessingOptions.SectionName))
