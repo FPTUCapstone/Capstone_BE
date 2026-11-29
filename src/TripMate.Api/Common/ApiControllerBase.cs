@@ -286,6 +286,10 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             PoiErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
+            PoiErrorCodes.InvalidPhoto or PoiErrorCodes.InvalidCommercialMetadata =>
+                StatusCodes.Status400BadRequest,
+            PoiErrorCodes.PhotoStorageUnavailable =>
+                StatusCodes.Status503ServiceUnavailable,
 
             TourErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
