@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 using MediatR;
 
@@ -8,19 +10,57 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.CommercialServices.Explore;
 using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.CommercialServices.Booking;
 
-public sealed record CommercialServiceOption(long Id, string Name, string Category, decimal PriceAmount, string PriceUnit);
+public sealed record CommercialServiceOption(
+    long Id,
+    string Name,
+    string Category,
+    decimal PriceAmount,
+    string PriceUnit,
+    string? Description = null,
+    int? Capacity = null,
+    bool PriceIncludesTax = false,
+    decimal? RefundableDepositAmount = null,
+    string? FulfilmentLocationLabel = null,
+    string? PickupOrArrivalInstructions = null,
+    string? CancellationPolicySummary = null,
+    IReadOnlyDictionary<string, object?>? Attributes = null);
 public sealed record CommercialServiceSlot(DateTimeOffset StartsAt, int Quantity, int RemainingQuantity);
 public sealed record CommercialServiceSubmission(long Id, string RequestCode, string Status, decimal EstimatedAmount);
-public sealed record TravelerServiceBooking(long Id, string RequestCode, string ServiceName, string Status,
-    DateTimeOffset StartsAt, int Quantity, decimal EstimatedAmount);
-public sealed record SubmitServiceBookingBody(long ServiceId, DateTimeOffset StartsAt, int Quantity,
-    string? ContactName, string? ContactPhone, string? ContactEmail, string? SpecialRequest = null, long? ItineraryId = null);
+public sealed record TravelerServiceBooking(
+    long Id,
+    string RequestCode,
+    string ServiceName,
+    string Status,
+    DateTimeOffset StartsAt,
+    int Quantity,
+    decimal EstimatedAmount,
+    string ServiceCategory = "",
+    long? PoiId = null,
+    string? ProviderName = null,
+    long? ItineraryId = null,
+    DateTimeOffset? EndsAt = null,
+    string? RejectionReason = null,
+    DateTimeOffset? ResponseDeadlineUtc = null,
+    decimal? ActualAmount = null,
+    string PriceUnit = "",
+    string? FulfilmentLocationLabel = null);
+public sealed record SubmitServiceBookingBody(
+    long ServiceId,
+    DateTimeOffset StartsAt,
+    int Quantity,
+    string? ContactName,
+    string? ContactPhone,
+    string? ContactEmail,
+    string? SpecialRequest = null,
+    long? ItineraryId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? EndsAt = null);
 
 public sealed record ListBookableServiceOptions(bool ForProvider, long? PoiId = null)
     : IRequest<Result<IReadOnlyList<CommercialServiceOption>>>;
@@ -30,7 +70,11 @@ public sealed record PublishCommercialServiceSlot(long ServiceId, DateTimeOffset
     : IRequest<Result<CommercialServiceSlot>>;
 public sealed record SubmitCommercialServiceBooking(SubmitServiceBookingBody Body, Guid Key)
     : IRequest<Result<CommercialServiceSubmission>>;
-public sealed record ListTravelerServiceBookings(long? BeforeId)
+public sealed record ListTravelerServiceBookings(
+    long? BeforeId,
+    string? Category = null,
+    string? Status = null,
+    long? ItineraryId = null)
     : IRequest<Result<IReadOnlyList<TravelerServiceBooking>>>;
 public sealed record CancelTravelerServiceBooking(long BookingId)
     : IRequest<Result<CommercialServiceSubmission>>;
@@ -55,9 +99,38 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
         var services = Services(actor).Where(service => service.ServiceCategory != CommercialService.CategoryHotel);
         if (request.PoiId.HasValue) services = services.Where(service => service.PoiId == request.PoiId);
-        var options = await services.OrderBy(service => service.Name).ThenBy(service => service.Id)
-            .Select(service => new CommercialServiceOption(service.Id, service.Name, service.ServiceCategory,
-                service.PriceAmount, service.PriceUnit)).ToListAsync(token);
+        var rawOptions = await services.OrderBy(service => service.Name).ThenBy(service => service.Id)
+            .Select(service => new
+            {
+                service.Id,
+                service.Name,
+                service.ServiceCategory,
+                service.PriceAmount,
+                service.PriceUnit,
+                service.Description,
+                service.Capacity,
+                service.PriceIncludesTax,
+                service.RefundableDepositAmount,
+                service.FulfilmentLocationLabel,
+                service.PickupOrArrivalInstructions,
+                service.CancellationPolicySummary,
+                service.AttributesJson,
+            }).ToListAsync(token);
+        var options = rawOptions.Select(service => new CommercialServiceOption(
+            service.Id,
+            service.Name,
+            service.ServiceCategory,
+            service.PriceAmount,
+            service.PriceUnit,
+            service.Description,
+            service.Capacity,
+            service.PriceIncludesTax,
+            service.RefundableDepositAmount,
+            service.FulfilmentLocationLabel,
+            service.PickupOrArrivalInstructions,
+            service.CancellationPolicySummary,
+            CommercialServiceAttributeSanitizer.Sanitize(service.ServiceCategory, service.AttributesJson)))
+            .ToList();
         return Result.Success<IReadOnlyList<CommercialServiceOption>>(options);
     }
 
@@ -124,6 +197,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         var body = request.Body with
         {
             StartsAt = request.Body.StartsAt.ToUniversalTime(),
+            EndsAt = request.Body.EndsAt?.ToUniversalTime(),
             ContactName = request.Body.ContactName?.Trim(),
             ContactPhone = request.Body.ContactPhone?.Trim(),
             ContactEmail = request.Body.ContactEmail?.Trim().ToLowerInvariant(),
@@ -131,10 +205,12 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         };
         if (request.Key == Guid.Empty || body.ServiceId <= 0 || body.Quantity <= 0 || body.ItineraryId <= 0
             || string.IsNullOrWhiteSpace(body.ContactName) || body.ContactName.Length > 150
-            || string.IsNullOrWhiteSpace(body.ContactPhone) || body.ContactPhone.Length > 20 || !new PhoneAttribute().IsValid(body.ContactPhone)
+            || string.IsNullOrWhiteSpace(body.ContactPhone) || body.ContactPhone.Length > 20
             || string.IsNullOrWhiteSpace(body.ContactEmail) || body.ContactEmail.Length > 256 || !new EmailAddressAttribute().IsValid(body.ContactEmail)
             || body.SpecialRequest?.Length > ServiceBooking.SpecialRequestMaxLength)
             return Invalid<CommercialServiceSubmission>("Enter the required booking and contact details.");
+        if (body.EndsAt is DateTimeOffset endsAt && endsAt <= body.StartsAt)
+            return Invalid<CommercialServiceSubmission>("Return or end time must be after the start time.");
 
         var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(body)));
         return await db.ExecuteInTransactionAsync(async ct =>
@@ -150,6 +226,9 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 return previous.SubmitHash == hash ? Result.Success(Submitted(previous))
                     : Conflict<CommercialServiceSubmission>("The idempotency key was used for a different request.");
 
+            if (!IsValidPhone(body.ContactPhone))
+                return Invalid<CommercialServiceSubmission>("Enter a valid contact phone number.");
+
             var now = clock.UtcNow;
             if (body.StartsAt <= now)
                 return Result.Failure<CommercialServiceSubmission>(PastDate, "Choose a future time.");
@@ -162,6 +241,16 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 item => item.Id == itineraryId && item.TravelerUserId == travelerId, ct))
                 return NotFound<CommercialServiceSubmission>();
 
+            if (body.EndsAt is DateTimeOffset requestedEnd)
+            {
+                var duration = requestedEnd - body.StartsAt;
+                if (service.ServiceCategory == CommercialService.CategoryVehicle
+                    && (duration < TimeSpan.FromHours(1) || duration > TimeSpan.FromDays(30)))
+                    return Invalid<CommercialServiceSubmission>("Vehicle rental duration must be between 1 hour and 30 days.");
+                if (service.ServiceCategory == CommercialService.CategoryRestaurant
+                    && (duration < TimeSpan.FromMinutes(30) || duration > TimeSpan.FromHours(6)))
+                    return Invalid<CommercialServiceSubmission>("Restaurant reservation duration must be between 30 minutes and 6 hours.");
+            }
             var slot = await db.ServiceAvailability.AsNoTracking().SingleOrDefaultAsync(
                 item => item.ServiceId == service.Id && item.StartsAtUtc == body.StartsAt, ct);
             if (slot is null || slot.Quantity == 0)
@@ -169,11 +258,12 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             var confirmed = await CountConfirmedAsync(db, service.Id, body.StartsAt, ct);
             if (body.Quantity > slot.Quantity - confirmed)
                 return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable, "The requested quantity exceeds the remaining availability.");
-            var estimatedAmount = service.PriceAmount * body.Quantity;
+            var billingUnits = CalculateBillingUnits(service, body.StartsAt, body.EndsAt);
+            var estimatedAmount = service.PriceAmount * body.Quantity * billingUnits;
             if (estimatedAmount > ServiceBooking.MaximumAmount)
                 return Invalid<CommercialServiceSubmission>("The estimated amount exceeds the supported limit.");
 
-            var booking = ServiceBooking.CreatePendingRequest(travelerId, service.Id, body.StartsAt, null,
+            var booking = ServiceBooking.CreatePendingRequest(travelerId, service.Id, body.StartsAt, body.EndsAt,
                 body.Quantity, estimatedAmount, now, body.ItineraryId, service.Name, body.SpecialRequest);
             booking.SetSubmission(request.Key, hash, body.ContactName!, body.ContactPhone!, body.ContactEmail!);
             db.ServiceBookings.Add(booking);
@@ -187,12 +277,72 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         if (current.UserId is not long travelerId || current.Role != nameof(UserRole.Traveler)
             || !await IsActiveTravelerAsync(travelerId, token))
             return Forbidden<IReadOnlyList<TravelerServiceBooking>>();
-        if (request.BeforeId <= 0) return Invalid<IReadOnlyList<TravelerServiceBooking>>("Invalid request cursor.");
+        if (request.BeforeId <= 0 || request.ItineraryId <= 0)
+            return Invalid<IReadOnlyList<TravelerServiceBooking>>("Invalid request filter.");
         var query = TravelerRequests(travelerId).AsNoTracking();
         if (request.BeforeId is long beforeId) query = query.Where(item => item.Id < beforeId);
-        var result = await query.OrderByDescending(item => item.Id).Take(20)
-            .Select(item => new TravelerServiceBooking(item.Id, "SR-" + item.Id, item.Service.Name,
-                item.Status, item.StartAtUtc, item.Quantity, item.TotalPrice)).ToListAsync(token);
+        if (!string.IsNullOrWhiteSpace(request.Category))
+        {
+            var category = request.Category.Trim();
+            if (category is not (CommercialService.CategoryVehicle or CommercialService.CategoryRestaurant))
+                return Invalid<IReadOnlyList<TravelerServiceBooking>>("Invalid service category filter.");
+            query = query.Where(item => item.Service.ServiceCategory == category);
+        }
+        if (!string.IsNullOrWhiteSpace(request.Status))
+        {
+            var status = request.Status.Trim();
+            query = query.Where(item => item.Status == status);
+        }
+        if (request.ItineraryId is long itineraryId)
+        {
+            var itinerary = await db.Itineraries.AsNoTracking()
+                .Where(item => item.Id == itineraryId && item.TravelerUserId == travelerId)
+                .Select(item => new { item.Id, item.SchedulingRequestId })
+                .SingleOrDefaultAsync(token);
+            if (itinerary is null) return NotFound<IReadOnlyList<TravelerServiceBooking>>();
+            query = query.Where(item => item.ItineraryId != null && db.Itineraries.Any(linked =>
+                linked.Id == item.ItineraryId && linked.TravelerUserId == travelerId
+                && (linked.Id == itinerary.Id || (itinerary.SchedulingRequestId != null
+                    && linked.SchedulingRequestId == itinerary.SchedulingRequestId))));
+        }
+        var raw = await query.OrderByDescending(item => item.Id).Take(20)
+            .Select(item => new
+            {
+                item.Id,
+                ServiceName = item.Service.Name,
+                item.Status,
+                item.StartAtUtc,
+                item.EndAtUtc,
+                item.Quantity,
+                item.TotalPrice,
+                item.Service.ServiceCategory,
+                item.Service.PoiId,
+                ProviderName = item.Service.Provider.Name,
+                item.ItineraryId,
+                item.RejectionReason,
+                item.RequestSubmittedAtUtc,
+                item.ActualAmount,
+                item.Service.PriceUnit,
+                item.Service.FulfilmentLocationLabel,
+            }).ToListAsync(token);
+        var result = raw.Select(item => new TravelerServiceBooking(
+            item.Id,
+            "SR-" + item.Id,
+            item.ServiceName,
+            item.Status,
+            item.StartAtUtc,
+            item.Quantity,
+            item.TotalPrice,
+            item.ServiceCategory,
+            item.PoiId,
+            item.ProviderName,
+            item.ItineraryId,
+            item.EndAtUtc,
+            item.RejectionReason,
+            item.RequestSubmittedAtUtc?.AddHours(24),
+            item.ActualAmount,
+            item.PriceUnit,
+            item.FulfilmentLocationLabel)).ToList();
         return Result.Success<IReadOnlyList<TravelerServiceBooking>>(result);
     }
 
@@ -253,6 +403,26 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
     private static CommercialServiceSubmission Receipt(ServiceBooking item, string status) =>
         new(item.Id, $"SR-{item.Id}", status, item.TotalPrice);
+
+    internal static int CalculateBillingUnits(CommercialService service, DateTimeOffset startsAt, DateTimeOffset? endsAt)
+    {
+        if (service.ServiceCategory == CommercialService.CategoryVehicle
+            && service.PriceUnit == CommercialService.PriceUnitPerDay
+            && endsAt is DateTimeOffset returnAt && returnAt > startsAt)
+        {
+            return Math.Max(1, (int)Math.Ceiling((returnAt - startsAt).TotalHours / 24.0));
+        }
+
+        return 1;
+    }
+
+    internal static bool IsValidPhone(string? phone)
+    {
+        if (string.IsNullOrWhiteSpace(phone) || phone.Length > 20) return false;
+        if (!Regex.IsMatch(phone, @"^\+?[0-9\s\-\(\)\.]+$")) return false;
+        var digits = phone.Count(char.IsDigit);
+        return digits is >= 8 and <= 15;
+    }
 
     private static Result<T> Forbidden<T>() => Result.Failure<T>(ProviderRequestErrors.Forbidden, "This account cannot perform the operation.");
     private static Result<T> NotFound<T>() => Result.Failure<T>(ProviderRequestErrors.NotFound, "The service or itinerary was not found.");

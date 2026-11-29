@@ -89,6 +89,9 @@ public sealed class ConfirmPasswordResetCommandHandler(
 
                             user.PasswordHash = passwordHasherService.Hash(request.NewPassword);
                             user.UpdatedAtUtc = dateTimeProvider.UtcNow;
+                            // Proving mailbox ownership ends any SRS BR-11 sign-in lockout.
+                            user.FailedLoginAttempts = 0;
+                            user.LockoutEndUtc = null;
 
                             var activeTokens = await dbContext.RefreshTokens
                                 .Where(token => token.UserId == userId && token.RevokedAtUtc == null)

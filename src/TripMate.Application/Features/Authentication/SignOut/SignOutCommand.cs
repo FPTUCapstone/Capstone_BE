@@ -48,6 +48,11 @@ public sealed class SignOutCommandHandler(
 
             if (revokedCount == 1)
             {
+                var user = await dbContext.Users.SingleOrDefaultAsync(
+                    candidate => candidate.Id == session!.UserId,
+                    transactionCancellationToken);
+                user?.InvalidateAccessTokens();
+
                 dbContext.AuditLogs.Add(AuditLog.CreateSignOut(
                     session!.UserId,
                     session.Id,
