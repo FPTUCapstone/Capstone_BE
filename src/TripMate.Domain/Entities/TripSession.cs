@@ -365,6 +365,48 @@ public sealed class TripSession : BaseEntity
     }
 
     /// <summary>
+    /// UC-70: stores the latest synchronized device position. The caller decides whether the point is newer than
+    /// the ones already logged (the session does not hold its location history); the FSM, the exploring item and
+    /// the snapshot rows are never touched.
+    /// </summary>
+    public void RecordPosition(decimal latitude, decimal longitude)
+    {
+        if (latitude is < -90 or > 90)
+        {
+            throw new ArgumentOutOfRangeException(nameof(latitude));
+        }
+
+        if (longitude is < -180 or > 180)
+        {
+            throw new ArgumentOutOfRangeException(nameof(longitude));
+        }
+
+        CurrentLatitude = latitude;
+        CurrentLongitude = longitude;
+    }
+
+    /// <summary>UC-70: stamps the moment the device data was last applied by an offline synchronization.</summary>
+    public void MarkSynced(DateTimeOffset nowUtc)
+    {
+        EnsureUtc(nowUtc, nameof(nowUtc));
+        LastSyncedAtUtc = nowUtc;
+    }
+
+    /// <summary>
+    /// UC-70: <see cref="ResolveEventTime"/> for a record replayed after the phone was offline. The result never
+    /// exceeds <see cref="ExpiresAtUtc"/>, so a fall-back to the server clock on a session that is already past its
+    /// expiry cannot store a time after the moment the session ends (R3).
+    /// </summary>
+    public DateTimeOffset ResolveOfflineEventTime(
+        DateTimeOffset? occurredAtUtc,
+        DateTimeOffset nowUtc,
+        TimeSpan clockSkewTolerance)
+    {
+        var resolved = ResolveEventTime(occurredAtUtc, nowUtc, clockSkewTolerance);
+        return ExpiresAtUtc is { } expiresAtUtc && resolved > expiresAtUtc ? expiresAtUtc : resolved;
+    }
+
+    /// <summary>
     /// Resolves the time of a Traveler action: a device-observed time is kept only when it is not
     /// earlier than the session's causal watermark (so an offline event replayed late cannot be
     /// stored before an event the Backend already recorded) and not later than the server clock
