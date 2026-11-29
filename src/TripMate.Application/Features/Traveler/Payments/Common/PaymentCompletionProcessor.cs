@@ -151,7 +151,7 @@ public sealed class PaymentCompletionProcessor(
                 // If booking has already expired, keep booking Expired and do not reinstate.
                 if (acceptedPayment && booking.Status == BookingStatus.PendingPayment)
                 {
-                    if (booking.PaymentExpiresAtUtc.HasValue && booking.PaymentExpiresAtUtc.Value < now)
+                    if (booking.IsPaymentDeadlineReached(now))
                     {
                         await BookingExpiryEffects.ExpireAsync(dbContext, booking, now, cancellationToken);
                     }
@@ -189,9 +189,7 @@ public sealed class PaymentCompletionProcessor(
                     statusChanged = true;
                 }
                 // Check if booking hold has expired too
-                if (booking.Status == BookingStatus.PendingPayment &&
-                    booking.PaymentExpiresAtUtc.HasValue &&
-                    booking.PaymentExpiresAtUtc.Value <= now)
+                if (booking.Status == BookingStatus.PendingPayment && booking.IsPaymentDeadlineReached(now))
                 {
                     await BookingExpiryEffects.ExpireAsync(dbContext, booking, now, cancellationToken);
                     statusChanged = true;
