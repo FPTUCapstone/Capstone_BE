@@ -58,6 +58,24 @@ internal static class TourReviewReadAccess
             : Task.FromResult(false);
 }
 
+internal static class TourReviewKeyword
+{
+    public const string LikeEscape = "\\";
+
+    // Treat user-entered LIKE metacharacters as literal search text.
+    public static string? ToLikePattern(string? keyword)
+    {
+        var value = keyword?.Trim();
+        if (string.IsNullOrEmpty(value)) return null;
+
+        return "%" + value
+            .Replace(LikeEscape, LikeEscape + LikeEscape, StringComparison.Ordinal)
+            .Replace("%", LikeEscape + "%", StringComparison.Ordinal)
+            .Replace("_", LikeEscape + "_", StringComparison.Ordinal)
+            .Replace("[", LikeEscape + "[", StringComparison.Ordinal) + "%";
+    }
+}
+
 public sealed class GetTourReviewQueueQueryHandler(IApplicationDbContext db, ICurrentUserService user)
     : IRequestHandler<GetTourReviewQueueQuery, Result<TourReviewQueueResponse>>
 {
@@ -66,14 +84,12 @@ public sealed class GetTourReviewQueueQueryHandler(IApplicationDbContext db, ICu
         if (!await TourReviewReadAccess.IsActiveStaffAsync(db, user, cancellationToken))
             return Result.Failure<TourReviewQueueResponse>(OperatorTourErrorCodes.AdminAccessRequired, "Active Staff access is required.");
         var pending = db.Tours.AsNoTracking().Where(tour => tour.Status == TourStatus.Pending);
-        var keyword = request.Keyword?.Trim();
-        if (!string.IsNullOrEmpty(keyword))
+        var pattern = TourReviewKeyword.ToLikePattern(request.Keyword);
+        if (pattern is not null)
         {
-            // The reviewer's text is a literal search term: %, _ and [ must not act as wildcards.
-            var pattern = $"%{EscapeLike(keyword)}%";
             pending = pending.Where(tour =>
-                EF.Functions.Like(tour.Title, pattern, LikeEscape)
-                || EF.Functions.Like(tour.OperatorProfile.CompanyName, pattern, LikeEscape));
+                EF.Functions.Like(tour.Title, pattern, TourReviewKeyword.LikeEscape)
+                || EF.Functions.Like(tour.OperatorProfile.CompanyName, pattern, TourReviewKeyword.LikeEscape));
         }
 
         int count = await pending.CountAsync(cancellationToken);
@@ -92,14 +108,6 @@ public sealed class GetTourReviewQueueQueryHandler(IApplicationDbContext db, ICu
             .ToListAsync(cancellationToken);
         return Result.Success(new TourReviewQueueResponse(items, request.Page, request.PageSize, count));
     }
-
-    private const string LikeEscape = "\\";
-
-    private static string EscapeLike(string value) => value
-        .Replace(LikeEscape, LikeEscape + LikeEscape, StringComparison.Ordinal)
-        .Replace("%", LikeEscape + "%", StringComparison.Ordinal)
-        .Replace("_", LikeEscape + "_", StringComparison.Ordinal)
-        .Replace("[", LikeEscape + "[", StringComparison.Ordinal);
 }
 
 public sealed class GetTourReviewDetailQueryHandler(IApplicationDbContext db, ICurrentUserService user, IDateTimeProvider clock)
