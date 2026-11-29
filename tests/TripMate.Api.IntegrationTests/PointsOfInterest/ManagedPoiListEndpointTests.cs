@@ -156,14 +156,15 @@ public sealed class ManagedPoiListEndpointTests
     }
 
     [Fact]
-    public async Task SharedGet_DoesNotBroadenAdministratorPostOrCataloguePermissions()
+    public async Task SharedGet_DoesNotBroadenAdministratorPostPermission()
     {
         await using var factory = new TripMateApiFactory();
         var actorId = await SeedAsync(factory, UserRole.Administrator);
         using var admin = factory.CreateAuthenticatedClient(actorId, UserRole.Administrator);
         (await admin.GetAsync(Route)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await admin.PostAsJsonAsync(Route, new { name = "No create permission" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await admin.GetAsync($"{Route}/catalogue")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        // The reference-data catalogue became readable by Administrator (UC-52 edit form); creating stays Staff-only.
+        (await admin.GetAsync($"{Route}/catalogue")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     internal static void AssertNoStore(HttpResponseMessage response) => (response.Headers.CacheControl?.NoStore).Should().BeTrue();
