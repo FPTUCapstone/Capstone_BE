@@ -390,6 +390,12 @@ public interface IApplicationDbContext
     /// </summary>
     bool IsDeadlock(Exception exception) => false;
 
+    /// <summary>
+    /// UC-70: true when the save lost the race on the per-Traveler client record key or the batch id of the offline
+    /// sync inbox. The attempt is re-run and answers the winner's rows instead of inserting them again.
+    /// </summary>
+    bool IsOfflineSyncUniqueConflict(DbUpdateException exception) => false;
+
     bool IsCommissionReceiptReferenceConflict(DbUpdateException exception) => false;
 
     /// <summary>

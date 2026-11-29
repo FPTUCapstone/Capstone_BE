@@ -8,6 +8,8 @@ namespace TripMate.Infrastructure.Persistence.Configurations;
 
 public sealed class OfflineSyncItemConfiguration : IEntityTypeConfiguration<OfflineSyncItem>
 {
+    public const string ClientRecordIndexName = "UX_OfflineSyncItems_Traveler_ClientRecord";
+
     public void Configure(EntityTypeBuilder<OfflineSyncItem> builder)
     {
         builder.ToTable("OfflineSyncItems", "trip");
@@ -40,6 +42,6 @@ public sealed class OfflineSyncItemConfiguration : IEntityTypeConfiguration<Offl
         builder.HasIndex(item => new { item.TravelerUserId, item.ClientRecordId })
             .IsUnique()
             .HasFilter("[traveler_user_id] IS NOT NULL AND [client_record_id] IS NOT NULL")
-            .HasDatabaseName("UX_OfflineSyncItems_Traveler_ClientRecord");
+            .HasDatabaseName(ClientRecordIndexName);
     }
 }
