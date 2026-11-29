@@ -343,6 +343,95 @@ public class LoginCommandHandlerTests
         mobile.RootElement.TryGetProperty("refreshTokenExpiresAtUtc", out _).Should().BeFalse();
     }
 
+    // SRS BR-11 (Report 3): 5 consecutive wrong passwords lock password sign-in for 15 minutes.
+    [Fact]
+    public async Task Handle_WithFifthConsecutiveWrongPassword_LocksSignInForFifteenMinutes()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var user = await SeedUser(dbContext, "user@example.com", "CorrectPass1", AccountStatus.Active);
+        var handler = CreateHandler(dbContext);
+
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            var failure = await handler.Handle(new LoginCommand(user.Email!, "WrongPass1"), CancellationToken.None);
+            failure.ErrorCode.Should().Be(AuthErrorCodes.InvalidCredentials);
+        }
+
+        var fifth = await handler.Handle(new LoginCommand(user.Email!, "WrongPass1"), CancellationToken.None);
+
+        fifth.IsFailure.Should().BeTrue();
+        fifth.ErrorCode.Should().Be(AuthErrorCodes.LoginTemporarilyLocked);
+        user.LockoutEndUtc.Should().Be(_dateTimeProvider.UtcNow.AddMinutes(15));
+        dbContext.RefreshTokens.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_WhileTemporarilyLocked_RejectsCorrectPasswordWithoutSession()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var user = await SeedUser(dbContext, "user@example.com", "CorrectPass1", AccountStatus.Active);
+        user.LockoutEndUtc = _dateTimeProvider.UtcNow.AddMinutes(1);
+        await dbContext.SaveChangesAsync(CancellationToken.None);
+
+        var result = await CreateHandler(dbContext).Handle(
+            new LoginCommand(user.Email!, "CorrectPass1"), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(AuthErrorCodes.LoginTemporarilyLocked);
+        dbContext.RefreshTokens.Should().BeEmpty();
+        user.LastLoginAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_AfterLockoutExpires_SignsInAndClearsLockout()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var user = await SeedUser(dbContext, "user@example.com", "CorrectPass1", AccountStatus.Active);
+        user.LockoutEndUtc = _dateTimeProvider.UtcNow;
+        await dbContext.SaveChangesAsync(CancellationToken.None);
+
+        var result = await CreateHandler(dbContext).Handle(
+            new LoginCommand(user.Email!, "CorrectPass1"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        user.LockoutEndUtc.Should().BeNull();
+        user.FailedLoginAttempts.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_WithSuccessfulSignIn_ResetsFailedAttemptCounter()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var user = await SeedUser(dbContext, "user@example.com", "CorrectPass1", AccountStatus.Active);
+        var handler = CreateHandler(dbContext);
+        for (var attempt = 1; attempt <= 3; attempt++)
+            await handler.Handle(new LoginCommand(user.Email!, "WrongPass1"), CancellationToken.None);
+        user.FailedLoginAttempts.Should().Be(3);
+
+        (await handler.Handle(new LoginCommand(user.Email!, "CorrectPass1"), CancellationToken.None))
+            .IsSuccess.Should().BeTrue();
+
+        user.FailedLoginAttempts.Should().Be(0);
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            (await handler.Handle(new LoginCommand(user.Email!, "WrongPass1"), CancellationToken.None))
+                .ErrorCode.Should().Be(AuthErrorCodes.InvalidCredentials);
+        }
+    }
+
+    [Fact]
+    public async Task Handle_WithRepeatedUnknownEmail_NeverRevealsLockout()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var handler = CreateHandler(dbContext);
+
+        for (var attempt = 1; attempt <= 6; attempt++)
+        {
+            (await handler.Handle(new LoginCommand("nobody@example.com", "WrongPass1"), CancellationToken.None))
+                .ErrorCode.Should().Be(AuthErrorCodes.InvalidCredentials);
+        }
+    }
+
     private LoginCommandHandler CreateHandler(TestDbContext dbContext) =>
         new(dbContext, _passwordHasher, _jwtTokenService, _dateTimeProvider,
             NullLogger<LoginCommandHandler>.Instance);

@@ -29,6 +29,15 @@ public class LoginCommandHandler(
     IOptions<OperatorContractOptions>? contractOptions = null)
     : IRequestHandler<LoginCommand, Result<AuthResponseDto>>
 {
+    public const int MaxFailedLoginAttempts = 5;
+
+    public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+
+    private static Result<AuthResponseDto> LockedOut() =>
+        Result.Failure<AuthResponseDto>(
+            AuthErrorCodes.LoginTemporarilyLocked,
+            "Too many failed sign-in attempts. Try again in 15 minutes.");
+
     public async Task<Result<AuthResponseDto>> Handle(
         LoginCommand request,
         CancellationToken cancellationToken)
@@ -77,12 +86,21 @@ public class LoginCommandHandler(
                     "Invalid email or password.");
             }
 
+            // SRS BR-11: checked before Verify so a locked account cannot keep guessing.
+            var attemptAtUtc = dateTimeProvider.UtcNow;
+            if (user.LockoutEndUtc > attemptAtUtc)
+                return LockedOut();
+
             var isValid = passwordHasher.Verify(command.Password, user.PasswordHash);
             if (!isValid)
             {
-                return Result.Failure<AuthResponseDto>(
-                    AuthErrorCodes.InvalidCredentials,
-                    "Invalid email or password.");
+                var lockoutEndUtc = await dbContext.RecordFailedLoginAsync(
+                    user.Id, MaxFailedLoginAttempts, attemptAtUtc.Add(LockoutDuration), ct);
+                return lockoutEndUtc > attemptAtUtc
+                    ? LockedOut()
+                    : Result.Failure<AuthResponseDto>(
+                        AuthErrorCodes.InvalidCredentials,
+                        "Invalid email or password.");
             }
 
             var eligibility = await AccountEligibilityResolver.ResolveAsync(
@@ -121,6 +139,8 @@ public class LoginCommandHandler(
                 });
 
                 user.LastLoginAtUtc = now;
+                user.FailedLoginAttempts = 0;
+                user.LockoutEndUtc = null;
 
                 await dbContext.SaveChangesAsync(transactionCancellationToken);
                 return true;
