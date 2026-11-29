@@ -357,6 +357,27 @@ public class TestDbContext(
         return tokens.Count;
     }
 
+    public async Task<DateTimeOffset?> RecordFailedLoginAsync(
+        long userId,
+        int maxAttempts,
+        DateTimeOffset lockoutEndUtc,
+        CancellationToken cancellationToken)
+    {
+        var user = await Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
+        if (user.FailedLoginAttempts + 1 >= maxAttempts)
+        {
+            user.FailedLoginAttempts = 0;
+            user.LockoutEndUtc = lockoutEndUtc;
+        }
+        else
+        {
+            user.FailedLoginAttempts++;
+        }
+
+        await base.SaveChangesAsync(cancellationToken);
+        return user.LockoutEndUtc;
+    }
+
     public async Task<int> DeleteSignOutAuditEventsBeforeAsync(
         DateTimeOffset cutoffUtc,
         CancellationToken cancellationToken)
