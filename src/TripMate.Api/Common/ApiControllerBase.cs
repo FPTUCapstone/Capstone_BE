@@ -654,7 +654,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.OwnerPermissionRequired =>
                 StatusCodes.Status403Forbidden,
 
-            TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.IdempotencyKeyPayloadMismatch =>
+            TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.IdempotencyKeyPayloadMismatch or
+            TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.VersionChanged =>
                 StatusCodes.Status409Conflict,
 
             TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.InvalidState =>
