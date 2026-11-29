@@ -264,6 +264,10 @@ public interface IApplicationDbContext
 
     DbSet<TripLocationLog> TripLocationLogs { get; }
 
+    DbSet<OfflineSyncBatch> OfflineSyncBatches { get; }
+
+    DbSet<OfflineSyncItem> OfflineSyncItems { get; }
+
     DbSet<WeatherEvent> WeatherEvents { get; }
 
     DbSet<WeatherAlertInboxItem> WeatherAlertInboxItems { get; }

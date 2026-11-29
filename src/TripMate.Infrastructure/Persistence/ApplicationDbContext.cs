@@ -508,6 +508,10 @@ public class ApplicationDbContext(
 
     public DbSet<TripLocationLog> TripLocationLogs => Set<TripLocationLog>();
 
+    public DbSet<OfflineSyncBatch> OfflineSyncBatches => Set<OfflineSyncBatch>();
+
+    public DbSet<OfflineSyncItem> OfflineSyncItems => Set<OfflineSyncItem>();
+
     public DbSet<WeatherEvent> WeatherEvents => Set<WeatherEvent>();
 
     public DbSet<WeatherAlertInboxItem> WeatherAlertInboxItems => Set<WeatherAlertInboxItem>();
