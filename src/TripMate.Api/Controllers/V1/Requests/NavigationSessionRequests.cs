@@ -6,6 +6,25 @@ public sealed record NavigationProgressRequest(DateTimeOffset? OccurredAtUtc);
 /// <summary>Body for leaving the Exploring phase; <c>state</c> must be <c>Navigating</c>.</summary>
 public sealed record DepartNavigationSessionRequest(string? State, DateTimeOffset? OccurredAtUtc);
 
+/// <summary>UC-70: one upload of the records the device captured while it was offline.</summary>
+public sealed record OfflineSyncRequest(
+    Guid BatchId,
+    string? DeviceId,
+    IReadOnlyList<OfflineSyncRecordRequest>? Records);
+
+/// <summary>
+/// One offline record. <c>type</c> is GpsPoint, ItemReached, ItemSkipped, Departed or Finished; every field is
+/// optional at the wire level because a missing field rejects that record, not the whole request.
+/// </summary>
+public sealed record OfflineSyncRecordRequest(
+    string? ClientRecordId,
+    string? Type,
+    DateTimeOffset? CapturedAtUtc,
+    int? LocalVersion,
+    long? ItemId,
+    decimal? Latitude,
+    decimal? Longitude);
+
 public sealed record ReportDeviationRequest(
     Guid EventId,
     DateTimeOffset ObservedAtUtc,
