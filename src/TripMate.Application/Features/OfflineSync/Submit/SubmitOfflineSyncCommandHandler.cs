@@ -154,7 +154,11 @@ public sealed class SubmitOfflineSyncCommandHandler(
                 {
                     var item = OfflineSyncItem.Rejected(batch, Data(record, nowUtc, null), reason, nowUtc);
                     rejected = rejected with { Entity = item };
-                    echo[record.ClientRecordId!] = new StoredItem(0, record.Type ?? "Unknown", rejected.Outcome, reason, null, session.Id) { Entity = item };
+                    echo[record.ClientRecordId!] = new StoredItem(
+                        0, record.Type ?? "Unknown", rejected.Outcome, reason, null, session.Id)
+                    {
+                        Entity = item,
+                    };
                 }
 
                 slots[index] = rejected;
@@ -197,7 +201,10 @@ public sealed class SubmitOfflineSyncCommandHandler(
 
             slots[index] = new Slot(applied.Outcome, applied.ReasonCode, applied.Conflict, entity, null);
             echo[record.ClientRecordId!] = new StoredItem(
-                0, record.Type!, applied.Outcome, applied.ReasonCode, applied.Conflict, session.Id) { Entity = entity };
+                0, record.Type!, applied.Outcome, applied.ReasonCode, applied.Conflict, session.Id)
+            {
+                Entity = entity,
+            };
         }
 
         var positionMoved = await MoveCurrentPositionAsync(session, gpsPoints, cancellationToken);
