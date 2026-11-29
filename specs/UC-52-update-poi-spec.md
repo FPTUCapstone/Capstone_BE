@@ -33,7 +33,7 @@ Included:
 - `PUT /api/v1/admin/pois/{id}`: update the editable fields of an Active POI.
 - New domain behaviour on `PointOfInterest`, command/query handlers, validators, DTOs, error codes,
   `AuditActionTypes.PoiUpdate`, OpenAPI contract, unit and API tests, SQL-backed persistence tests.
-- Handoff document (outside the repo, `D:/Capstone_Project_Production/Handoff/`).
+- Handoff document (outside the repository).
 
 Editable fields (same set and same rules as Create POI): `name`, `categoryId`, `latitude`,
 `longitude`, `address`, `description`, `indoorOutdoor`, `averageVisitDurationMinutes`,
