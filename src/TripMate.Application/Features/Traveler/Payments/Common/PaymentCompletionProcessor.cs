@@ -101,8 +101,10 @@ public sealed class PaymentCompletionProcessor(
 
         if (verifiedAmount.HasValue && verifiedAmount.Value != transaction.Amount)
         {
+            await PaymentCallbackAudit.RecordRejectionAsync(
+                dbContext, transaction.Id, clock.UtcNow, PaymentCallbackAudit.AmountMismatch, cancellationToken);
             return Result.Failure<PaymentCompletionResult>(
-                PaymentErrorCodes.PaymentCallbackInvalid, "Gateway amount does not match transaction amount.");
+                PaymentErrorCodes.PaymentCallbackInvalid, PaymentCallbackAudit.AmountMismatch);
         }
 
         if (!string.IsNullOrWhiteSpace(verifiedCurrency) &&
@@ -115,14 +117,26 @@ public sealed class PaymentCompletionProcessor(
         var now = clock.UtcNow;
         var statusChanged = false;
         var acceptedPayment = false;
+        long? operatorUserId = null;
 
         switch (outcome)
         {
             case PaymentTransactionStatus.Success:
                 if (transaction.Status == PaymentTransactionStatus.Pending)
                 {
-                    var commissionRate = await dbContext.TourSchedules.Where(s => s.Id == booking.TourScheduleId).Select(s => dbContext.OperatorProfiles.Where(o => o.UserId == s.Tour.OperatorUserId).Select(o => o.CommissionRate).FirstOrDefault()).FirstOrDefaultAsync(cancellationToken);
-                    transaction.MarkSuccess(gatewayRef, rawResponse, now, commissionRate);
+                    var operatorDetails = await dbContext.TourSchedules
+                        .Where(schedule => schedule.Id == booking.TourScheduleId)
+                        .Select(schedule => new
+                        {
+                            schedule.Tour.OperatorUserId,
+                            CommissionRate = dbContext.OperatorProfiles
+                                .Where(profile => profile.UserId == schedule.Tour.OperatorUserId)
+                                .Select(profile => profile.CommissionRate)
+                                .FirstOrDefault(),
+                        })
+                        .FirstOrDefaultAsync(cancellationToken);
+                    operatorUserId = operatorDetails?.OperatorUserId;
+                    transaction.MarkSuccess(gatewayRef, rawResponse, now, operatorDetails?.CommissionRate ?? 0);
                     statusChanged = true;
                     acceptedPayment = true;
                 }
@@ -146,7 +160,12 @@ public sealed class PaymentCompletionProcessor(
                         // UC-29: only the transition to Confirmed issues the ticket, so repeated or late
                         // notifications never create a second one (UC-28 10.a2). The QR is issued on first view.
                         if (booking.MarkPaid(now))
+                        {
                             booking.IssueTicket(now);
+                            AddConfirmationNotice(booking, booking.TravelerUserId, now);
+                            if (operatorUserId is > 0)
+                                AddConfirmationNotice(booking, operatorUserId.Value, now);
+                        }
                         statusChanged = true;
                         await MaterializeBookedTourItineraryAsync(
                             booking, now, cancellationToken);
@@ -191,6 +210,21 @@ public sealed class PaymentCompletionProcessor(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success(new PaymentCompletionResult(transaction, booking, statusChanged));
+    }
+
+    private void AddConfirmationNotice(Booking booking, long recipientId, DateTimeOffset now)
+    {
+        dbContext.Notifications.Add(new Notification
+        {
+            UserId = recipientId,
+            Channel = NotificationChannel.InApp,
+            Type = Notification.PaymentConfirmedType,
+            Title = "Đã xác nhận thanh toán",
+            Body = $"TripMate đã xác nhận thanh toán cho đơn đặt tour {booking.BookingCode}.",
+            RelatedEntityType = Notification.BookingRelatedEntityType,
+            RelatedEntityId = booking.Id,
+            CreatedAtUtc = now,
+        });
     }
 
     private async Task MaterializeBookedTourItineraryAsync(

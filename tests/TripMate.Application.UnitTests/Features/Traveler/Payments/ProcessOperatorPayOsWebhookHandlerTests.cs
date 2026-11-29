@@ -3,9 +3,12 @@ using System.Text;
 
 using FluentAssertions;
 
+using Microsoft.EntityFrameworkCore;
+
 using TripMate.Application.Features.Traveler.Payments.Common;
 using TripMate.Application.Features.Traveler.Payments.Webhook;
 using TripMate.Application.UnitTests.TestUtilities;
+using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -161,6 +164,10 @@ public sealed class ProcessOperatorPayOsWebhookHandlerTests
 
         result.IsSuccess.Should().BeFalse();
         result.ErrorCode.Should().Be(PaymentErrorCodes.PaymentCallbackInvalid);
+        var audit = await db.AuditLogs.SingleAsync();
+        audit.ActionType.Should().Be(AuditActionTypes.PaymentCallbackRejected);
+        audit.Result.Should().Be(AuditOutcome.Failure);
+        audit.AffectedEntityId.Should().BeNull();
     }
 
     // ── W4: Channel not found → Failure(CallbackInvalid) ─────────────────────
@@ -220,6 +227,32 @@ public sealed class ProcessOperatorPayOsWebhookHandlerTests
 
         result.IsSuccess.Should().BeFalse();
         result.ErrorCode.Should().Be(PaymentErrorCodes.PaymentCallbackInvalid);
+        var audit = await db.AuditLogs.SingleAsync();
+        audit.ActionType.Should().Be(AuditActionTypes.PaymentCallbackRejected);
+        audit.AffectedEntityId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SignedAmountMismatch_AuditsTheTransactionWithoutCompletingIt()
+    {
+        await using var db = TestDbContext.Create();
+        var channelId = SeedReadyChannel(db);
+        var completer = new FakePaymentCompletionProcessor();
+        var handler = BuildHandler(db, completer);
+        var payload = BuildPayload(20261125001L, 100_001m, RawChecksumKey);
+
+        var result = await handler.Handle(new ProcessOperatorPayOsWebhookCommand(channelId, payload), default);
+
+        result.ErrorCode.Should().Be(PaymentErrorCodes.PaymentCallbackInvalid);
+        completer.CompleteCallCount.Should().Be(0);
+        var payment = await db.PaymentTransactions.AsNoTracking().SingleAsync();
+        payment.Status.Should().Be(PaymentTransactionStatus.Pending);
+        var audit = await db.AuditLogs.SingleAsync();
+        audit.ActionType.Should().Be(AuditActionTypes.PaymentCallbackRejected);
+        audit.AffectedEntityId.Should().Be(payment.Id);
+        audit.Result.Should().Be(AuditOutcome.Failure);
+        audit.BeforeData.Should().BeNull();
+        audit.AfterData.Should().BeNull();
     }
 
     // ── W7: Credential decrypt fails → Failure(CallbackInvalid) ─────────────
