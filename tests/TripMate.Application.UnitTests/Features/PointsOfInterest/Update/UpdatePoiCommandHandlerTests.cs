@@ -66,6 +66,7 @@ public class UpdatePoiCommandHandlerTests
         };
         var poiLock = new StubPoiDeactivationLock();
         var handler = CreateHandler(db, actor.Id, poiLock);
+        var savesBefore = db.SaveChangesAsyncCallCount;
 
         var result = await handler.Handle(command, CancellationToken.None);
 
@@ -91,6 +92,7 @@ public class UpdatePoiCommandHandlerTests
         result.Value.Poi.UpdatedAtUtc.Should().Be(UpdateNow);
         poiLock.AcquiredPoiIds.Should().Equal(poiId);
         db.TransactionExecutionCount.Should().Be(1);
+        db.SaveChangesAsyncCallCount.Should().Be(savesBefore + 1, "the POI change and its audit row share one save");
 
         await using var verify = TestDbContext.Create(dbName);
         var stored = await verify.PointsOfInterest
@@ -159,6 +161,34 @@ public class UpdatePoiCommandHandlerTests
         var category = await SeedCategory(db, "Beach");
         var poi = await SeedPoi(db, "My Khe Beach", category.Id);
         var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with { Name = "Renamed Beach" };
+        db.ChangeTracker.Clear();
+
+        var result = await CreateHandler(db, actor.Id).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(ManagedPoiErrors.AccessRequired);
+        result.ErrorMessage.Should().Be(PoiDeactivationErrors.Msg126Message);
+        await AssertNothingWrittenAsync(db, poi.Id, "My Khe Beach");
+    }
+
+    [Theory]
+    [InlineData(UserRole.Traveler, AccountStatus.Active)]
+    [InlineData(UserRole.TourOperator, AccountStatus.Active)]
+    [InlineData(UserRole.Staff, AccountStatus.Locked)]
+    [InlineData(UserRole.Staff, AccountStatus.Inactive)]
+    [InlineData(UserRole.Administrator, AccountStatus.Locked)]
+    [InlineData(UserRole.Administrator, AccountStatus.Inactive)]
+    public async Task Handle_NoPermissionAndMissingPoi_ReturnsAccessRequiredNotNotFound(
+        UserRole role,
+        AccountStatus status)
+    {
+        // Spec 5.2 evaluation order: the access check comes before the POI lookup, so a caller without
+        // permission cannot probe which ids exist.
+        await using var db = TestDbContext.Create();
+        var actor = await SeedUser(db, role, status);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id + 999, poi.UpdatedAtUtc);
         db.ChangeTracker.Clear();
 
         var result = await CreateHandler(db, actor.Id).Handle(command, CancellationToken.None);
@@ -261,7 +291,7 @@ public class UpdatePoiCommandHandlerTests
         result.ErrorMessage.Should().Be(missingCategory
             ? "The selected POI category does not exist."
             : "One or more selected POI tags do not exist.");
-        await AssertNothingWrittenAsync(db, poi.Id, "My Khe Beach");
+        await AssertNothingWrittenAsync(db, poi.Id, "My Khe Beach", expectedTags: 1);
     }
 
     [Theory]
@@ -347,8 +377,9 @@ public class UpdatePoiCommandHandlerTests
         var actor = await SeedUser(db, UserRole.Staff);
         var category = await SeedCategory(db, "Beach");
         var tag = await SeedTag(db, "family");
+        var otherTag = await SeedTag(db, "sunset");
         var hours = new[] { PoiOpeningHour.Create(0, new TimeOnly(8, 0), new TimeOnly(18, 0), false) };
-        var poi = await SeedPoi(db, "My Khe Beach", category.Id, hours, [tag.Id]);
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id, hours, [tag.Id, otherTag.Id]);
         var poiId = poi.Id;
         var stamp = poi.UpdatedAtUtc;
         var command = CommandFrom(poi.ToMasterData(), poiId, stamp) with
@@ -357,7 +388,7 @@ public class UpdatePoiCommandHandlerTests
             Address = "   ",
             Latitude = 16.0612344m,
             Longitude = 108.2476541m,
-            TagIds = [tag.Id, tag.Id],
+            TagIds = [otherTag.Id, tag.Id],
         };
         db.ChangeTracker.Clear();
         var savesBefore = db.SaveChangesAsyncCallCount;
@@ -471,12 +502,21 @@ public class UpdatePoiCommandHandlerTests
             PoiId = poiId,
         };
 
-    private static async Task AssertNothingWrittenAsync(TestDbContext db, long poiId, string expectedName)
+    private static async Task AssertNothingWrittenAsync(
+        TestDbContext db,
+        long poiId,
+        string expectedName,
+        int expectedHours = 0,
+        int expectedTags = 0)
     {
         (await db.AuditLogs.AsNoTracking().CountAsync()).Should().Be(0);
-        var poi = await db.PointsOfInterest.AsNoTracking().SingleOrDefaultAsync(p => p.Id == poiId);
-        poi?.Name.Should().Be(expectedName);
-        poi?.UpdatedAtUtc.Should().Be(Now);
+        var poi = await db.PointsOfInterest.AsNoTracking().SingleAsync(p => p.Id == poiId);
+        poi.Name.Should().Be(expectedName);
+        poi.UpdatedAtUtc.Should().Be(Now);
+        (await db.PoiOpeningHours.AsNoTracking().CountAsync(h => h.PointOfInterestId == poiId))
+            .Should().Be(expectedHours);
+        (await db.PoiTags.AsNoTracking().CountAsync(m => m.PointOfInterestId == poiId))
+            .Should().Be(expectedTags);
     }
 
     private sealed class StubPoiDeactivationLock : IPoiDeactivationLock

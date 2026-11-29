@@ -489,6 +489,55 @@ public class UpdatePoiEndpointTests
     }
 
     [Fact]
+    public async Task Put_ThenPublicGet_ReflectsNewValues()
+    {
+        // AC2: the traveller-facing read model shows the edit straight away, no cache in between.
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory);
+        using var staff = factory.CreateAuthenticatedClient(seed.ActorId, UserRole.Staff);
+        using var anonymous = factory.CreateClient();
+        var body = await ReadEditBodyAsync(staff, seed.PoiId);
+        body["name"] = "  Han Market (renamed)  ";
+        body["categoryId"] = seed.OtherCategoryId;
+        body["latitude"] = 16.0678m;
+        body["longitude"] = 108.2208m;
+        body["openingHours"] = new object[]
+        {
+            new { dayOfWeek = 0, openTime = "06:00:00", closeTime = "19:00:00", isClosed = false },
+            new { dayOfWeek = 6, openTime = (string?)null, closeTime = (string?)null, isClosed = true },
+        };
+        body["tagIds"] = new[] { seed.OtherTagId };
+
+        var put = await staff.PutAsJsonAsync($"{BaseRoute}/{seed.PoiId}", body);
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        using var putBody = JsonDocument.Parse(await put.Content.ReadAsStringAsync());
+        var newUpdatedAt = putBody.RootElement.GetProperty("poi").GetProperty("updatedAtUtc").GetString();
+
+        var get = await anonymous.GetAsync($"/api/v1/pois/{seed.PoiId}");
+
+        get.StatusCode.Should().Be(HttpStatusCode.OK, await get.Content.ReadAsStringAsync());
+        using var publicBody = JsonDocument.Parse(await get.Content.ReadAsStringAsync());
+        var poi = publicBody.RootElement;
+        poi.GetProperty("id").GetInt64().Should().Be(seed.PoiId);
+        poi.GetProperty("name").GetString().Should().Be("Han Market (renamed)");
+        poi.GetProperty("status").GetString().Should().Be("Active");
+        poi.GetProperty("categoryId").GetInt32().Should().Be(seed.OtherCategoryId);
+        poi.GetProperty("categoryName").GetString().Should().Be("Market");
+        poi.GetProperty("latitude").GetDecimal().Should().Be(16.0678m);
+        poi.GetProperty("longitude").GetDecimal().Should().Be(108.2208m);
+        var hours = poi.GetProperty("openingHours").EnumerateArray().ToList();
+        hours.Select(hour => hour.GetProperty("dayOfWeek").GetInt32()).Should().Equal(0, 6);
+        hours[0].GetProperty("openTime").GetString().Should().Be("06:00:00");
+        hours[0].GetProperty("closeTime").GetString().Should().Be("19:00:00");
+        hours[1].GetProperty("isClosed").GetBoolean().Should().BeTrue();
+        var tags = poi.GetProperty("tags").EnumerateArray().ToList();
+        tags.Select(tag => tag.GetProperty("id").GetInt32()).Should().Equal(seed.OtherTagId);
+        tags.Select(tag => tag.GetProperty("name").GetString()).Should().Equal("shopping");
+        poi.GetProperty("updatedAtUtc").GetString().Should().Be(newUpdatedAt);
+    }
+
+    [Fact]
     public async Task Put_NoOp_Returns200WithEmptyChangedFields()
     {
         await using var factory = new TripMateApiFactory();

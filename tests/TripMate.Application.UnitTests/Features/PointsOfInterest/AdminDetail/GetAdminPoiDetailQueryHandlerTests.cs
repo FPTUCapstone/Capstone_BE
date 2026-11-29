@@ -53,6 +53,28 @@ public class GetAdminPoiDetailQueryHandlerTests
         result.ErrorMessage.Should().Be(PoiDeactivationErrors.Msg126Message);
     }
 
+    [Theory]
+    [InlineData(UserRole.Traveler, AccountStatus.Active)]
+    [InlineData(UserRole.TourOperator, AccountStatus.Active)]
+    [InlineData(UserRole.Staff, AccountStatus.Locked)]
+    [InlineData(UserRole.Staff, AccountStatus.Inactive)]
+    [InlineData(UserRole.Administrator, AccountStatus.Locked)]
+    [InlineData(UserRole.Administrator, AccountStatus.Inactive)]
+    public async Task Handle_NoPermissionAndMissingPoi_ReturnsAccessRequiredNotNotFound(
+        UserRole role, AccountStatus status)
+    {
+        // Spec 5.2 evaluation order: the access check comes before the POI lookup (no existence leak).
+        await using var db = TestDbContext.Create();
+        var actor = await SeedUser(db, role, status);
+        var handler = new GetAdminPoiDetailQueryHandler(db, new FakeCurrentUserService { UserId = actor.Id });
+
+        var result = await handler.Handle(new GetAdminPoiDetailQuery(987654), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(ManagedPoiErrors.AccessRequired);
+        result.ErrorMessage.Should().Be(PoiDeactivationErrors.Msg126Message);
+    }
+
     [Fact]
     public async Task Handle_NoUser_ReturnsAccessRequired()
     {

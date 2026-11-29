@@ -167,13 +167,35 @@ public class UpdatePoiCommandValidatorTests
             .Should().Contain(nameof(UpdatePoiCommand.OpeningHours));
     }
 
-    [Fact]
-    public void Validate_WithDayOfWeekSeven_HasOpeningHoursError()
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(7)]
+    public void Validate_WithDayOfWeekOutsideSundayZeroRange_HasDayOfWeekError(int dayOfWeek)
     {
-        var command = ValidCommand() with { OpeningHours = [OpenDay(7, new TimeOnly(8, 0), new TimeOnly(17, 0))] };
+        var command = ValidCommand() with
+        {
+            OpeningHours = [OpenDay(dayOfWeek, new TimeOnly(8, 0), new TimeOnly(17, 0))],
+        };
 
-        ErrorsFor(command).Should().Contain(error => error.StartsWith(nameof(UpdatePoiCommand.OpeningHours)));
+        ErrorsFor(command).Should().Contain("OpeningHours[0].DayOfWeek");
     }
+
+    [Theory]
+    [MemberData(nameof(OpenDaysWithMissingTime))]
+    public void Validate_WithOpenDayMissingOpenOrCloseTime_HasOpeningHourError(
+        CreatePoiOpeningHourInput openingHour)
+    {
+        var command = ValidCommand() with { OpeningHours = [openingHour] };
+
+        ErrorsFor(command).Should().Contain("OpeningHours[0]");
+    }
+
+    public static TheoryData<CreatePoiOpeningHourInput> OpenDaysWithMissingTime =>
+        new()
+        {
+            OpenDay(1, null, new TimeOnly(17, 0)),
+            OpenDay(1, new TimeOnly(8, 0), null),
+        };
 
     [Fact]
     public void Validate_WithNullDayOfWeek_HasOpeningHoursError()
@@ -259,7 +281,7 @@ public class UpdatePoiCommandValidatorTests
     private IReadOnlyList<string> ErrorsFor(UpdatePoiCommand command) =>
         _validator.Validate(command).Errors.Select(error => error.PropertyName).ToList();
 
-    private static CreatePoiOpeningHourInput OpenDay(int day, TimeOnly open, TimeOnly close) =>
+    private static CreatePoiOpeningHourInput OpenDay(int day, TimeOnly? open, TimeOnly? close) =>
         new(day, open, close, IsClosed: false);
 
     private static UpdatePoiCommand ValidCommand() =>
