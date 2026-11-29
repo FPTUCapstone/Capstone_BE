@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Branch `feature/uc52-update-poi` in worktree `D:/Capstone_Project_Production/_wt/Capstone_BE_uc52`. Never touch the main `Capstone_BE` checkout (it holds uncommitted TM-300 work).
+- Branch `feature/uc52-update-poi` in a dedicated git worktree. Never touch other checkouts of the repository.
 - Database-first: no EF migrations, no schema change. `Result<T>` + `HandleFailure`, no business exceptions, no generic repository.
 - No magic strings (AGENTS 4.1): error codes, field names, action types are `const`s. New codes: `Poi.Inactive`, `Poi.StaleVersion`, `Poi.CategoryChangeBlocked` (409). Reuse `POI_MANAGEMENT_ACCESS_REQUIRED` (403), `Poi.NotFound` (404), `Poi.ReferenceNotFound` (404), `Poi.PossibleDuplicate` (409), `POI.ReferenceMismatch` (409), `POI.Unavailable` (503).
 - `.cs` files have **no final newline** (`insert_final_newline = false`); run `dotnet format TripMate.slnx --verify-no-changes --no-restore --include <new/changed files>` (the repo has ~78 pre-existing format errors in untouched files; only our files must be clean).
@@ -24,7 +24,7 @@
 
 ## Execution Protocol (waves, worktrees, gates)
 
-1. **Sequential waves** (Wave 1, 3) run in the main task worktree `_wt/Capstone_BE_uc52`, one task at a time.
+1. **Sequential waves** (Wave 1, 3) run in the main task worktree, one task at a time.
 2. **Parallel waves** (Wave 2, 4): each parallel task gets its **own sibling worktree** so no two `dotnet` processes ever share a `bin/obj`: `git worktree add -b feature/uc52-update-poi-<tN> ../Capstone_BE_uc52_<tN> feature/uc52-update-poi` (cut from the wave base commit). Inside one worktree, `dotnet` runs are strictly sequential. Parallel tasks touch **disjoint files** (listed per task).
 3. **Integration**: when a task passes both review stages, the controller `git cherry-pick`s its commit(s) onto `feature/uc52-update-poi` in wave order, then runs `dotnet build TripMate.slnx --nologo -v q` plus the wave's test classes **once, in the main worktree**. A cherry-pick conflict means the file sets were not disjoint: stop and report. Afterwards `git worktree remove` and `git branch -d` the temporary worktree/branch.
 4. **Two-stage review per task** (read-only reviewers, they must not run `dotnet`): stage 1 *spec compliance* (every spec rule and acceptance criterion the task owns is implemented and tested, nothing extra); stage 2 *code quality* (AGENTS.md rules, naming, DRY/YAGNI, tracking discipline, no magic strings). Critical findings block the task; Minor ones are fixed or deferred with a note. The implementer reports the exact `dotnet test` output; the controller re-runs it at integration.
@@ -60,13 +60,13 @@ Failure modes the spec implies that no single rule row covers; each has a pinnin
 | `TripMate.Api/Common/ApiControllerBase.cs` (modify) | map the three new codes to 409 |
 | `TripMate.Api/OpenApi/PoiContractSchemaFilter.cs` (modify) | Update/detail schemas |
 | `tests/...` | mirrors the above; shared seeds in `tests/TripMate.Application.UnitTests/Features/PointsOfInterest/PoiUpdateTestSeeds.cs` |
-| `D:/Capstone_Project_Production/Handoff/UC-52-update-poi-be-handoff.md` (outside repo) | handoff |
+| handoff document (outside the repository) | handoff |
 
 ---
 
 ## Wave 0 - Baseline (controller, no code)
 
-- [ ] `git status` in `_wt/Capstone_BE_uc52` is clean on `feature/uc52-update-poi` at `develop` tip `9bfd8466` (spec commit may sit on top).
+- [ ] `git status` in the task worktree is clean on `feature/uc52-update-poi` at `develop` tip `9bfd8466` (spec commit may sit on top).
 - [ ] `dotnet build TripMate.slnx --nologo -v q` passes; run `Application.UnitTests` filtered to `PointsOfInterest` and the API test classes `CreatePoiEndpointTests`, `ManagedPoiListEndpointTests`, `PointsOfInterestOpenApiTests`; record the pass counts as the baseline. Restore the Golden files.
 - [ ] Commit spec and plan: `git add specs/UC-52-update-poi-spec.md plans/UC-52-update-poi-plan.md && git commit -m "docs(api): add UC-52 update POI spec and plan"`.
 
@@ -263,7 +263,7 @@ internal static class PoiUpdateAuditPayload { static (string BeforeData, string 
 
 ### Task 11: Handoff document (no dotnet)
 
-**Files:** Create `D:/Capstone_Project_Production/Handoff/UC-52-update-poi-be-handoff.md` (outside the repo, never committed). Vietnamese, same structure as `UC-34-update-operator-profile-be-handoff.md` (A task là gì, B đã làm xong, C còn lại, D quyết định thiết kế, E điểm kỹ thuật, F kết quả xác minh, G chạy lại, H file thay đổi, I lưu ý khác).
+**Files:** Create the handoff document (kept outside the repository, never committed). Vietnamese, same structure as `UC-34-update-operator-profile-be-handoff.md` (A task là gì, B đã làm xong, C còn lại, D quyết định thiết kế, E điểm kỹ thuật, F kết quả xác minh, G chạy lại, H file thay đổi, I lưu ý khác).
 
 - [ ] **Step 1: Draft** from the spec while Tasks 8-10 run: A (UC-52 text, SRS §3.9.3.2, BR-87/115/120/121/130, MSG01/126/127/143/192/194, numbering note UC-51/UC-52), C (follow-ups: commercial/photo/contact edits, route review flag, FE Update screen, `IPoiDeactivationLock` name), D (D1-D11), E must contain: FE must echo `updatedAtUtc` **verbatim** (7 fractional digits; never via `new Date().toISOString()`), `dayOfWeek` is an integer 0..6, MSG194 flow (send the token only after the dialog, CR-05), error-code table, `status` not editable, category control disable hint from `commercialLinks`, the validation-before-DB-recheck order.
 - [ ] **Step 2: Fill in section B, F, H after Wave 4 integration** with real counts, commit hashes and files; mark every unrun check (for example SQL tests) as **NOT RUN** with the reason. Do not state a result that was not produced.
@@ -279,7 +279,7 @@ internal static class PoiUpdateAuditPayload { static (string BeforeData, string 
 - [ ] `git diff develop...HEAD --stat`: confirm no changes to Create, Deactivate, commercial or route files; confirm acceptance criteria 1-11 of the spec each map to a passing test (list the mapping in the handoff, section F).
 - [ ] Two-stage whole-branch review (spec compliance, then code quality and security); fix Critical findings with new commits.
 - [ ] Finalize the handoff (Task 11 step 2), then present merge / PR / keep / discard options. Do not push or open a PR unless asked.
-- [ ] Clean up leftover temporary worktrees; keep `_wt/Capstone_BE_uc52`.
+- [ ] Clean up leftover temporary worktrees; keep the task worktree.
 
 ## Self-Review
 
