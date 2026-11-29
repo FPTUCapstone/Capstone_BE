@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+
 using TripMate.Application.Common.Media;
 using TripMate.Application.Features.PointsOfInterest.Create;
 
