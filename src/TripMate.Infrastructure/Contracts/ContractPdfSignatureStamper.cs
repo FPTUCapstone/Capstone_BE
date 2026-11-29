@@ -16,7 +16,10 @@ public sealed class ContractPdfSignatureStamper : IContractPdfSignatureStamper
             return Invalid();
         try
         {
-            using var document = PdfReader.Open(new MemoryStream(unsignedPdf), PdfDocumentOpenMode.Modify);
+            // AcroForm annotations are painted above page content. Flatten the reserved blank
+            // widget on this output copy before stamping, otherwise it hides the signature image.
+            var prepared = FlattenSignatureWidget(unsignedPdf);
+            using var document = PdfReader.Open(new MemoryStream(prepared), PdfDocumentOpenMode.Modify);
             if (document.PageCount is 0 or > 100) return Invalid();
             using var image = XImage.FromStream(new MemoryStream(signature.PngBytes));
             foreach (var placement in placements)
@@ -44,8 +47,24 @@ public sealed class ContractPdfSignatureStamper : IContractPdfSignatureStamper
             if (bytes.Length > 50 * 1024 * 1024) return Invalid();
             return Result.Success(new SignedContractPdf(bytes, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()));
         }
-        catch (Exception exception) when (exception is PdfReaderException or ArgumentException or InvalidOperationException or IOException)
+        catch (Exception exception) when (exception is PdfReaderException or ArgumentException or InvalidOperationException or IOException
+            || exception.GetType().Namespace?.StartsWith("iText", StringComparison.Ordinal) == true)
         { return Invalid(); }
+    }
+
+    private static byte[] FlattenSignatureWidget(byte[] source)
+    {
+        using var output = new MemoryStream();
+        using (var reader = new iText.Kernel.Pdf.PdfReader(new MemoryStream(source)))
+        using (var writer = new iText.Kernel.Pdf.PdfWriter(output))
+        using (var pdf = new iText.Kernel.Pdf.PdfDocument(reader, writer))
+        {
+            var form = iText.Forms.PdfAcroForm.GetAcroForm(pdf, false);
+            if (form?.GetField("signature_block") is null) return source;
+            form.PartialFormFlattening("signature_block");
+            form.FlattenFields();
+        }
+        return output.ToArray();
     }
 
     private static Result<SignedContractPdf> Invalid() => Result.Failure<SignedContractPdf>(

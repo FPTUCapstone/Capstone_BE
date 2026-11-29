@@ -493,7 +493,7 @@ public class AuthController(
 
     /// <summary>
     /// UC-05: Web sign out - revokes current refresh session and deletes cookie.
-    /// D1: Cookie is only deleted after successful DB revoke.
+    /// BR-13: Cookie is always deleted, including when the DB revoke fails (500).
     /// </summary>
     [HttpPost("web/logout")]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
@@ -502,6 +502,10 @@ public class AuthController(
     {
         var rawToken = Request.Cookies[WebRefreshCookie.Name];
 
+        // BR-13: delete before revoking so the browser loses its refresh credential even when the
+        // revoke fails or throws (500); otherwise a reload silently restores the signed-out session.
+        WebRefreshCookie.Delete(HttpContext, environment);
+
         var result = await Sender.Send(
             new WebSignOutCommand(
                 rawToken,
@@ -509,15 +513,9 @@ public class AuthController(
                 HttpContext.Connection.RemoteIpAddress?.ToString()),
             cancellationToken);
 
-        // D1: Delete cookie only on success or idempotent no-op
-        if (result.IsSuccess)
-        {
-            WebRefreshCookie.Delete(HttpContext, environment);
-            return Success(true, StatusCodes.Status200OK, "Signed out successfully.");
-        }
-
-        // DB failure: keep cookie, return 500
-        return HandleFailure(result);
+        return result.IsSuccess
+            ? Success(true, StatusCodes.Status200OK, "Signed out successfully.")
+            : HandleFailure(result);
     }
 
 }
