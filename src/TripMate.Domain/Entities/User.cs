@@ -47,6 +47,13 @@ public class User : BaseEntity
 
     public DateTimeOffset? LockedAtUtc { get; set; }
 
+    /// <summary>Consecutive wrong-password sign-ins since the last success or lockout (SRS BR-11).</summary>
+    public int FailedLoginAttempts { get; set; }
+
+    /// <summary>Password sign-in is refused until this instant (SRS BR-11). Unlike
+    /// <see cref="LockedAtUtc"/>, this temporary lockout never changes <see cref="Status"/>.</summary>
+    public DateTimeOffset? LockoutEndUtc { get; set; }
+
     public int SessionVersion { get; private set; }
 
     /// <summary>Invalidates previously issued access tokens without mutating profile metadata or <see cref="UpdatedAtUtc"/> (UC-05).</summary>
