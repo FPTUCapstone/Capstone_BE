@@ -296,15 +296,18 @@ public sealed class UpdatePoiSqlServerTests(ITestOutputHelper output)
         contendedRaces.Should().Be(3, "each race must really block one request on the POI lock");
     }
 
-    [SqlServerFact]
+    [SqlServerTheory]
     [Trait("Category", "SqlServer")]
-    public async Task UpdateRacingDeactivate_NeverBothSucceed()
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateRacingDeactivate_SerializesWithoutInterleaving(bool deactivateFirst)
     {
+        const int iterations = 3;
         await using var database = await SqlServerTestDatabase.CreateAsync();
         var seed = await SeedReferencesAsync(database);
         var outcomes = new List<string>();
 
-        for (var iteration = 0; iteration < 5; iteration++)
+        for (var iteration = 0; iteration < iterations; iteration++)
         {
             var name = $"UC-52 Race POI {iteration}";
             var poiId = await SeedPoiAsync(database, seed, name, SeedDays, [seed.TagIds[0]]);
@@ -323,30 +326,41 @@ public sealed class UpdatePoiSqlServerTests(ITestOutputHelper output)
                 ReferenceSnapshotToken = token,
                 IdempotencyKey = Guid.NewGuid(),
             };
-            var (updateGate, deactivateGate) = LockContentionGate.CreatePair(database.ConnectionString);
+            // The gate forces the order: the designated second request sends its lock call only after
+            // the first holds the lock, and the first keeps it until SQL Server shows that call waiting.
+            var (firstGate, secondGate) = LockContentionGate.CreateOrderedPair(database.ConnectionString);
+            var (deactivateGate, updateGate) = deactivateFirst ? (firstGate, secondGate) : (secondGate, firstGate);
 
+            // The gate, not task scheduling, decides which request takes the POI lock first.
             var updateTask = Task.Run(() => UpdateAsync(database, seed.AdminId, FirstUpdateTime, update, updateGate));
-            var deactivateTask = Task.Run(() => DeactivateAsync(database, seed.AdminId, SecondUpdateTime, deactivate, deactivateGate));
+            var deactivateTask = Task.Run(() => DeactivateAsync(
+                database, seed.AdminId, SecondUpdateTime, deactivate, deactivateGate));
+
             await Task.WhenAll(updateTask, deactivateTask);
             var updateResult = await updateTask;
             var deactivateResult = await deactivateTask;
 
-            (updateGate.ObservedWaiters + deactivateGate.ObservedWaiters)
-                .Should().BeGreaterThan(0, "the two requests must really contend for the POI lock");
+            firstGate.AcquiredOrder.Should().Be(1, "the designated first request must take the POI lock first");
+            secondGate.AcquiredOrder.Should().Be(2, "the designated second request must take the POI lock second");
+            firstGate.ObservedWaiters.Should().BeGreaterThan(
+                0, "the second request must really wait on the POI lock while the first holds it");
             var poi = await ReadPoiRowAsync(database, poiId);
             var hours = await ReadOpeningHourRowsAsync(database, poiId);
             var tags = await ReadTagIdsAsync(database, poiId);
             var updateAuditIds = await ReadAuditIdsAsync(database, poiId, AuditActionTypes.PoiUpdate);
             var deactivateAuditIds = await ReadAuditIdsAsync(database, poiId, AuditActionTypes.PoiDeactivated);
 
-            if (updateResult.IsFailure)
+            if (deactivateFirst)
             {
-                // Deactivate took the lock first: the update must see the Inactive POI and store nothing.
-                outcomes.Add("deactivate-first");
-                updateResult.ErrorCode.Should().Be(PoiErrorCodes.Inactive);
+                // AC8 / D3: the update sees the Inactive POI after taking the lock (Inactive is checked
+                // before the version, so not Poi.StaleVersion) and stores nothing.
+                outcomes.Add("deactivate-first: update rejected with Poi.Inactive");
                 deactivateResult.IsSuccess.Should().BeTrue(Describe(deactivateResult));
+                updateResult.IsFailure.Should().BeTrue("the POI was already Inactive when the update took the lock");
+                updateResult.ErrorCode.Should().Be(PoiErrorCodes.Inactive);
                 poi["status"].Should().Be(nameof(PointOfInterestStatus.Inactive));
                 poi["name"].Should().Be(name);
+                poi["updated_at"].Should().Be(SecondUpdateTime.UtcDateTime);
                 hours.Should().Equal(originalHours);
                 tags.Should().Equal(seed.TagIds[0]);
                 updateAuditIds.Should().BeEmpty();
@@ -354,34 +368,29 @@ public sealed class UpdatePoiSqlServerTests(ITestOutputHelper output)
             }
             else
             {
-                // Update took the lock first: the deactivation then applies to the updated row, or is
-                // rejected because the reference snapshot changed. The data is the updated data.
+                // The update commits first; the deactivation then sees the UPDATED row. Deactivate cannot
+                // fail with POI.ReferenceMismatch here: the POI has no itinerary, route or booking
+                // references and an update never changes them, so the reference token stays valid.
+                outcomes.Add("update-first: deactivate succeeded on the updated data");
+                updateResult.IsSuccess.Should().BeTrue(Describe(updateResult));
+                deactivateResult.IsSuccess.Should().BeTrue(Describe(deactivateResult));
                 poi["name"].Should().Be(update.Name);
+                poi["status"].Should().Be(nameof(PointOfInterestStatus.Inactive));
+                poi["updated_at"].Should().Be(SecondUpdateTime.UtcDateTime);
                 hours.Should().Equal("4|07:00|11:00|open");
                 tags.Should().Equal(seed.TagIds[1]);
                 updateAuditIds.Should().ContainSingle();
-                if (deactivateResult.IsSuccess)
-                {
-                    outcomes.Add("update-first, deactivate-succeeded");
-                    poi["status"].Should().Be(nameof(PointOfInterestStatus.Inactive));
-                    poi["updated_at"].Should().Be(SecondUpdateTime.UtcDateTime);
-                    deactivateAuditIds.Should().ContainSingle()
-                        .Which.Should().BeGreaterThan(updateAuditIds[0]);
-                }
-                else
-                {
-                    outcomes.Add("update-first, deactivate-reference-mismatch");
-                    deactivateResult.ErrorCode.Should().Be(PoiDeactivationErrors.ReferenceMismatch);
-                    poi["status"].Should().Be(nameof(PointOfInterestStatus.Active));
-                    deactivateAuditIds.Should().BeEmpty();
-                }
+                deactivateAuditIds.Should().ContainSingle()
+                    .Which.Should().BeGreaterThan(updateAuditIds[0]);
             }
 
-            output.WriteLine($"Iteration {iteration}: {outcomes[^1]}, blocked lock requests seen "
-                + $"update={updateGate.ObservedWaiters} deactivate={deactivateGate.ObservedWaiters}");
+            output.WriteLine($"Iteration {iteration}: {outcomes[^1]}; lock order first={firstGate.AcquiredOrder} "
+                + $"second={secondGate.AcquiredOrder}; blocked lock requests seen by first={firstGate.ObservedWaiters}");
         }
 
-        outcomes.Should().HaveCount(5);
+        // Branch coverage: every race ran in the forced order and produced that order's outcome.
+        outcomes.Should().HaveCount(iterations).And.OnlyContain(outcome =>
+            outcome.StartsWith(deactivateFirst ? "deactivate-first:" : "update-first:", StringComparison.Ordinal));
     }
 
     [SqlServerFact]
@@ -776,16 +785,27 @@ public sealed class UpdatePoiSqlServerTests(ITestOutputHelper output)
         int[] TagIds);
 
     /// <summary>
-    /// Makes a race real: whichever request acquires the POI application lock first holds it until
-    /// the other request has sent its own lock call and SQL Server shows that call waiting.
+    /// Makes a race real and its order deterministic. Whichever request acquires the POI application lock
+    /// first holds it until the other request has sent its own lock call and SQL Server shows that call
+    /// waiting. In an ordered pair the second request does not even send its lock call until the first
+    /// one holds the lock, so the order never depends on task scheduling.
     /// </summary>
     private sealed class LockContentionGate(string connectionString) : DbCommandInterceptor
     {
+        private static readonly TimeSpan WaitBudget = TimeSpan.FromSeconds(10);
+
         private readonly TaskCompletionSource _lockRequested =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _lockAcquired =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _held;
+        private LockContentionGate? _mustAcquireFirst;
 
+        /// <summary>Gets the blocked lock requests SQL Server showed while this gate held the lock.</summary>
         public int ObservedWaiters { get; private set; }
+
+        /// <summary>Gets 1 or 2: the position in which this gate's request took the lock (0 = never).</summary>
+        public int AcquiredOrder { get; private set; }
 
         private LockContentionGate Other { get; set; } = null!;
 
@@ -798,7 +818,15 @@ public sealed class UpdatePoiSqlServerTests(ITestOutputHelper output)
             return (first, second);
         }
 
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        /// <summary>Creates a pair where the second request waits for the first to hold the lock.</summary>
+        public static (LockContentionGate First, LockContentionGate Second) CreateOrderedPair(string connectionString)
+        {
+            var (first, second) = CreatePair(connectionString);
+            second._mustAcquireFirst = first;
+            return (first, second);
+        }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command,
             CommandEventData eventData,
             InterceptionResult<int> result,
@@ -806,10 +834,15 @@ public sealed class UpdatePoiSqlServerTests(ITestOutputHelper output)
         {
             if (IsLockRequest(command))
             {
+                if (_mustAcquireFirst is not null)
+                {
+                    await _mustAcquireFirst._lockAcquired.Task.WaitAsync(WaitBudget, cancellationToken);
+                }
+
                 _lockRequested.TrySetResult();
             }
 
-            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+            return await base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
 
         public override async ValueTask<int> NonQueryExecutedAsync(
@@ -820,16 +853,29 @@ public sealed class UpdatePoiSqlServerTests(ITestOutputHelper output)
         {
             if (IsLockRequest(command) && Interlocked.Exchange(ref _held, 1) == 0)
             {
-                await Other._lockRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
-                ObservedWaiters = await WaitForBlockedLockRequestAsync(cancellationToken);
+                // The other request can only hold the lock already if it took it first and released it,
+                // so it is the loser when the other gate is marked held. The loser has nothing left to
+                // wait for; the winner keeps the lock until the other request is really blocked on it.
+                var isWinner = Volatile.Read(ref Other._held) == 0;
+                AcquiredOrder = isWinner ? 1 : 2;
+                _lockAcquired.TrySetResult();
+                if (isWinner)
+                {
+                    await Other._lockRequested.Task.WaitAsync(WaitBudget, cancellationToken);
+                    ObservedWaiters = await WaitForBlockedLockRequestAsync(cancellationToken);
+                }
             }
 
             return await base.NonQueryExecutedAsync(command, eventData, result, cancellationToken);
         }
 
+        private static bool IsLockRequest(DbCommand command) =>
+            command.CommandText.Contains("sp_getapplock", StringComparison.Ordinal);
+
         private async Task<int> WaitForBlockedLockRequestAsync(CancellationToken cancellationToken)
         {
-            for (var attempt = 0; attempt < 20; attempt++)
+            var deadline = DateTime.UtcNow + WaitBudget;
+            while (true)
             {
                 await using var connection = new SqlConnection(connectionString);
                 await connection.OpenAsync(cancellationToken);
@@ -847,14 +893,14 @@ public sealed class UpdatePoiSqlServerTests(ITestOutputHelper output)
                     return waiters;
                 }
 
+                if (DateTime.UtcNow >= deadline)
+                {
+                    return 0;
+                }
+
                 await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken);
             }
-
-            return 0;
         }
-
-        private static bool IsLockRequest(DbCommand command) =>
-            command.CommandText.Contains("sp_getapplock", StringComparison.Ordinal);
     }
 
     private sealed class TestCurrentUserService(long userId) : ICurrentUserService
