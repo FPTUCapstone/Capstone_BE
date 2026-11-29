@@ -329,6 +329,16 @@ public interface IApplicationDbContext
         DateTimeOffset revokedAtUtc,
         CancellationToken cancellationToken);
 
+    /// <summary>SRS BR-11: atomically counts one wrong-password sign-in. The attempt that reaches
+    /// <paramref name="maxAttempts"/> sets the lockout to <paramref name="lockoutEndUtc"/> and
+    /// restarts the counter. Returns the persisted lockout end after the update.</summary>
+    Task<DateTimeOffset?> RecordFailedLoginAsync(
+        long userId,
+        int maxAttempts,
+        DateTimeOffset lockoutEndUtc,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Atomic failed-login counting is required.");
+
     Task<int> DeleteSignOutAuditEventsBeforeAsync(
         DateTimeOffset cutoffUtc,
         CancellationToken cancellationToken);
