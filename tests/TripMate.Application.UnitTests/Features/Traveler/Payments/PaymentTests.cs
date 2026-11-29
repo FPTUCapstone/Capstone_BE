@@ -827,6 +827,7 @@ public sealed class PaymentTests
         await using var db = CreateDbContext();
         var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
             paymentExpiresAtUtc: Now.AddMinutes(15));
+        SeedBookableTourWithStops(db, booking.TourScheduleId, Now.AddDays(7));
 
         const long orderCode = 88882;
         var tx = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS, booking.TotalAmount, orderCode, Now);
@@ -867,6 +868,49 @@ public sealed class PaymentTests
         var reloadedBooking = await db.Bookings.FindAsync(booking.Id);
         reloadedBooking!.Status.Should().Be(BookingStatus.Confirmed);
         reloadedBooking.PaymentStatus.Should().Be(PaymentStatus.Paid);
+        var operatorId = await db.TourSchedules.Where(schedule => schedule.Id == booking.TourScheduleId)
+            .Select(schedule => schedule.Tour.OperatorUserId).SingleAsync();
+        var recipients = await db.Notifications
+            .Where(notice => notice.Type == "PaymentConfirmed" && notice.RelatedEntityId == booking.Id)
+            .Select(notice => notice.UserId).ToListAsync();
+        recipients.Should().BeEquivalentTo(new[] { booking.TravelerUserId, operatorId });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PayOsWebhook_InvalidVerification_AuditsWithoutChangingPayment(bool invalidSignature)
+    {
+        await using var db = CreateDbContext();
+        var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        const long orderCode = 88883;
+        var transaction = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS, booking.TotalAmount, orderCode, Now);
+        db.PaymentTransactions.Add(transaction);
+        await db.SaveChangesAsync();
+
+        var clock = new FixedClock(Now);
+        var options = new PaymentOptions();
+        options.PayOs.ChecksumKey = "test-webhook-key";
+        var handler = new ProcessPayOsWebhookCommandHandler(new PaymentCompletionProcessor(db, clock), options, db, clock);
+        var data = new PayOsWebhookData(orderCode, invalidSignature ? transaction.Amount : transaction.Amount + 1,
+            null, null, "reference", null, "VND", "link", "00", "success");
+        var signature = invalidSignature ? "invalid-signature" : SignWebhookData(data, options.PayOs.ChecksumKey);
+
+        var result = await handler.Handle(
+            new ProcessPayOsWebhookCommand(new PayOsWebhookPayload("00", "success", data, signature)),
+            CancellationToken.None);
+
+        result.ErrorCode.Should().Be(PaymentErrorCodes.PaymentCallbackInvalid);
+        db.ChangeTracker.Clear();
+        (await db.PaymentTransactions.FindAsync(transaction.Id))!.Status.Should().Be(PaymentTransactionStatus.Pending);
+        (await db.Bookings.FindAsync(booking.Id))!.Status.Should().Be(BookingStatus.PendingPayment);
+        var audit = await db.AuditLogs.SingleAsync(row => row.ActionType == "PaymentCallbackRejected");
+        audit.Result.Should().Be(AuditOutcome.Failure);
+        audit.ActorUserId.Should().BeNull();
+        audit.AffectedEntityId.Should().Be(invalidSignature ? null : transaction.Id);
+        audit.AfterData.Should().BeNull();
+        (await db.Notifications.CountAsync()).Should().Be(0);
     }
 
     [Fact]
