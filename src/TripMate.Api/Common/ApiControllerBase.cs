@@ -139,6 +139,9 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             AuthErrorCodes.AccountLocked =>
                 StatusCodes.Status403Forbidden,
 
+            AuthErrorCodes.LoginTemporarilyLocked =>
+                StatusCodes.Status423Locked,
+
             AuthErrorCodes.AccountInactive =>
                 StatusCodes.Status403Forbidden,
 
