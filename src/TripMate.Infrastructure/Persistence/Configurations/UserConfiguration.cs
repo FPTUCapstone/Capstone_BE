@@ -31,6 +31,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.LockedByUserId).HasColumnName("locked_by_user_id");
         builder.Property(u => u.LockedAtUtc).HasColumnName("locked_at_utc").AsUtcDateTime2();
         builder.Property(u => u.LockReason).HasColumnName("lock_reason").HasMaxLength(1000);
+        builder.Property(u => u.FailedLoginAttempts).HasColumnName("failed_login_attempts").HasDefaultValue(0);
+        builder.Property(u => u.LockoutEndUtc).HasColumnName("lockout_end_utc").AsUtcDateTime2();
         builder.Property(u => u.EmailVerifiedAtUtc).HasColumnName("email_verified_at").AsUtcDateTime2();
         builder.Property(u => u.PhoneVerifiedAtUtc).HasColumnName("phone_verified_at").AsUtcDateTime2();
         builder.Property(u => u.CreatedAtUtc).HasColumnName("created_at").AsUtcDateTime2();
