@@ -12,7 +12,6 @@ using TripMate.Domain.Enums;
 
 namespace TripMate.Api.Controllers.V1;
 
-[Authorize(Roles = nameof(UserRole.Staff))]
 [ForbiddenProblemDetails(
     PoiErrorCodes.AdminAccessRequired,
     PoiErrorMessages.AdminAccessRequired)]
@@ -20,6 +19,7 @@ namespace TripMate.Api.Controllers.V1;
 public sealed class PointsOfInterestController(ISender sender) : ApiControllerBase(sender)
 {
     [HttpPost]
+    [Authorize(Roles = nameof(UserRole.Staff))]
     [ProducesErrorResponseType(typeof(void))]
     [ProducesResponseType(typeof(PoiResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -39,7 +39,9 @@ public sealed class PointsOfInterestController(ISender sender) : ApiControllerBa
             : HandleFailure(result);
     }
 
+    // Reference data for the Create and Update POI forms: readable by both Staff and Administrator.
     [HttpGet("catalogue")]
+    [Authorize(Roles = nameof(UserRole.Staff) + "," + nameof(UserRole.Administrator))]
     [ProducesErrorResponseType(typeof(void))]
     [ProducesResponseType(typeof(PoiCatalogueDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

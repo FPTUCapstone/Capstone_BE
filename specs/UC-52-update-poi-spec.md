@@ -77,6 +77,7 @@ may update POIs"), FE scope matrix screens #16/#18.
   `Cache-Control: no-store`) and again inside the handler by re-reading the actor from the database
   (role and `Active` status), inside the transaction, as Deactivate does.
 - Unchanged: Create stays Staff-only, Deactivate stays Administrator-only.
+- Catalogue (decision 2026-11-29): `GET /api/v1/admin/pois/catalogue` (categories and tags for the Create and Update forms) is now readable by Active Staff **and** Administrator, so an Administrator can use the full Update POI form. Its 403 body is unchanged (`Poi.AdminAccessRequired`, for Traveler and TourOperator); `POST /api/v1/admin/pois` stays Staff-only. Supersedes the Staff-only catalogue rule of PR 81 and `UC-52-poi-catalogue-spec.md`.
 
 ### D2 Category change vs ProviderPoiLink / BR-87
 Facts found in the code:
