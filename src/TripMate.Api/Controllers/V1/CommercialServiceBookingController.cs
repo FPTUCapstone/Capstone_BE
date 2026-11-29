@@ -51,8 +51,13 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
 
     [Authorize(Roles = nameof(UserRole.Traveler))]
     [HttpGet("api/v1/traveler/service-booking-requests")]
-    public async Task<IActionResult> Requests([FromQuery] long? beforeId, CancellationToken token) =>
-        Respond(await Sender.Send(new ListTravelerServiceBookings(beforeId), token));
+    public async Task<IActionResult> Requests(
+        [FromQuery] long? beforeId,
+        [FromQuery] string? category = null,
+        [FromQuery] string? status = null,
+        [FromQuery] long? itineraryId = null,
+        CancellationToken token = default) =>
+        Respond(await Sender.Send(new ListTravelerServiceBookings(beforeId, category, status, itineraryId), token));
 
     [Authorize(Roles = nameof(UserRole.Traveler))]
     [HttpPost("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}/cancel")]
