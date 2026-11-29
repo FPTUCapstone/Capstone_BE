@@ -203,11 +203,12 @@ public sealed class UpdatePoiCommandHandler(
             return (null, null);
         }
 
-        var activeRoutes = await PoiReferenceSnapshot.ActiveRoutes(dbContext, poi.Id)
-            .OrderBy(route => route.Id)
+        var activeRouteIds = await PoiReferenceSnapshot.ActiveRoutes(dbContext, poi.Id)
+            .Select(route => route.Id)
+            .OrderBy(id => id)
             .ToListAsync(cancellationToken);
         var snapshot = await PoiReferenceSnapshot.ReadAsync(
-            dbContext, poi.Id, activeRoutes.Select(route => route.Id).ToArray(), cancellationToken);
+            dbContext, poi.Id, activeRouteIds, cancellationToken);
         var itinerariesCount = snapshot.ItineraryIds.Count;
         var routesCount = snapshot.RouteIds.Count;
         var bookingsCount = snapshot.BookingIds.Count;

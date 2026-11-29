@@ -9,7 +9,7 @@ public static class PoiErrorMessages
     public const string Inactive =
         "An inactive point of interest cannot be updated.";
     public const string StaleVersion =
-        "The point of interest was changed by someone else. Reload it and try again.";
+        "The point of interest has changed since you opened it. Reload it and try again.";
     public const string CategoryChangeBlocked =
         "The category cannot be changed while the point of interest has commercial data attached.";
 }

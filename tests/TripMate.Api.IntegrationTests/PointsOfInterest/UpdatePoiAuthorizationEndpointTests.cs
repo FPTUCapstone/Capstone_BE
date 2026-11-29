@@ -113,10 +113,31 @@ public class UpdatePoiAuthorizationEndpointTests
             ValidBody(seed.CategoryId, "Locked actor rename", seed.UpdatedAtUtc));
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (response.Headers.CacheControl?.NoStore).Should().BeTrue();
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         problem.RootElement.GetProperty("errorCode").GetString()
             .Should().Be(ManagedPoiErrors.AccessRequired);
         (await LoadPoiAsync(factory, seed.PoiId)).Name.Should().Be("My Khe Beach");
+    }
+
+    [Fact]
+    public async Task Put_NonExistentId_ForTraveler_Returns403NotNotFound()
+    {
+        // Spec 5.2: the access check runs before the POI lookup, so a caller without permission cannot
+        // learn whether an id exists.
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory);
+        using var client = factory.CreateAuthenticatedClient(seed.ActorId, UserRole.Traveler);
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/v1/admin/pois/{seed.PoiId + 1000}",
+            ValidBody(seed.CategoryId, "Should not be stored", seed.UpdatedAtUtc));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (response.Headers.CacheControl?.NoStore).Should().BeTrue();
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("errorCode").GetString()
+            .Should().Be(ManagedPoiErrors.AccessRequired);
     }
 
     [Fact]
@@ -152,6 +173,69 @@ public class UpdatePoiAuthorizationEndpointTests
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         body.RootElement.GetProperty("id").GetInt64().Should().Be(seed.PoiId);
         body.RootElement.GetProperty("status").GetString().Should().Be("Active");
+    }
+
+    [Fact]
+    public async Task Get_NoToken_Returns401WithNoStore()
+    {
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync($"/api/v1/admin/pois/{seed.PoiId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (response.Headers.CacheControl?.NoStore).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(UserRole.Traveler)]
+    [InlineData(UserRole.TourOperator)]
+    public async Task Get_TravelerAndTourOperator_Return403WithAccessRequiredCodeAndNoStore(UserRole role)
+    {
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory);
+        using var client = factory.CreateAuthenticatedClient(seed.ActorId, role);
+
+        var response = await client.GetAsync($"/api/v1/admin/pois/{seed.PoiId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (response.Headers.CacheControl?.NoStore).Should().BeTrue();
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("errorCode").GetString()
+            .Should().Be(ManagedPoiErrors.AccessRequired);
+    }
+
+    [Fact]
+    public async Task Get_JwtStaffButDbUserLocked_Returns403()
+    {
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory, actorStatus: AccountStatus.Locked);
+        using var client = factory.CreateAuthenticatedClient(seed.ActorId, UserRole.Staff);
+
+        var response = await client.GetAsync($"/api/v1/admin/pois/{seed.PoiId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (response.Headers.CacheControl?.NoStore).Should().BeTrue();
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("errorCode").GetString()
+            .Should().Be(ManagedPoiErrors.AccessRequired);
+    }
+
+    [Fact]
+    public async Task Get_NonExistentId_ForTraveler_Returns403NotNotFound()
+    {
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory);
+        using var client = factory.CreateAuthenticatedClient(seed.ActorId, UserRole.Traveler);
+
+        var response = await client.GetAsync($"/api/v1/admin/pois/{seed.PoiId + 1000}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (response.Headers.CacheControl?.NoStore).Should().BeTrue();
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("errorCode").GetString()
+            .Should().Be(ManagedPoiErrors.AccessRequired);
     }
 
     [Fact]
@@ -199,7 +283,7 @@ public class UpdatePoiAuthorizationEndpointTests
     [Theory]
     [InlineData("\"Monday\"")]
     [InlineData("\"Sunday\"")]
-    public async Task Put_DayOfWeekAsString_Returns400(string dayOfWeekJson)
+    public async Task Put_DayOfWeekAsNonNumericString_Returns400(string dayOfWeekJson)
     {
         await using var factory = new TripMateApiFactory();
         var seed = await SeedAsync(factory);
