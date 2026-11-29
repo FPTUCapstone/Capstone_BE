@@ -58,6 +58,7 @@ public static class AuthErrorCodes
     public const string AccountPendingApproval = "auth.account_pending_approval";
     public const string AccountStateUnresolved = "auth.account_state_unresolved";
     public const string AccountLocked = "auth.account_locked";
+    public const string LoginTemporarilyLocked = "auth.login_temporarily_locked"; // SRS BR-11: 5 wrong passwords → 15 min
     public const string AccountInactive = "auth.account_inactive";
     public const string VerificationUnavailable = "auth.verification_unavailable";
     public const string VerificationResendNotAllowed = "auth.verification_resend_not_allowed";
