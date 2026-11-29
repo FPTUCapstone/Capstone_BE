@@ -247,7 +247,8 @@ public sealed class ItinerariesController(
                 idempotencyKey,
                 request.Stops?.Select(stop => stop.PoiId).ToArray() ?? request.OrderedVisitPoiIds ?? [],
                 request.Stops?.Select(stop => new ItineraryStop(stop.PoiId, stop.TransportModeToNext)).ToArray(),
-                request.RemovedStops?.Select(stop => new RemovedItineraryStop(stop.PoiId, stop.Reason)).ToArray()),
+                request.RemovedStops?.Select(stop => new RemovedItineraryStop(stop.PoiId, stop.Reason)).ToArray(),
+                request.RequireCurrentVersion),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
