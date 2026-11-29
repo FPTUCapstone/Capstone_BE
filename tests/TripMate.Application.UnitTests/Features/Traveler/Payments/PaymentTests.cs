@@ -974,12 +974,18 @@ public sealed class PaymentTests
         (await db.Tickets.AnyAsync()).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Success_AfterTheBookingHoldExpired_IssuesNoTicket()
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    public async Task Success_AtBookingHoldBoundary_ConfirmsOnlyBeforeDeadline(int deadlineOffsetTicks, bool confirms)
     {
         await using var db = CreateDbContext();
-        var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
-            paymentExpiresAtUtc: Now.AddMinutes(-1));
+        var (travelerId, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddTicks(deadlineOffsetTicks));
+        SeedBookableTourWithStops(db, booking.TourScheduleId, Now.AddDays(7));
+        var schedule = db.TourSchedules.Local.Single();
+        schedule.ReserveCapacity(booking.Quantity);
         var tx = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS, booking.TotalAmount, 88886,
             Now.AddMinutes(-10));
         db.PaymentTransactions.Add(tx);
@@ -988,8 +994,21 @@ public sealed class PaymentTests
         await CompleteAsync(new PaymentCompletionProcessor(db, new FixedClock(Now)), tx.Id,
             PaymentTransactionStatus.Success, booking.TotalAmount);
 
-        (await db.Bookings.FindAsync(booking.Id))!.Status.Should().Be(BookingStatus.Expired);
-        (await db.Tickets.AnyAsync()).Should().BeFalse();
+        db.ClearTrackedEntities();
+        var storedTransaction = (await db.PaymentTransactions.FindAsync(tx.Id))!;
+        storedTransaction.Status.Should().Be(PaymentTransactionStatus.Success);
+        storedTransaction.GatewayTransactionRef.Should().Be("REF");
+        storedTransaction.RawResponse.Should().Be("raw");
+        var storedBooking = (await db.Bookings.FindAsync(booking.Id))!;
+        storedBooking.Status.Should().Be(confirms ? BookingStatus.Confirmed : BookingStatus.Expired);
+        storedBooking.PaymentStatus.Should().Be(confirms ? PaymentStatus.Paid : PaymentStatus.Unpaid);
+        (await db.Tickets.CountAsync()).Should().Be(confirms ? 1 : 0);
+        (await db.TourSchedules.FindAsync(schedule.Id))!.ReservedCapacity.Should().Be(confirms ? booking.Quantity : 0);
+        var recipients = await db.Notifications
+            .Where(notice => notice.Type == Notification.PaymentConfirmedType && notice.RelatedEntityId == booking.Id)
+            .Select(notice => notice.UserId)
+            .ToListAsync();
+        recipients.Should().BeEquivalentTo(confirms ? new[] { travelerId, 7L } : Array.Empty<long>());
     }
 
     [Fact]
