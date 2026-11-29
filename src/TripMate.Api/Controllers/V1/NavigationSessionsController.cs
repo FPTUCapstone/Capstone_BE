@@ -15,6 +15,9 @@ using TripMate.Application.Features.Navigation.Depart;
 using TripMate.Application.Features.Navigation.Get;
 using TripMate.Application.Features.Navigation.Reach;
 using TripMate.Application.Features.Navigation.Skip;
+using TripMate.Application.Features.OfflineSync.Common;
+using TripMate.Application.Features.OfflineSync.Conflicts;
+using TripMate.Application.Features.OfflineSync.Submit;
 using TripMate.Application.Features.Rerouting.Accept;
 using TripMate.Application.Features.Rerouting.Common;
 using TripMate.Application.Features.Rerouting.Get;
@@ -341,5 +344,96 @@ public sealed class NavigationSessionsController(
             new CompleteNavigationSessionCommand(sessionId, currentUserService.UserId.Value),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    /// <summary>
+    /// UC-70: uploads the records captured while the device was offline. Each record is applied, replayed,
+    /// kept as a conflict (the server value prevails) or rejected, and the response says which, record by record.
+    /// Re-sending the same batch or records is safe.
+    /// </summary>
+    [HttpPost("{sessionId:long}/offline-sync")]
+    [ProducesResponseType(typeof(OfflineSyncResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> SubmitOfflineSync(
+        long sessionId,
+        [FromBody, Required] OfflineSyncRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!currentUserService.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await Sender.Send(
+            new SubmitOfflineSyncCommand(
+                sessionId,
+                currentUserService.UserId.Value,
+                request.BatchId,
+                request.DeviceId,
+                request.Records?
+                    .Select(record => new OfflineSyncRecordInput(
+                        record.ClientRecordId,
+                        record.Type,
+                        record.CapturedAtUtc,
+                        record.LocalVersion,
+                        record.ItemId,
+                        record.Latitude,
+                        record.Longitude))
+                    .ToArray()),
+            cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    /// <summary>UC-70: the conflicts a synchronization resolved with the server value, for the Traveler to review.</summary>
+    [HttpGet("{sessionId:long}/offline-sync/conflicts")]
+    [ProducesResponseType(typeof(IReadOnlyList<OfflineSyncConflictEntry>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> ListOfflineSyncConflicts(
+        long sessionId,
+        [FromQuery] bool includeAcknowledged,
+        CancellationToken cancellationToken)
+    {
+        if (!currentUserService.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await Sender.Send(
+            new ListOfflineSyncConflictsQuery(sessionId, currentUserService.UserId.Value, includeAcknowledged),
+            cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    /// <summary>UC-70: marks one conflict as reviewed. Idempotent; returns 204 like the alert acknowledgement.</summary>
+    [HttpPut("{sessionId:long}/offline-sync/conflicts/{conflictId:long}/acknowledgement")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> AcknowledgeOfflineSyncConflict(
+        long sessionId,
+        long conflictId,
+        CancellationToken cancellationToken)
+    {
+        if (!currentUserService.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await Sender.Send(
+            new AcknowledgeOfflineSyncConflictCommand(sessionId, conflictId, currentUserService.UserId.Value),
+            cancellationToken);
+        return result.IsSuccess ? NoContent() : HandleFailure(result);
     }
 }
