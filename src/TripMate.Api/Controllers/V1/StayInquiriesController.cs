@@ -39,8 +39,9 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
 
     [Authorize(Roles = nameof(UserRole.Traveler))]
     [HttpGet("api/v1/traveler/stay-inquiries")]
-    public async Task<IActionResult> TravelerRequests([FromQuery] long? itineraryId, [FromQuery] long? beforeId, CancellationToken token) =>
-        Respond(await Sender.Send(new ListStayInquiries(false, itineraryId, beforeId), token));
+    public async Task<IActionResult> TravelerRequests([FromQuery] long? itineraryId, [FromQuery] long? beforeId,
+        [FromQuery] string? status, CancellationToken token) =>
+        Respond(await Sender.Send(new ListStayInquiries(false, itineraryId, beforeId, status), token));
 
     [Authorize(Roles = nameof(UserRole.Traveler))]
     [HttpGet("api/v1/traveler/stay-inquiries/{id:long:min(1)}")]
@@ -79,8 +80,8 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
 
     [Authorize(Roles = nameof(UserRole.Traveler) + "," + nameof(UserRole.ServiceProvider))]
     [HttpGet("api/v1/stays/ownership-claims")]
-    public async Task<IActionResult> MyClaims([FromQuery] long? beforeId, CancellationToken token) =>
-        Respond(await Sender.Send(new ListStayOwnershipClaims(false, beforeId), token));
+    public async Task<IActionResult> MyClaims([FromQuery] long? beforeId, [FromQuery] long? poiId, CancellationToken token) =>
+        Respond(await Sender.Send(new ListStayOwnershipClaims(false, beforeId, poiId), token));
 
     [Authorize(Roles = nameof(UserRole.Staff))]
     [HttpGet("api/v1/admin/stay-ownership-claims")]
@@ -99,7 +100,7 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
         {
             "Stay.Forbidden" => 403,
             "Stay.NotFound" => 404,
-            "Stay.Conflict" => 409,
+            "Stay.Conflict" or StayInquiryHandler.FacilityClosedCode => 409,
             _ => 400,
         }, extensions: new Dictionary<string, object?> { ["errorCode"] = result.ErrorCode });
     }
