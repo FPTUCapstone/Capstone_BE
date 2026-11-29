@@ -14,7 +14,7 @@ namespace TripMate.Application.Features.CommercialServices.Stays;
 public sealed record StayOwnershipView(long Id, long PoiId, string FacilityName, string Applicant, string? Email,
     string Evidence, string Status, string? ReviewNote);
 public sealed record RequestStayOwnership(long PoiId, string? Evidence) : IRequest<Result<StayOwnershipView>>;
-public sealed record ListStayOwnershipClaims(bool Staff, long? BeforeId) : IRequest<Result<IReadOnlyList<StayOwnershipView>>>;
+public sealed record ListStayOwnershipClaims(bool Staff, long? BeforeId, long? PoiId = null) : IRequest<Result<IReadOnlyList<StayOwnershipView>>>;
 public sealed record ReviewStayOwnership(long Id, bool Approved, string? Note) : IRequest<Result<StayOwnershipView>>;
 
 public sealed class StayOwnershipHandler(IApplicationDbContext db, ICurrentUserService currentUser,
@@ -61,6 +61,7 @@ public sealed class StayOwnershipHandler(IApplicationDbContext db, ICurrentUserS
         var claims = db.StayOwnershipClaims.AsNoTracking();
         claims = request.Staff ? claims.Where(item => item.Status == StayOwnershipClaim.Pending)
             : claims.Where(item => item.ApplicantId == actorId);
+        if (request.PoiId is long poiId) claims = claims.Where(item => item.PoiId == poiId);
         if (request.BeforeId is long beforeId) claims = claims.Where(item => item.Id < beforeId);
         return Result.Success<IReadOnlyList<StayOwnershipView>>(await Views(claims.OrderByDescending(item => item.Id)
             .Take(30)).ToListAsync(token));
