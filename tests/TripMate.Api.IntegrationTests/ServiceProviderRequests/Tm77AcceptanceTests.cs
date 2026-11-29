@@ -95,7 +95,9 @@ public sealed class Tm77AcceptanceTests(ITestOutputHelper output)
             $"{path}?category=Vehicle&itineraryId={itinerary.Id}");
         rentalHistory.Should().ContainSingle().Which.Should().BeEquivalentTo(new
         {
-            rentalReceipt.Id, EndsAt = rental.EndsAt, ItineraryId = (long?)itinerary.Id
+            rentalReceipt.Id,
+            EndsAt = rental.EndsAt,
+            ItineraryId = (long?)itinerary.Id
         });
         var diningHistory = await traveler.GetFromJsonAsync<TravelerServiceBooking[]>(
             $"{path}?category=Restaurant&itineraryId={itinerary.Id}");
