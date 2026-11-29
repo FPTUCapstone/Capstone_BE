@@ -464,7 +464,10 @@ public static class DependencyInjection
             string.Equals(paymentConfig.Provider, "PayOS", StringComparison.OrdinalIgnoreCase)
                 ? serviceProvider.GetRequiredService<PayOsPaymentGateway>()
                 : serviceProvider.GetRequiredService<MockPaymentGateway>());
-        services.AddDataProtection();
+        var dpKeysPath = configuration["DataProtection:KeysPath"];
+        var dpBuilder = services.AddDataProtection().SetApplicationName("TripMate");
+        if (!string.IsNullOrWhiteSpace(dpKeysPath))
+            dpBuilder.PersistKeysToFileSystem(new DirectoryInfo(dpKeysPath));
         services.AddSingleton<IPiiProtector, DataProtectionPiiProtector>();
         services.AddSingleton<IPaymentCredentialProtector, DataProtectionPaymentCredentialProtector>();
         services.AddHttpClient<IPaymentChannelVerifier, PayOsChannelVerifier>(client =>
