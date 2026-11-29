@@ -169,6 +169,23 @@ public sealed class OfflineSyncSqlServerTests
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
+    public async Task AClientRecordIdDifferingOnlyByCase_IsTheSameRecordLikeTheCaseInsensitiveKey()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await SeedAsync(database);
+        await SubmitAsync(database, seed, BatchA, NowUtc, Gps("g1", At(10)));
+
+        var later = await SubmitAsync(database, seed, Guid.NewGuid(), NowUtc, Gps("G1", At(10)));
+
+        later.IsSuccess.Should().BeTrue();
+        later.Value.Results.Single().Outcome.Should().Be(OfflineSyncOutcomes.Replayed);
+        await using var db = database.CreateDbContext();
+        (await db.OfflineSyncItems.CountAsync()).Should().Be(1);
+        (await db.TripLocationLogs.CountAsync()).Should().Be(1);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
     public async Task DeletingTheSession_CascadesToItsBatchesItemsAndLocationLogs()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();
