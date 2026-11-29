@@ -203,6 +203,21 @@ public sealed class SubmitOfflineSyncCommandHandlerTests
         (await db.TripLocationLogs.CountAsync()).Should().Be(1);
     }
 
+    [Fact]
+    public async Task ClientRecordIds_AreComparedCaseInsensitivelyLikeTheDatabaseKey()
+    {
+        // The unique key lives in a case-insensitive SQL Server column: "G1" and "g1" are the same record there.
+        // (The lookup against rows stored by an earlier request is proven on real SQL Server in OfflineSyncSqlServerTests.)
+        await using var db = CreateDbContext();
+        var seed = await SeedAsync(db);
+
+        var first = await Submit(db, seed.SessionId, Gps("g1", At(10)), Gps("G1", At(11)));
+
+        first.Value.Results.Select(r => r.Outcome).Should().Equal(OfflineSyncOutcomes.Applied, OfflineSyncOutcomes.Replayed);
+        (await db.OfflineSyncItems.CountAsync()).Should().Be(1);
+        (await db.TripLocationLogs.CountAsync()).Should().Be(1);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

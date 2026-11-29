@@ -259,9 +259,11 @@ public sealed class SubmitOfflineSyncCommandHandler(
             .Select(record => record.ClientRecordId!)
             .Distinct()
             .ToArray();
+        // The unique key is a case-insensitive SQL Server column, so the lookup must be too.
+        var stored = new Dictionary<string, StoredItem>(StringComparer.OrdinalIgnoreCase);
         if (keys.Length == 0)
         {
-            return [];
+            return stored;
         }
 
         var rows = await dbContext.OfflineSyncItems
@@ -282,9 +284,9 @@ public sealed class SubmitOfflineSyncCommandHandler(
             })
             .ToListAsync(cancellationToken);
 
-        return rows.ToDictionary(
-            row => row.ClientRecordId!,
-            row => new StoredItem(
+        foreach (var row in rows)
+        {
+            stored[row.ClientRecordId!] = new StoredItem(
                 row.Id,
                 row.RecordType ?? "Unknown",
                 row.Outcome ?? OfflineSyncOutcomes.Applied,
@@ -293,7 +295,10 @@ public sealed class SubmitOfflineSyncCommandHandler(
                     ? null
                     : new OfflineSyncConflictData(row.ConflictField, row.LocalValue ?? string.Empty,
                         row.ServerValue ?? string.Empty, row.AppliedValue ?? string.Empty),
-                row.SessionId));
+                row.SessionId);
+        }
+
+        return stored;
     }
 
     /// <summary>Stored-outcome echo (R2): the record is never evaluated again.</summary>
