@@ -80,6 +80,7 @@ Each numbered workstream is split into the units listed above; write the failing
 Inspect proposed paths against the actual repository before adding files. Do not create empty layers. Stop dependent work when signing method, template content or authority rules remain undecided.
 
 ## Verification record 24/11/2026
+
 - BE unit checks: Domain/auth foundation 10 passed; approval/workflow and existing approval regression group 18 passed; OTP adapters 18 passed; document creation/image/stamping group 20 passed.
 - SQL scratch database: migration and OTP update-lock checks 5 passed, no skips. API persisted workspace authorization checks 2 passed.
 - BE Release build succeeded with zero warnings/errors. C# formatting applied to changed files.
@@ -90,3 +91,10 @@ Inspect proposed paths against the actual repository before adding files. Do not
 - Runtime feature defaults false in source configuration; enabled only in the new local API 5022 after migration. Existing Docker API 5000 was retained. SMTP and OTP pepper are configured in the local runtime, but delivery to a real mailbox was not exercised by the automated proof.
 - Deferred limitations: authorized Staff document download is not part of this TO screen phase; production storage/deployment/retention policy and automated orphan reconciliation remain follow-up work. Private uncertain-commit artifacts must not be blindly deleted. No production mutation, commit or push performed.
 - Final verification: 50 Web/Mobile login/refresh/API-guard regression tests passed. One initial concurrent-build attempt exhausted memory; rerun against built assemblies passed 50/50 after stopping Gradle. Mobile debug APK built successfully and its scoped analyzer plus 88 feature/session tests passed. APK not installed; real email and interactive Android signing remain manual checks. The local new API listens on 5022 with the gate enabled and the current FE runs at 3002.
+
+## AcroForm signature visibility regression 29/11/2026
+- User reported a signed PDF with populated signer information but a blank signature area. The AcroForm signature widget was still painted above the appended image.
+- Scope: flatten only `signature_block` on an output copy before stamping, keep original accepted bytes/hash, signer snapshot, OTP checks, placements and existing non-AcroForm support unchanged. Do not rewrite already signed production artifacts.
+- Red: regression with an opaque AcroForm signature widget fails because the signed output retains that widget. Green: require no covering widget, preserved source bytes and unchanged page count, alongside existing placement tests.
+- Verify Infrastructure contract tests, formatter and a rendered synthetic signature on the actual three-page template; review before delivery.
+- Verified: 71 contract Infrastructure tests passed (2 legacy renderer opt-in tests skipped); the actual three-page AcroForm template rendered a visible synthetic signature. Source bytes remain unchanged. Independent scope/quality review passed.

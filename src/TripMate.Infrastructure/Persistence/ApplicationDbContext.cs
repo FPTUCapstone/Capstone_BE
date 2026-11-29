@@ -248,6 +248,33 @@ public class ApplicationDbContext(
                 setters => setters.SetProperty(token => token.RevokedAtUtc, revokedAtUtc),
                 cancellationToken);
 
+    public async Task<DateTimeOffset?> RecordFailedLoginAsync(
+        long userId,
+        int maxAttempts,
+        DateTimeOffset lockoutEndUtc,
+        CancellationToken cancellationToken)
+    {
+        // One UPDATE statement: SQL Server evaluates every SET against the pre-update row, so
+        // concurrent wrong passwords can never lose a count.
+        await Users
+            .Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(
+                        user => user.LockoutEndUtc,
+                        user => user.FailedLoginAttempts + 1 >= maxAttempts ? lockoutEndUtc : user.LockoutEndUtc)
+                    .SetProperty(
+                        user => user.FailedLoginAttempts,
+                        user => user.FailedLoginAttempts + 1 >= maxAttempts ? 0 : user.FailedLoginAttempts + 1),
+                cancellationToken);
+
+        return await Users
+            .AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => user.LockoutEndUtc)
+            .SingleAsync(cancellationToken);
+    }
+
     public Task<int> DeleteSignOutAuditEventsBeforeAsync(
         DateTimeOffset cutoffUtc,
         CancellationToken cancellationToken) =>
