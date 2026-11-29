@@ -1,7 +1,10 @@
+using System.Text.Json;
+
 using MediatR;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 using TripMate.Api.Authorization;
 using TripMate.Api.Common;
@@ -37,6 +40,44 @@ public sealed class PointsOfInterestController(ISender sender) : ApiControllerBa
         return result.IsSuccess
             ? StatusCode(StatusCodes.Status201Created, result.Value)
             : HandleFailure(result);
+    }
+
+    [HttpPost("with-photos")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(22 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 22 * 1024 * 1024)]
+    [ProducesResponseType(typeof(PoiResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> CreateWithPhotos(
+        [FromForm] string poi,
+        [FromForm] List<IFormFile> photos,
+        [FromServices] IOptions<JsonOptions> jsonOptions,
+        CancellationToken cancellationToken)
+    {
+        CreatePoiCommand? command;
+        try
+        {
+            command = JsonSerializer.Deserialize<CreatePoiCommand>(poi, jsonOptions.Value.JsonSerializerOptions);
+        }
+        catch (JsonException)
+        {
+            command = null;
+        }
+        if (command is null)
+            return BadRequest(new ProblemDetails { Title = "The POI form data is invalid." });
+
+        var files = photos.Select(photo => new PoiPhotoFile(
+            photo.OpenReadStream(), photo.Length, photo.FileName, photo.ContentType)).ToArray();
+        try
+        {
+            return await Create(command with { Photos = files }, cancellationToken);
+        }
+        finally
+        {
+            foreach (var file in files)
+                await file.Content.DisposeAsync();
+        }
     }
 
     [HttpGet("catalogue")]
