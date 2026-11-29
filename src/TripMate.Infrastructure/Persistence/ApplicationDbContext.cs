@@ -347,6 +347,11 @@ public class ApplicationDbContext(
     public bool IsSourceBookingUniqueConflict(DbUpdateException exception) =>
         IsUniqueViolationOn(exception, ItineraryConfiguration.SourceBookingIndexName);
 
+    public bool IsOfflineSyncUniqueConflict(DbUpdateException exception) =>
+        IsUniqueViolationOn(exception,
+            OfflineSyncItemConfiguration.ClientRecordIndexName,
+            OfflineSyncBatchConfiguration.BatchUuidIndexName);
+
     public bool IsCommissionReceiptReferenceConflict(DbUpdateException exception) =>
         IsUniqueViolationOn(exception, ServiceCommissionStatementConfiguration.VerifiedBankReferenceIndex);
 

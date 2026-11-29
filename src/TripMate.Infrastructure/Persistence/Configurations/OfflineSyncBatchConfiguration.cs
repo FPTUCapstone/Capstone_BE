@@ -9,6 +9,8 @@ namespace TripMate.Infrastructure.Persistence.Configurations;
 
 public sealed class OfflineSyncBatchConfiguration : IEntityTypeConfiguration<OfflineSyncBatch>
 {
+    public const string BatchUuidIndexName = "UQ_OfflineSyncBatches_BatchUuid";
+
     public void Configure(EntityTypeBuilder<OfflineSyncBatch> builder)
     {
         builder.ToTable("OfflineSyncBatches", "trip");
@@ -35,7 +37,7 @@ public sealed class OfflineSyncBatchConfiguration : IEntityTypeConfiguration<Off
             .WithMany()
             .HasForeignKey(batch => batch.SessionId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.HasIndex(batch => batch.BatchId).IsUnique().HasDatabaseName("UQ_OfflineSyncBatches_BatchUuid");
+        builder.HasIndex(batch => batch.BatchId).IsUnique().HasDatabaseName(BatchUuidIndexName);
         builder.Navigation(batch => batch.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
