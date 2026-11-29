@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -6,9 +7,15 @@ using System.Text.Json;
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+using SkiaSharp;
 
 using TripMate.Api.IntegrationTests.Infrastructure;
+using TripMate.Application.Common.Media;
 using TripMate.Application.Features.PointsOfInterest.Common;
+using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -19,6 +26,76 @@ public class CreatePoiEndpointTests
 {
     private static readonly DateTimeOffset SeedTime =
         new(2026, 9, 8, 0, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task PostWithPhotos_ValidatesImagesAndStoresCommercialMetadataAtomically(bool validImage, bool failSecondUpload)
+    {
+        var storage = new TestPoiPhotoStorage(failSecondUpload);
+        await using var factory = new TripMateApiFactory(configureTestServices: services =>
+        {
+            services.RemoveAll<IPoiPhotoStorage>();
+            services.AddSingleton<IPoiPhotoStorage>(storage);
+        });
+        var seed = await SeedAsync(factory, categoryName: "Restaurant");
+        using var client = factory.CreateAuthenticatedClient(seed.UserId, UserRole.Staff);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(JsonSerializer.Serialize(new
+        {
+            name = "Restaurant POI",
+            categoryId = seed.CategoryId,
+            latitude = 11.94m,
+            longitude = 108.43m,
+            indoorOutdoor = "Mixed",
+            estimatedVisitCost = 150000,
+            commercialSourceUrl = "https://example.com/menu",
+        })), "poi");
+        using var bitmap = new SKBitmap(2, 2);
+        bitmap.Erase(SKColors.CadetBlue);
+        using var image = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        byte[] bytes = validImage ? image.ToArray() : [1, 2, 3];
+        using var file = new ByteArrayContent(bytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(file, "photos", "poi.png");
+        if (failSecondUpload)
+        {
+            var secondFile = new ByteArrayContent(bytes);
+            secondFile.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            form.Add(secondFile, "photos", "second.png");
+        }
+
+        var response = await client.PostAsync("/api/v1/admin/pois/with-photos", form);
+        var created = validImage && !failSecondUpload;
+        response.StatusCode.Should().Be(created ? HttpStatusCode.Created :
+            failSecondUpload ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.BadRequest,
+            await response.Content.ReadAsStringAsync());
+        await factory.WithDbContextAsync(async context =>
+        {
+            if (created)
+            {
+                var poi = await context.PointsOfInterest.SingleAsync();
+                poi.EstimatedVisitCost.Should().Be(150000);
+                poi.SourceUrl.Should().Be("https://example.com/menu");
+                var photo = await context.PoiPhotos.SingleAsync();
+                photo.PointOfInterestId.Should().Be(poi.Id);
+                photo.Url.Should().Be("https://example.com/poi.png");
+            }
+            else
+            {
+                (await context.PointsOfInterest.CountAsync()).Should().Be(0);
+                (await context.PoiPhotos.CountAsync()).Should().Be(0);
+                (await context.AuditLogs.CountAsync()).Should().Be(0);
+            }
+            return true;
+        });
+        storage.Uploads.Should().HaveCount(failSecondUpload ? 2 : validImage ? 1 : 0);
+        if (failSecondUpload)
+            storage.Deletions.Should().BeEquivalentTo(storage.Uploads);
+        else
+            storage.Deletions.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Post_WithActiveStaff_ReturnsCreatedDtoWithoutPrematureLocation()
@@ -451,7 +528,8 @@ public class CreatePoiEndpointTests
         TripMateApiFactory factory,
         UserRole role = UserRole.Staff,
         AccountStatus status = AccountStatus.Active,
-        bool includeExistingPoi = false) =>
+        bool includeExistingPoi = false,
+        string categoryName = "Attraction") =>
         factory.WithDbContextAsync(async context =>
         {
             var user = new User
@@ -463,7 +541,7 @@ public class CreatePoiEndpointTests
                 CreatedAtUtc = SeedTime,
                 UpdatedAtUtc = SeedTime,
             };
-            var category = PoiCategory.Create("Attraction", null);
+            var category = PoiCategory.Create(categoryName, null);
             context.Users.Add(user);
             context.PoiCategories.Add(category);
             await context.SaveChangesAsync();
@@ -487,4 +565,22 @@ public class CreatePoiEndpointTests
         });
 
     private sealed record SeedResult(long UserId, int CategoryId, long? ExistingPoiId);
+
+    private sealed class TestPoiPhotoStorage(bool failSecondUpload) : IPoiPhotoStorage
+    {
+        public List<string> Uploads { get; } = [];
+        public List<string> Deletions { get; } = [];
+
+        public Task<Uri?> UploadAsync(string publicId, InspectedTourMediaImage image, CancellationToken cancellationToken)
+        {
+            Uploads.Add(publicId);
+            return Task.FromResult(failSecondUpload && Uploads.Count == 2 ? null : new Uri("https://example.com/poi.png"));
+        }
+
+        public Task DeleteAsync(string publicId, CancellationToken cancellationToken)
+        {
+            Deletions.Add(publicId);
+            return Task.CompletedTask;
+        }
+    }
 }

@@ -106,6 +106,24 @@ public class ConfirmPasswordResetCommandHandlerTests
         _store.Verify(s => s.RecordFailedAttempt(It.IsAny<long>(), It.IsAny<long>()), Times.Never);
     }
 
+    [Fact(DisplayName = "SRS BR-11: a confirmed reset ends the temporary sign-in lockout")]
+    public async Task Handle_WithCorrectOtp_ClearsSignInLockout()
+    {
+        var user = CreateUser();
+        user.FailedLoginAttempts = 3;
+        user.LockoutEndUtc = DateTimeOffset.UtcNow.AddMinutes(10);
+        _dbContext.SaveChanges();
+        SetupCurrentState();
+        _store.Setup(s => s.TryConsume(UserId, 1)).Returns(true);
+
+        var result = await _handler.Handle(
+            new ConfirmPasswordResetCommand(Email, CorrectCode, NewPassword), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        user.FailedLoginAttempts.Should().Be(0);
+        user.LockoutEndUtc.Should().BeNull();
+    }
+
     private static string OldPassword1() => "OldPassword1!";
 
     [Fact(DisplayName = "PLAN-CONF-02: all active refresh tokens are revoked on success")]
