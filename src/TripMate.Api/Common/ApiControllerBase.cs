@@ -11,6 +11,7 @@ using TripMate.Application.Features.CommercialServices.Common;
 using TripMate.Application.Features.Complaints.PartialRefundProposals;
 using TripMate.Application.Features.Coupons.Common;
 using TripMate.Application.Features.Navigation.Common;
+using TripMate.Application.Features.OfflineSync.Common;
 using TripMate.Application.Features.Operator.CheckIn.Common;
 using TripMate.Application.Features.Operator.Tours.Common;
 using TripMate.Application.Features.Operator.Tours.Emergency;
@@ -679,6 +680,10 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             TripMate.Application.Features.Traveler.Preferences.Common.TravelerPreferenceErrors.Forbidden =>
                 StatusCodes.Status403Forbidden,
+
+            OfflineSyncErrorCodes.BatchTooLarge => StatusCodes.Status400BadRequest,
+            OfflineSyncErrorCodes.BatchIdConflict => StatusCodes.Status409Conflict,
+            OfflineSyncErrorCodes.ConflictNotFound => StatusCodes.Status404NotFound,
 
             NavigationErrorCodes.AccessDenied => StatusCodes.Status403Forbidden,
             NavigationErrorCodes.SessionNotFound => StatusCodes.Status404NotFound,

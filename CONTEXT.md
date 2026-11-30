@@ -50,6 +50,15 @@ UC-70 chỉ cập nhật TourSchedule, Booking, TripSession và lưu cancellatio
 tiền được xử lý riêng theo chính sách hủy booking áp dụng: UC-42 sở hữu refund, UC-71 sở hữu payout và tự
 đọc trạng thái booking. UC-70 không gọi và không thay đổi hai module này.
 
+## Số hiệu UC-70
+
+Trong repo này "UC-70" mang hai nghĩa. Phần "UC-70 Boundary" ở trên là mã cũ của chức năng hủy hoặc dừng khẩn
+cấp một departure (tương ứng SRS UC-66). Trong SRS hiện hành UC-70 là "Synchronize Offline Trip Data": đồng bộ
+GPS và các sự kiện chuyến đi (reach, skip, depart, finish) mà thiết bị ghi lúc offline. Phần đó nằm ở
+`Features/OfflineSync`, spec `specs/UC-70-offline-trip-data-sync-spec.md`, contract
+`docs/UC-70-offline-sync-api-contract.md`, mã lỗi tiền tố `offline_sync.`. Hai chức năng không dùng chung code và
+không gọi nhau; khi tham chiếu hãy ghi rõ "UC-70 offline sync" hoặc "UC-70 emergency".
+
 ## Public Weather Forecast
 
 Dự báo thời tiết chỉ để xem, cho bất kỳ địa điểm nào trong Việt Nam, kể cả Guest chưa đăng nhập. Nó không

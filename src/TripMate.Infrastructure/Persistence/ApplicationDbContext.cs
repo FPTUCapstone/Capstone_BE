@@ -347,6 +347,15 @@ public class ApplicationDbContext(
     public bool IsSourceBookingUniqueConflict(DbUpdateException exception) =>
         IsUniqueViolationOn(exception, ItineraryConfiguration.SourceBookingIndexName);
 
+    // The v7 batch_uuid constraint has a system-generated name, so the tables are matched too: on these two tables
+    // the only unique keys are the batch id and the per-Traveler client record key, both lost-race signals.
+    public bool IsOfflineSyncUniqueConflict(DbUpdateException exception) =>
+        IsUniqueViolationOn(exception,
+            OfflineSyncItemConfiguration.ClientRecordIndexName,
+            OfflineSyncBatchConfiguration.BatchUuidIndexName,
+            "trip.OfflineSyncBatches",
+            "trip.OfflineSyncItems");
+
     public bool IsCommissionReceiptReferenceConflict(DbUpdateException exception) =>
         IsUniqueViolationOn(exception, ServiceCommissionStatementConfiguration.VerifiedBankReferenceIndex);
 
@@ -507,6 +516,10 @@ public class ApplicationDbContext(
     public DbSet<TripStateHistory> TripStateHistories => Set<TripStateHistory>();
 
     public DbSet<TripLocationLog> TripLocationLogs => Set<TripLocationLog>();
+
+    public DbSet<OfflineSyncBatch> OfflineSyncBatches => Set<OfflineSyncBatch>();
+
+    public DbSet<OfflineSyncItem> OfflineSyncItems => Set<OfflineSyncItem>();
 
     public DbSet<WeatherEvent> WeatherEvents => Set<WeatherEvent>();
 

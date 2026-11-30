@@ -26,6 +26,7 @@ using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.GetDetail;
 using TripMate.Application.Features.Itineraries.WeatherTips;
 using TripMate.Application.Features.Navigation.Common;
+using TripMate.Application.Features.OfflineSync.Common;
 using TripMate.Application.Features.Operator.CheckIn.Common;
 using TripMate.Application.Features.Operator.Payouts.Common;
 using TripMate.Application.Features.Operator.PostTripComplaints.Deadlines;
@@ -492,6 +493,12 @@ public static class DependencyInjection
         services.AddSingleton<IValidateOptions<NavigationSessionOptions>, NavigationSessionOptionsValidator>();
         services.AddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IOptions<NavigationSessionOptions>>().Value);
+        services.AddOptions<OfflineSyncOptions>()
+            .Bind(configuration.GetSection(OfflineSyncOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<OfflineSyncOptions>, OfflineSyncOptionsValidator>();
+        services.AddSingleton(serviceProvider =>
+            serviceProvider.GetRequiredService<IOptions<OfflineSyncOptions>>().Value);
         services.AddOptions<SchedulingRateLimitOptions>()
             .Bind(configuration.GetSection(SchedulingRateLimitOptions.SectionName))
             .ValidateOnStart();
