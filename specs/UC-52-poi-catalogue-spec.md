@@ -13,7 +13,7 @@ Developer approval: given in chat on 2026-10-15 ("tôi approve cho bạn làm") 
 ## 2. Scope
 
 Included:
-- `GET /api/v1/admin/pois/catalogue`, authorized for Staff only.
+- `GET /api/v1/admin/pois/catalogue`, authorized for Staff and Administrator (UC-52 Update POI decision, 2026-11-29; originally Staff only).
 - Returns every POI category and every tag (id and name), sorted by name.
 - Unit tests, API integration tests, OpenAPI-visible response contract.
 
@@ -46,7 +46,7 @@ Errors (same behaviour as the other `/api/v1/admin/pois` routes):
 | Condition | Status | Body |
 |---|---|---|
 | No or invalid token | 401 | none |
-| Authenticated but not Staff (Administrator, Traveler, TourOperator) | 403 | ProblemDetails with `errorCode` `Poi.AdminAccessRequired` (code kept for contract stability, see PR #81) |
+| Authenticated but not Staff or Administrator (Traveler, TourOperator) | 403 | ProblemDetails with `errorCode` `Poi.AdminAccessRequired` (code kept for contract stability, see PR #81) |
 
 ## 4. Rules
 

@@ -24,6 +24,32 @@ public class PoiOpeningHour
         TimeOnly? closeTime,
         bool isClosed)
     {
+        Validate(dayOfWeek, openTime, closeTime, isClosed);
+
+        return new PoiOpeningHour
+        {
+            DayOfWeek = dayOfWeek,
+            OpenTime = openTime,
+            CloseTime = closeTime,
+            IsClosed = isClosed,
+        };
+    }
+
+    internal void Update(TimeOnly? openTime, TimeOnly? closeTime, bool isClosed)
+    {
+        Validate(DayOfWeek, openTime, closeTime, isClosed);
+
+        OpenTime = openTime;
+        CloseTime = closeTime;
+        IsClosed = isClosed;
+    }
+
+    internal static void Validate(
+        byte dayOfWeek,
+        TimeOnly? openTime,
+        TimeOnly? closeTime,
+        bool isClosed)
+    {
         if (dayOfWeek > 6)
         {
             throw new ArgumentOutOfRangeException(nameof(dayOfWeek), "Day must be between 0 and 6.");
@@ -48,14 +74,6 @@ public class PoiOpeningHour
                 throw new ArgumentException("Opening time must be earlier than closing time.");
             }
         }
-
-        return new PoiOpeningHour
-        {
-            DayOfWeek = dayOfWeek,
-            OpenTime = openTime,
-            CloseTime = closeTime,
-            IsClosed = isClosed,
-        };
     }
 
     internal void AttachTo(PointOfInterest pointOfInterest)
