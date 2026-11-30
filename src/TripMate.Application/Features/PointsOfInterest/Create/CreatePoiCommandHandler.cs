@@ -3,10 +3,13 @@ using System.Text.Json;
 using MediatR;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Common.Media;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.PointsOfInterest.Common;
+using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -15,9 +18,20 @@ namespace TripMate.Application.Features.PointsOfInterest.Create;
 public sealed class CreatePoiCommandHandler(
     IApplicationDbContext dbContext,
     ICurrentUserService currentUserService,
-    IDateTimeProvider dateTimeProvider)
+    IDateTimeProvider dateTimeProvider,
+    ITourMediaImageInspector? imageInspector = null,
+    IPoiPhotoStorage? photoStorage = null,
+    ILogger<CreatePoiCommandHandler>? logger = null)
     : IRequestHandler<CreatePoiCommand, Result<PoiResponseDto>>
 {
+    public const int MaxPhotos = 4;
+    public const long MaxPhotoBytes = 5 * 1024 * 1024;
+
+    private static bool IsCommercialCategory(string name) =>
+        PoiCategoryNames.IsFoodAndDrink(name) ||
+        name.Trim().ToUpperInvariant() is "HOTEL" or "KHÁCH SẠN" or "LƯU TRÚ" or "ACCOMMODATION"
+            or "RESORT" or "HOMESTAY" or "VEHICLE" or "VEHICLE RENTAL" or "THUÊ XE";
+
     private static readonly JsonSerializerOptions AuditJsonOptions =
         new(JsonSerializerDefaults.Web);
 
@@ -53,6 +67,19 @@ public sealed class CreatePoiCommandHandler(
             return Result.Failure<PoiResponseDto>(
                 PoiErrorCodes.ReferenceNotFound,
                 "The selected POI category does not exist.");
+        }
+
+        if (request.EstimatedVisitCost.HasValue || request.CommercialSourceUrl is not null)
+        {
+            if (!IsCommercialCategory(category.Name) || request.EstimatedVisitCost is not (>= 0 and <= 9_999_999_999)
+                || decimal.Truncate(request.EstimatedVisitCost.Value) != request.EstimatedVisitCost.Value
+                || request.CommercialSourceUrl is not { Length: <= PointOfInterest.SourceUrlMaxLength } source
+                || !Uri.TryCreate(source.Trim(), UriKind.Absolute, out var sourceUri)
+                || sourceUri.Scheme is not ("https" or "http"))
+            {
+                return Result.Failure<PoiResponseDto>(PoiErrorCodes.InvalidCommercialMetadata,
+                    "For commercial locations, provide a whole VND reference price and a valid HTTP(S) source URL.");
+            }
         }
 
         var requestedTagIds = request.TagIds?.Distinct().ToArray() ?? [];
@@ -113,6 +140,10 @@ public sealed class CreatePoiCommandHandler(
         {
             pointOfInterest.ReviewIndoorOutdoor(request.IndoorOutdoor.Value, now);
         }
+        if (request.EstimatedVisitCost.HasValue)
+        {
+            pointOfInterest.ConfigurePlanningMetadata(request.EstimatedVisitCost, request.CommercialSourceUrl!, now);
+        }
 
         foreach (var hours in request.OpeningHours ?? [])
         {
@@ -128,27 +159,91 @@ public sealed class CreatePoiCommandHandler(
             pointOfInterest.AddTag(tag);
         }
 
-        var response = await dbContext.ExecuteInTransactionAsync(
-            async transactionCancellationToken =>
+        if (request.Photos.Count > MaxPhotos
+            || request.Photos.Any(photo => photo.Length is <= 0 or > MaxPhotoBytes))
+            return InvalidPhoto();
+
+        var attemptedUploads = new List<string>();
+        var uploaded = new List<Uri>();
+        var committed = false;
+        try
+        {
+            if (request.Photos.Count > 0)
             {
-                dbContext.PointsOfInterest.Add(pointOfInterest);
-                await dbContext.SaveChangesAsync(transactionCancellationToken);
+                if (imageInspector is null || photoStorage is null) return StorageUnavailable();
+                var inspected = new List<InspectedTourMediaImage>();
+                foreach (var photo in request.Photos)
+                {
+                    var inspection = await imageInspector.InspectAsync(
+                        new TourMediaImageSource(photo.Content, photo.Length, photo.FileName, photo.ContentType),
+                        cancellationToken);
+                    if (inspection.Image is null) return InvalidPhoto();
+                    inspected.Add(inspection.Image);
+                }
 
-                var persistedDto = ToResponse(pointOfInterest);
-                var audit = AuditLog.CreatePoiCreated(
-                    staff.Id,
-                    pointOfInterest.Id,
-                    JsonSerializer.Serialize(persistedDto, AuditJsonOptions),
-                    now);
+                foreach (var image in inspected)
+                {
+                    var publicId = $"poi-photos/{Guid.NewGuid():N}";
+                    attemptedUploads.Add(publicId);
+                    var uri = await photoStorage.UploadAsync(publicId, image, cancellationToken);
+                    if (uri is null) return StorageUnavailable();
+                    uploaded.Add(uri);
+                }
+            }
 
-                dbContext.AuditLogs.Add(audit);
-                await dbContext.SaveChangesAsync(transactionCancellationToken);
+            var response = await dbContext.ExecuteInTransactionAsync(
+                async transactionCancellationToken =>
+                {
+                    dbContext.PointsOfInterest.Add(pointOfInterest);
+                    for (var index = 0; index < uploaded.Count; index++)
+                    {
+                        dbContext.PoiPhotos.Add(PoiPhoto.Create(
+                            pointOfInterest, uploaded[index].AbsoluteUri, sortOrder: index));
+                    }
+                    await dbContext.SaveChangesAsync(transactionCancellationToken);
 
-                return persistedDto;
-            },
-            cancellationToken);
+                    var persistedDto = ToResponse(pointOfInterest);
+                    var audit = AuditLog.CreatePoiCreated(
+                        staff.Id,
+                        pointOfInterest.Id,
+                        JsonSerializer.Serialize(persistedDto, AuditJsonOptions),
+                        now);
 
-        return Result.Success(response);
+                    dbContext.AuditLogs.Add(audit);
+                    await dbContext.SaveChangesAsync(transactionCancellationToken);
+
+                    return persistedDto;
+                },
+                cancellationToken);
+
+            committed = true;
+            return Result.Success(response);
+        }
+        finally
+        {
+            if (!committed)
+                foreach (var publicId in attemptedUploads)
+                    await DeleteUncommittedPhotoAsync(publicId);
+        }
+    }
+
+    private static Result<PoiResponseDto> InvalidPhoto() =>
+        Result.Failure<PoiResponseDto>(PoiErrorCodes.InvalidPhoto, "Upload up to four JPG, PNG or WebP images of 5 MB each.");
+
+    private static Result<PoiResponseDto> StorageUnavailable() =>
+        Result.Failure<PoiResponseDto>(PoiErrorCodes.PhotoStorageUnavailable, "POI image storage is unavailable.");
+
+    private async Task DeleteUncommittedPhotoAsync(string publicId)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            await photoStorage!.DeleteAsync(publicId, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            logger?.LogWarning(exception, "Could not remove uncommitted POI photo {PublicId}", publicId);
+        }
     }
 
     private static Result<PoiResponseDto> AdminAccessRequired() =>
@@ -189,5 +284,7 @@ public sealed class CreatePoiCommandHandler(
             poi.PoiTags
                 .Select(mapping => mapping.TagId)
                 .OrderBy(tagId => tagId)
-                .ToArray());
+                .ToArray(),
+            poi.EstimatedVisitCost,
+            poi.SourceUrl);
 }
