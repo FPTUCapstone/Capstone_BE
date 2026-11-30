@@ -10,7 +10,7 @@ using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Operator.CommissionStatements;
 
-public sealed record CreateCommissionPaymentLinkCommand(long StatementId) : IRequest<Result<CreateCommissionPaymentLinkResponse>>;
+public sealed record CreateCommissionPaymentLinkCommand(long StatementId, bool Force = false) : IRequest<Result<CreateCommissionPaymentLinkResponse>>;
 public sealed record CreateCommissionPaymentLinkResponse(string? CheckoutUrl, long CommissionAmountVnd, string Provider,
     long PaymentId, DateTimeOffset ExpiresAtUtc, string Status);
 
@@ -35,7 +35,7 @@ public sealed class CreateCommissionPaymentLinkCommandHandler(IApplicationDbCont
                     (a.Status == CommissionPaymentAttempt.Creating || a.Status == CommissionPaymentAttempt.Pending)).SingleOrDefaultAsync(token);
                 if (active is not null)
                 {
-                    if (active.Status == CommissionPaymentAttempt.Pending && active.ExpiresAtUtc > now)
+                    if (active.Status == CommissionPaymentAttempt.Pending && active.ExpiresAtUtc > now && !request.Force)
                         return Result.Success(new Claim(active, false));
                     if (active.Status == CommissionPaymentAttempt.Creating && active.CreatedAtUtc.AddMinutes(2) > now)
                         return Result.Failure<Claim>("commission.payment_in_progress", "A payment link is being prepared. Refresh shortly.");
