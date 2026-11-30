@@ -295,6 +295,11 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             PoiErrorCodes.PhotoStorageUnavailable =>
                 StatusCodes.Status503ServiceUnavailable,
 
+            PoiErrorCodes.Inactive or
+                PoiErrorCodes.StaleVersion or
+                PoiErrorCodes.CategoryChangeBlocked =>
+                StatusCodes.Status409Conflict,
+
             TourErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
 

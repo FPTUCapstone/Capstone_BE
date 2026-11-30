@@ -6,4 +6,10 @@ public static class PoiErrorMessages
         "An active Staff account is required to create a POI.";
     public const string NotFound =
         "The requested point of interest was not found.";
+    public const string Inactive =
+        "An inactive point of interest cannot be updated.";
+    public const string StaleVersion =
+        "The point of interest has changed since you opened it. Reload it and try again.";
+    public const string CategoryChangeBlocked =
+        "The category cannot be changed while the point of interest has commercial data attached.";
 }

@@ -42,6 +42,25 @@ public class PoiCatalogueEndpointTests
     }
 
     [Fact]
+    public async Task Get_WithAdministrator_ReturnsCategoriesAndTagsSortedByName()
+    {
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory, UserRole.Administrator, includeCatalogue: true);
+        using var client = factory.CreateAuthenticatedClient(seed.UserId, UserRole.Administrator);
+
+        var response = await client.GetAsync(CatalogueRoute);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("categories").EnumerateArray()
+            .Select(item => item.GetProperty("name").GetString())
+            .Should().Equal("Attraction", "Restaurant");
+        body.RootElement.GetProperty("tags").EnumerateArray()
+            .Select(item => item.GetProperty("name").GetString())
+            .Should().Equal("Beach", "Family");
+    }
+
+    [Fact]
     public async Task Get_WithStaffAndNoCatalogueData_ReturnsEmptyArrays()
     {
         await using var factory = new TripMateApiFactory();
@@ -73,8 +92,7 @@ public class PoiCatalogueEndpointTests
     [Theory]
     [InlineData(UserRole.Traveler)]
     [InlineData(UserRole.TourOperator)]
-    [InlineData(UserRole.Administrator)]
-    public async Task Get_WithNonStaffRole_ReturnsForbiddenProblemDetails(UserRole role)
+    public async Task Get_WithRoleOutsideStaffAndAdministrator_ReturnsForbiddenProblemDetails(UserRole role)
     {
         await using var factory = new TripMateApiFactory();
         var seed = await SeedAsync(factory, role, includeCatalogue: true);

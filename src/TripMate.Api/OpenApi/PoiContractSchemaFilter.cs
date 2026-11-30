@@ -4,10 +4,12 @@ using Microsoft.OpenApi;
 
 using Swashbuckle.AspNetCore.SwaggerGen;
 
+using TripMate.Application.Features.PointsOfInterest.AdminDetail;
 using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Application.Features.PointsOfInterest.Explore;
+using TripMate.Application.Features.PointsOfInterest.Update;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -25,6 +27,37 @@ public sealed class PoiContractSchemaFilter : ISchemaFilter
         if (context.Type == typeof(CreatePoiCommand))
         {
             ConfigureCreateRequest(mutableSchema);
+            return;
+        }
+
+        if (context.Type == typeof(UpdatePoiCommand))
+        {
+            ConfigureUpdateRequest(mutableSchema);
+            return;
+        }
+
+        if (context.Type == typeof(UpdatePoiResultDto))
+        {
+            ConfigureUpdateResult(mutableSchema);
+            return;
+        }
+
+        if (context.Type == typeof(AdminPoiDetailDto))
+        {
+            ConfigureAdminDetail(mutableSchema);
+            return;
+        }
+
+        if (context.Type == typeof(AdminPoiCommercialLinksDto))
+        {
+            RequireEveryProperty(mutableSchema);
+            return;
+        }
+
+        if (context.Type == typeof(AdminPoiReferencesDto))
+        {
+            RequireEveryProperty(mutableSchema);
+            RemoveNullType(Property(mutableSchema, nameof(AdminPoiReferencesDto.ReferenceSnapshotToken)));
             return;
         }
 
@@ -138,6 +171,91 @@ public sealed class PoiContractSchemaFilter : ISchemaFilter
         }
     }
 
+    private static void ConfigureUpdateRequest(OpenApiSchema schema)
+    {
+        // UpdatePoiCommand is a full replace: every field except the optional text fields and the
+        // confirmation helpers must be sent. PoiId is route-only and Status cannot be changed here.
+        schema.Required = JsonNames(
+            schema,
+            nameof(UpdatePoiCommand.Name),
+            nameof(UpdatePoiCommand.CategoryId),
+            nameof(UpdatePoiCommand.Latitude),
+            nameof(UpdatePoiCommand.Longitude),
+            nameof(UpdatePoiCommand.IndoorOutdoor),
+            nameof(UpdatePoiCommand.AverageVisitDurationMinutes),
+            nameof(UpdatePoiCommand.HasShelter),
+            nameof(UpdatePoiCommand.OpeningHours),
+            nameof(UpdatePoiCommand.TagIds),
+            nameof(UpdatePoiCommand.ExpectedUpdatedAtUtc));
+
+        var name = Property(schema, nameof(UpdatePoiCommand.Name));
+        name.MinLength = 1;
+        name.MaxLength = PointOfInterest.NameMaxLength;
+        RemoveNullType(name);
+
+        Property(schema, nameof(UpdatePoiCommand.CategoryId)).Minimum = "1";
+
+        var latitude = Property(schema, nameof(UpdatePoiCommand.Latitude));
+        latitude.Minimum = "-90";
+        latitude.Maximum = "90";
+        RemoveNullType(latitude);
+
+        var longitude = Property(schema, nameof(UpdatePoiCommand.Longitude));
+        longitude.Minimum = "-180";
+        longitude.Maximum = "180";
+        RemoveNullType(longitude);
+
+        Property(schema, nameof(UpdatePoiCommand.Address)).MaxLength = PointOfInterest.AddressMaxLength;
+        Property(schema, nameof(UpdatePoiCommand.Description)).MaxLength = PointOfInterest.DescriptionMaxLength;
+
+        var averageDuration = Property(schema, nameof(UpdatePoiCommand.AverageVisitDurationMinutes));
+        averageDuration.Minimum = "1";
+        RemoveNullType(averageDuration);
+
+        Properties(schema)[JsonName(schema, nameof(UpdatePoiCommand.IndoorOutdoor))] = new OpenApiSchema
+        {
+            Type = JsonSchemaType.String,
+            Enum = Enum.GetNames<IndoorOutdoorType>()
+                .Select(name => JsonValue.Create(name)!)
+                .Cast<JsonNode>()
+                .ToList(),
+        };
+
+        RemoveNullType(Property(schema, nameof(UpdatePoiCommand.HasShelter)));
+        Property(schema, nameof(UpdatePoiCommand.ConfirmDuplicate)).Default = JsonValue.Create(false);
+
+        var openingHours = Property(schema, nameof(UpdatePoiCommand.OpeningHours));
+        openingHours.MaxItems = 7;
+        RemoveNullType(openingHours);
+
+        var tagIds = Property(schema, nameof(UpdatePoiCommand.TagIds));
+        tagIds.UniqueItems = true;
+        RemoveNullType(tagIds);
+        if (tagIds.Items is OpenApiSchema tagId)
+        {
+            tagId.Minimum = "1";
+        }
+
+        RemoveNullType(Property(schema, nameof(UpdatePoiCommand.ExpectedUpdatedAtUtc)));
+    }
+
+    private static void ConfigureUpdateResult(OpenApiSchema schema)
+    {
+        RequireEveryProperty(schema);
+        RemoveNullType(Property(schema, nameof(UpdatePoiResultDto.MessageCode)));
+        RemoveNullType(Property(schema, nameof(UpdatePoiResultDto.Message)));
+        RemoveNullType(Property(schema, nameof(UpdatePoiResultDto.ChangedFields)));
+    }
+
+    private static void ConfigureAdminDetail(OpenApiSchema schema)
+    {
+        RequireEveryProperty(schema);
+        RemoveNullType(Property(schema, nameof(AdminPoiDetailDto.Name)));
+        RemoveNullType(Property(schema, nameof(AdminPoiDetailDto.CategoryName)));
+        RemoveNullType(Property(schema, nameof(AdminPoiDetailDto.OpeningHours)));
+        RemoveNullType(Property(schema, nameof(AdminPoiDetailDto.TagIds)));
+    }
+
     private static void ConfigureOpeningHoursInput(OpenApiSchema schema)
     {
         schema.Required = new HashSet<string> { "dayOfWeek" };
@@ -177,10 +295,18 @@ public sealed class PoiContractSchemaFilter : ISchemaFilter
         schema.Required = Properties(schema).Keys.ToHashSet(StringComparer.Ordinal);
 
     private static OpenApiSchema Property(OpenApiSchema schema, string name) =>
-        Properties(schema).TryGetValue(name, out var property)
+        Properties(schema).TryGetValue(JsonName(schema, name), out var property)
         && property is OpenApiSchema mutableProperty
             ? mutableProperty
             : throw new InvalidOperationException($"POI OpenAPI property '{name}' was not generated.");
+
+    // Matches a generated (camelCase) property key case-insensitively so callers can pass nameof(...).
+    private static string JsonName(OpenApiSchema schema, string name) =>
+        Properties(schema).Keys.FirstOrDefault(key => string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
+        ?? throw new InvalidOperationException($"POI OpenAPI property '{name}' was not generated.");
+
+    private static HashSet<string> JsonNames(OpenApiSchema schema, params string[] names) =>
+        names.Select(name => JsonName(schema, name)).ToHashSet(StringComparer.Ordinal);
 
     private static IDictionary<string, IOpenApiSchema> Properties(OpenApiSchema schema) =>
         schema.Properties
