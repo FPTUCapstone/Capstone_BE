@@ -102,6 +102,66 @@ public sealed class DirectCommissionStatementAutomationServiceTests
     }
 
     [Fact]
+    public async Task FailedIssuanceDoesNotLeakTrackedRowsIntoTheFailureAuditOrNextOperator()
+    {
+        await using var db = Db();
+        await Owner(db, 10);
+        await Booking(db, 10, At(10));
+        await Owner(db, 11);
+        await Booking(db, 11, At(10));
+        db.SaveChangesFailureFactory = () => db.ChangeTracker.Entries<DirectCommissionStatement>()
+            .Any(entry => entry.State == EntityState.Added && entry.Entity.TourOperatorUserId == 10)
+                ? new DbUpdateException("Rejected first operator statement") : null;
+
+        var summary = await Service(db).GenerateStatementsAsync("2026-10");
+
+        Assert.Equal(1, summary.GeneratedCount);
+        Assert.Equal(1, summary.FailedCount);
+        Assert.Equal(11L, (await db.DirectCommissionStatements.SingleAsync()).TourOperatorUserId);
+        Assert.Single(await db.AuditLogs.Where(a => a.ActionType == DirectCommissionStatementAutomationService.AutoIssueFailedActionType).ToListAsync());
+    }
+
+    [Fact]
+    public async Task LongFailureReasonIsBoundedAndDoesNotStopTheNextOperator()
+    {
+        await using var db = Db();
+        await Owner(db, 10);
+        await Booking(db, 10, At(10));
+        await Owner(db, 11);
+        await Booking(db, 11, At(10));
+        db.SaveChangesFailureFactory = () => db.ChangeTracker.Entries<DirectCommissionStatement>()
+            .Any(entry => entry.State == EntityState.Added && entry.Entity.TourOperatorUserId == 10)
+                ? new InvalidOperationException(new string('x', AuditLog.ReasonMaxLength + 1)) : null;
+
+        var summary = await Service(db).GenerateStatementsAsync("2026-10");
+
+        Assert.Equal(1, summary.GeneratedCount);
+        Assert.Equal(1, summary.FailedCount);
+        var audit = await db.AuditLogs.SingleAsync(a => a.ActionType == DirectCommissionStatementAutomationService.AutoIssueFailedActionType);
+        Assert.Equal(AuditLog.ReasonMaxLength, audit.Reason!.Length);
+        Assert.Equal(11L, (await db.DirectCommissionStatements.SingleAsync()).TourOperatorUserId);
+    }
+
+    [Fact]
+    public async Task RequestedCancellationPropagatesWithoutRecordingAnOperatorFailure()
+    {
+        await using var db = Db();
+        await Owner(db, 10);
+        await Booking(db, 10, At(10));
+        using var cancellation = new CancellationTokenSource();
+        db.SaveChangesFailureFactory = () =>
+        {
+            cancellation.Cancel();
+            return new OperationCanceledException(cancellation.Token);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Service(db).GenerateStatementsAsync("2026-10", cancellation.Token));
+
+        Assert.DoesNotContain(db.ChangeTracker.Entries<AuditLog>(),
+            entry => entry.Entity.ActionType == DirectCommissionStatementAutomationService.AutoIssueFailedActionType);
+    }
+
+    [Fact]
     public async Task PastDueStatementIsMarkedOverdueAndQueuesExactlyOneReminder()
     {
         await using var db = Db();

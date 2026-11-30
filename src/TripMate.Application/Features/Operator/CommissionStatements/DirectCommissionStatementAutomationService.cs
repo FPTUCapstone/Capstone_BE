@@ -54,6 +54,10 @@ public sealed class DirectCommissionStatementAutomationService(IApplicationDbCon
                 result = await DirectCommissionStatementIssuer.IssueAsync(
                     db, clock, actorUserId: null, tourOperatorUserId, period, cancellationToken);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception exception)
             {
                 await RecordFailureAsync(tourOperatorUserId, period, exception.Message, cancellationToken);
@@ -82,6 +86,9 @@ public sealed class DirectCommissionStatementAutomationService(IApplicationDbCon
 
     private async Task RecordFailureAsync(long tourOperatorUserId, string period, string reason, CancellationToken cancellationToken)
     {
+        // A rolled-back issuance can leave Added/Modified entries tracked. Do not retry those
+        // writes while recording its failure or processing the next operator in this batch.
+        db.ClearTrackedEntities();
         var now = clock.UtcNow;
         db.AuditLogs.Add(AuditLog.CreateRecordedOutcome(
             actorUserId: null,
@@ -90,7 +97,7 @@ public sealed class DirectCommissionStatementAutomationService(IApplicationDbCon
             affectedEntityId: null,
             createdAtUtc: now,
             result: AuditOutcome.Failure,
-            reason: reason,
+            reason: reason.Length > AuditLog.ReasonMaxLength ? reason[..AuditLog.ReasonMaxLength] : reason,
             afterData: System.Text.Json.JsonSerializer.Serialize(new { TourOperatorUserId = tourOperatorUserId, Period = period })));
         await db.SaveChangesAsync(cancellationToken);
     }
