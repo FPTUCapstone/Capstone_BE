@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Api.IntegrationTests.Infrastructure;
+using TripMate.Application.Features.Operator.Tours.PendingChanges.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -20,6 +21,47 @@ namespace TripMate.Api.IntegrationTests.Admin;
 [Collection(nameof(TripMateApiFactory))]
 public sealed class PendingTourQueueSqlServerTests
 {
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    [Trait("Classification", "RequiredBehavior")]
+    public async Task ModerationQueue_SearchesBothKindsAndProjectsProposedDraftValues()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await SeedAsync(database);
+        var now = DateTimeOffset.UtcNow;
+        var departure = now.AddDays(30);
+
+        await using (var context = database.CreateDbContext())
+        {
+            var tour = await context.Tours.SingleAsync(candidate => candidate.Id == seed.ApprovedId);
+            var policyId = tour.CancellationPolicyTemplateId ?? throw new InvalidOperationException();
+            var draft = TourPendingChangeSet.CreateDraft(tour.Id, tour.OperatorUserId, 1,
+                "Lantern draft 100%", "Proposed revision", 2_000_000m, 1,
+                null, null, null, null, Tour.DefaultTimeZoneId, "[]", "Da Nang", policyId, "[]",
+                PendingChangePayload.SerializeSchedules([new(null, departure, departure.AddDays(1), null, 10)]), now);
+            draft.Submit(now);
+            context.TourPendingChangeSets.Add(draft);
+            await context.SaveChangesAsync();
+        }
+
+        await using var factory = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        using var client = factory.CreateAuthenticatedClient(seed.StaffId, UserRole.Staff);
+        const string queue = "/api/v1/admin/tours/moderation-queue";
+
+        var lanternRows = await GetItemsAsync(client, $"{queue}?keyword=lantern");
+        lanternRows.Select(row => row.GetProperty("kind").GetString()).Should().Equal("NewSubmission", "DraftVersion");
+        var draftRow = (await GetItemsAsync(client, $"{queue}?keyword=%25&pageSize=1")).Should().ContainSingle().Subject;
+        draftRow.GetProperty("kind").GetString().Should().Be("DraftVersion");
+        draftRow.GetProperty("title").GetString().Should().Be("Lantern draft 100%");
+        draftRow.GetProperty("operatorName").GetString().Should().Be("SQL Queue Tours");
+        draftRow.GetProperty("location").GetString().Should().Be("Da Nang");
+        draftRow.GetProperty("priceVnd").GetDecimal().Should().Be(2_000_000m);
+        draftRow.GetProperty("nextDepartureAtUtc").GetDateTimeOffset().Should().BeCloseTo(departure, TimeSpan.FromMilliseconds(1));
+
+        var companyRows = await GetItemsAsync(client, $"{queue}?keyword=sql%20queue");
+        companyRows.Should().HaveCount(3);
+    }
+
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
     [Trait("Classification", "RequiredBehavior")]
