@@ -2,11 +2,13 @@ using FluentAssertions;
 
 using TripMate.Api.IntegrationTests.Infrastructure;
 using TripMate.Application.Features.Admin.Users.Common;
+using TripMate.Application.Features.Operator.CommissionStatements;
 using TripMate.Application.Features.Providers.CommissionStatements;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 using TripMate.Infrastructure.Persistence;
+using TripMate.Infrastructure.Services;
 
 namespace TripMate.Api.IntegrationTests.Admin.Users;
 
@@ -87,5 +89,48 @@ public sealed class UserAdministrationNotificationOutboxSqlServerTests
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
         };
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task ClaimDueAsync_IncludesDirectCommissionOverdueReminderEmails()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var now = new DateTimeOffset(2026, 10, 10, 8, 0, 0, TimeSpan.Zero);
+        const string operatorEmail = "outbox-operator@example.test";
+        long operatorUserId;
+
+        await using (var seed = database.CreateDbContext())
+        {
+            var operatorAccount = new User
+            {
+                FullName = operatorEmail,
+                Email = operatorEmail,
+                Role = UserRole.TourOperator,
+                Status = AccountStatus.Active,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
+            };
+            seed.Users.Add(operatorAccount);
+            await seed.SaveChangesAsync();
+            operatorUserId = operatorAccount.Id;
+
+            // Issued 2026-10-01, due 2026-10-08 — already 2 days past due at `now`.
+            seed.DirectCommissionStatements.Add(DirectCommissionStatement.Issue(
+                "DCO-OUTBOX-1", operatorUserId, "2026-10", 100_000, .1m, 10_000,
+                new DateOnly(2026, 10, 1), now.AddDays(-9)));
+            await seed.SaveChangesAsync();
+
+            var clock = new DateTimeProvider(now.ToString("o"));
+            var automation = new DirectCommissionStatementAutomationService(seed, clock);
+            var summary = await automation.ProcessOverdueStatementsAsync(now);
+            summary.MarkedOverdueCount.Should().Be(1);
+        }
+
+        await using var verification = database.CreateDbContext();
+        var outbox = new SqlServerUserAdministrationNotificationOutboxStore(verification);
+        var claims = await outbox.ClaimDueAsync(now.AddMinutes(1), TimeSpan.FromMinutes(2), 20, CancellationToken.None);
+        claims.Should().ContainSingle(claim => claim.DestinationEmail == operatorEmail
+            && claim.Subject == "Commission statement overdue" && claim.Body.Contains("DCO-OUTBOX-1"));
     }
 }
