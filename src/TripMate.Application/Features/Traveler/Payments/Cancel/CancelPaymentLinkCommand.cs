@@ -54,8 +54,12 @@ public sealed class CancelPaymentLinkCommandHandler(
         // A local cancellation alone leaves the VietQR/payment link payable.
         // Invalidate the gateway link first so the traveler cannot send money
         // through an order TripMate has already treated as cancelled.
+        // OperatorDirect links were created with the TO's own credentials and cannot
+        // be cancelled via the platform gateway; they expire naturally after the
+        // booking's payment window closes.
         if (pendingTransaction.Gateway == PaymentGateway.PayOS &&
-            paymentGateway.Gateway == PaymentGateway.PayOS)
+            paymentGateway.Gateway == PaymentGateway.PayOS &&
+            booking.PaymentFlow != PaymentFlow.OperatorDirect)
         {
             try
             {
