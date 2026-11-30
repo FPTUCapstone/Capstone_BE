@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 using MediatR;
 
@@ -17,7 +18,8 @@ namespace TripMate.Application.Features.CommercialServices.Stays;
 public sealed record StayFacility(long PoiId, string Name, string? Address, decimal Latitude, decimal Longitude,
     string? Description, bool Published, bool AcceptingRequests);
 public sealed record StayInquiryView(long Id, long PoiId, string FacilityName, long? ItineraryId, DateOnly Arrival,
-    DateOnly Departure, int Guests, string ContactName, string Contact, string? Note, string Status, string? Reply);
+    DateOnly Departure, int Guests, string ContactName, string Contact, string? Note, string Status, string? Reply,
+    bool CanUseStartPoint = false);
 public sealed record StayInquiryBody(long PoiId, DateOnly Arrival, DateOnly Departure, int Guests,
     string? ContactName, string? Contact, string? Note, long? ItineraryId);
 public sealed record ListStayFacilities(long? ItineraryId, string? Query, long? BeforeId, bool Provider, long? PoiId = null)
@@ -25,12 +27,12 @@ public sealed record ListStayFacilities(long? ItineraryId, string? Query, long? 
 public sealed record PublishStayFacility(long PoiId, string? Description, bool Published, bool AcceptingRequests)
     : IRequest<Result<StayFacility>>;
 public sealed record SubmitStayInquiry(StayInquiryBody Body, Guid Key) : IRequest<Result<StayInquiryView>>;
-public sealed record ListStayInquiries(bool Provider, long? ItineraryId, long? BeforeId)
+public sealed record ListStayInquiries(bool Provider, long? ItineraryId, long? BeforeId, string? Status = null)
     : IRequest<Result<IReadOnlyList<StayInquiryView>>>;
 public sealed record GetStayInquiry(long Id, bool Provider) : IRequest<Result<StayInquiryView>>;
 public sealed record ReplyToStayInquiry(long Id, bool Declined, string? Reply) : IRequest<Result<StayInquiryView>>;
 
-public sealed class StayInquiryHandler(IApplicationDbContext db, ICurrentUserService currentUser,
+public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurrentUserService currentUser,
     IDateTimeProvider clock, IServiceProviderRequestLock requestLock)
     : IRequestHandler<ListStayFacilities, Result<IReadOnlyList<StayFacility>>>,
       IRequestHandler<PublishStayFacility, Result<StayFacility>>,
@@ -39,6 +41,9 @@ public sealed class StayInquiryHandler(IApplicationDbContext db, ICurrentUserSer
       IRequestHandler<GetStayInquiry, Result<StayInquiryView>>,
       IRequestHandler<ReplyToStayInquiry, Result<StayInquiryView>>
 {
+    public const string FacilityClosedCode = "Stay.FacilityClosed";
+    public const string InvalidContactCode = "Stay.InvalidContact";
+
     private const string InquiryEntity = "StayInquiry";
     private const int PageSize = 30;
 
@@ -52,19 +57,25 @@ public sealed class StayInquiryHandler(IApplicationDbContext db, ICurrentUserSer
     private IQueryable<long> OwnedPoiIds(long actorId) =>
         HotelOperators.Where(link => link.Provider.UserId == actorId).Select(link => link.PointOfInterestId);
 
+    private IQueryable<PointOfInterest> PublicStayPois()
+    {
+        var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
+        return db.PointsOfInterest.AsNoTracking().Where(poi => poi.Status == PointOfInterestStatus.Active &&
+            (db.StayListings.Any(listing => listing.PoiId == poi.Id && listing.Published) ||
+                (accommodations.Contains(poi.Id) && !db.StayListings.Any(listing => listing.PoiId == poi.Id))));
+    }
+
     public async Task<Result<IReadOnlyList<StayFacility>>> Handle(ListStayFacilities request, CancellationToken token)
     {
-        var facilities = db.PointsOfInterest.AsNoTracking().Where(poi => poi.Status == PointOfInterestStatus.Active);
+        IQueryable<PointOfInterest> facilities;
         if (request.Provider)
         {
             if (currentUser.UserId is not long actorId) return Forbidden<IReadOnlyList<StayFacility>>();
-            facilities = facilities.Where(poi => OwnedPoiIds(actorId).Contains(poi.Id));
+            facilities = db.PointsOfInterest.AsNoTracking().Where(poi => OwnedPoiIds(actorId).Contains(poi.Id));
         }
         else
         {
-            var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
-            facilities = facilities.Where(poi => db.StayListings.Any(listing => listing.PoiId == poi.Id && listing.Published)
-                || (accommodations.Contains(poi.Id) && !db.StayListings.Any(listing => listing.PoiId == poi.Id)));
+            facilities = PublicStayPois();
         }
 
         if (request.PoiId is long poiId) facilities = facilities.Where(poi => poi.Id == poiId);
@@ -176,6 +187,9 @@ public sealed class StayInquiryHandler(IApplicationDbContext db, ICurrentUserSer
                     ? Result.Success(await FindView(existing.Id, ct))
                     : Conflict<StayInquiryView>("Khóa gửi lại đã dùng cho yêu cầu khác.");
 
+            if (!IsValidContact(body.Contact!))
+                return Result.Failure<StayInquiryView>(InvalidContactCode, "Vui lòng nhập email hoặc số điện thoại hợp lệ.");
+
             var now = clock.UtcNow;
             if (body.Arrival < DateOnly.FromDateTime(now.ToOffset(ServiceBooking.VietnamOffset).DateTime))
                 return Invalid<StayInquiryView>("Ngày nhận phòng phải từ hôm nay.");
@@ -188,7 +202,7 @@ public sealed class StayInquiryHandler(IApplicationDbContext db, ICurrentUserSer
                 .Select(link => link.Provider.UserId).SingleOrDefaultAsync(ct);
             if (providerId is null || !await db.StayListings.AnyAsync(item =>
                 item.PoiId == body.PoiId && item.Published && item.AcceptingRequests, ct))
-                return Conflict<StayInquiryView>("Cơ sở hiện chưa nhận yêu cầu.");
+                return Result.Failure<StayInquiryView>(FacilityClosedCode, "Cơ sở hiện chưa nhận yêu cầu.");
 
             var inquiry = new StayInquiry(body.PoiId, travelerId, body.ItineraryId, body.Arrival, body.Departure,
                 body.Guests, body.ContactName!, body.Contact!, body.Note, request.Key, hash, now);
@@ -204,10 +218,33 @@ public sealed class StayInquiryHandler(IApplicationDbContext db, ICurrentUserSer
     public async Task<Result<IReadOnlyList<StayInquiryView>>> Handle(ListStayInquiries request, CancellationToken token)
     {
         if (currentUser.UserId is not long actorId) return Forbidden<IReadOnlyList<StayInquiryView>>();
+        if (request.Status is not (null or StayInquiry.Sent or StayInquiry.Replied or StayInquiry.Declined))
+            return Invalid<IReadOnlyList<StayInquiryView>>("Trạng thái yêu cầu lưu trú không hợp lệ.");
+
         var inquiries = db.StayInquiries.AsNoTracking();
         inquiries = request.Provider ? inquiries.Where(item => OwnedPoiIds(actorId).Contains(item.PoiId))
             : inquiries.Where(item => item.TravelerId == actorId);
-        if (request.ItineraryId is long itineraryId) inquiries = inquiries.Where(item => item.ItineraryId == itineraryId);
+        if (request.ItineraryId is long itineraryId)
+        {
+            var ownedItineraries = db.Itineraries.AsNoTracking().Where(item => item.TravelerUserId == actorId);
+            var itinerary = await ownedItineraries.Where(item => item.Id == itineraryId)
+                .Select(item => new { item.SchedulingRequestId })
+                .SingleOrDefaultAsync(token);
+            if (itinerary is null) return NotFound<IReadOnlyList<StayInquiryView>>();
+
+            if (itinerary.SchedulingRequestId is long schedulingRequestId)
+            {
+                var versions = ownedItineraries.Where(item => item.SchedulingRequestId == schedulingRequestId)
+                    .Select(item => (long?)item.Id);
+                inquiries = inquiries.Where(item => versions.Contains(item.ItineraryId));
+            }
+            else
+            {
+                inquiries = inquiries.Where(item => item.ItineraryId == itineraryId);
+            }
+        }
+
+        if (request.Status is string status) inquiries = inquiries.Where(item => item.Status == status);
         if (request.BeforeId is long beforeId) inquiries = inquiries.Where(item => item.Id < beforeId);
         return Result.Success<IReadOnlyList<StayInquiryView>>(await Views(inquiries.OrderByDescending(item => item.Id)
             .Take(PageSize)).ToListAsync(token));
@@ -246,14 +283,29 @@ public sealed class StayInquiryHandler(IApplicationDbContext db, ICurrentUserSer
         return result is null ? NotFound<StayInquiryView>() : Result.Success(result);
     }
 
-    private IQueryable<StayInquiryView> Views(IQueryable<StayInquiry> inquiries) =>
-        from inquiry in inquiries
-        join poi in db.PointsOfInterest.AsNoTracking() on inquiry.PoiId equals poi.Id
-        select new StayInquiryView(inquiry.Id, inquiry.PoiId, poi.Name, inquiry.ItineraryId, inquiry.Arrival, inquiry.Departure,
-            inquiry.Guests, inquiry.ContactName, inquiry.Contact, inquiry.Note, inquiry.Status, inquiry.Reply);
+    private IQueryable<StayInquiryView> Views(IQueryable<StayInquiry> inquiries)
+    {
+        var publicPoiIds = PublicStayPois().Select(poi => poi.Id);
+        return from inquiry in inquiries
+               join poi in db.PointsOfInterest.AsNoTracking() on inquiry.PoiId equals poi.Id
+               select new StayInquiryView(inquiry.Id, inquiry.PoiId, poi.Name, inquiry.ItineraryId, inquiry.Arrival, inquiry.Departure,
+                   inquiry.Guests, inquiry.ContactName, inquiry.Contact, inquiry.Note, inquiry.Status, inquiry.Reply,
+                   poi.Latitude >= -90m && poi.Latitude <= 90m && poi.Longitude >= -180m && poi.Longitude <= 180m
+                       && (poi.Latitude != 0m || poi.Longitude != 0m) && publicPoiIds.Contains(poi.Id));
+    }
 
     private Task<StayInquiryView> FindView(long id, CancellationToken ct) =>
         Views(db.StayInquiries.AsNoTracking().Where(item => item.Id == id)).SingleAsync(ct);
+
+    private static bool IsValidContact(string contact) =>
+        EmailContactPattern().IsMatch(contact) ||
+        (PhoneContactPattern().IsMatch(contact) && contact.Count(char.IsAsciiDigit) is >= 7 and <= 15);
+
+    [GeneratedRegex(@"\A[^\s@]+@[^\s@]+\.[^\s@]+\z")]
+    private static partial Regex EmailContactPattern();
+
+    [GeneratedRegex(@"\A\+?[0-9() .-]+\z")]
+    private static partial Regex PhoneContactPattern();
 
     private void AddNotice(long userId, long id, string type, string title, string body, DateTimeOffset now) =>
         db.Notifications.Add(new Notification
