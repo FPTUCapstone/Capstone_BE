@@ -282,6 +282,7 @@ public static class DependencyInjection
 
         services.AddSingleton<ITourMediaImageInspector, SkiaSharpTourMediaImageInspector>();
         services.AddSingleton<ITourMediaStorage, CloudinaryTourMediaStorage>();
+        services.AddSingleton<TripMate.Application.Features.PointsOfInterest.Create.IPoiPhotoStorage, CloudinaryPoiPhotoStorage>();
         services.AddSingleton<ITravelerAvatarStorage, CloudinaryTravelerAvatarStorage>();
         services.AddSingleton<SqlTravelerAvatarCleanupJournal>();
         services.AddSingleton<ITravelerAvatarCleanupJournal>(sp =>

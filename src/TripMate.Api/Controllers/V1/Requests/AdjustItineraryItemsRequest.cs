@@ -9,7 +9,8 @@ namespace TripMate.Api.Controllers.V1.Requests;
 public sealed record AdjustItineraryItemsRequest(
     IReadOnlyCollection<long>? OrderedVisitPoiIds = null,
     IReadOnlyList<AdjustItineraryStopRequest>? Stops = null,
-    IReadOnlyList<AdjustItineraryRemovedStopRequest>? RemovedStops = null);
+    IReadOnlyList<AdjustItineraryRemovedStopRequest>? RemovedStops = null,
+    bool RequireCurrentVersion = false);
 
 public sealed record AdjustItineraryStopRequest(long PoiId, TransportMode? TransportModeToNext = null);
 

@@ -76,7 +76,7 @@ public sealed class AdjustItineraryItemsCommandHandler(
                         ItineraryNavigationLock.Message);
                 }
 
-                var requestHash = ComputeHash(command.ItineraryId, command.EffectiveStops);
+                var requestHash = ComputeHash(command.ItineraryId, command.EffectiveStops, command.RequireCurrentVersion);
                 var operation = await dbContext.ItineraryVersionOperations
                     .SingleOrDefaultAsync(item =>
                         item.TravelerUserId == command.TravelerUserId
@@ -97,6 +97,13 @@ public sealed class AdjustItineraryItemsCommandHandler(
                         : Result.Failure<ItineraryDetailResponse>(
                             ItineraryErrorCodes.InvalidState,
                             "The previous itinerary operation has not completed.");
+                }
+
+                if (command.RequireCurrentVersion && access.CurrentItinerary.Id != command.ItineraryId)
+                {
+                    return Result.Failure<ItineraryDetailResponse>(
+                        ItineraryErrorCodes.VersionChanged,
+                        "The itinerary has changed. Reload the current version before changing its stops.");
                 }
 
                 if (!access.CurrentItinerary.SchedulingRequestId.HasValue)
@@ -175,14 +182,15 @@ public sealed class AdjustItineraryItemsCommandHandler(
     private static Result<ItineraryDetailResponse> Failure(Result<ItineraryAccess> result) =>
         Result.Failure<ItineraryDetailResponse>(result.ErrorCode!, result.ErrorMessage!);
 
-    private static string ComputeHash(long itineraryId, IReadOnlyList<ItineraryStop> stops)
+    private static string ComputeHash(long itineraryId, IReadOnlyList<ItineraryStop> stops, bool requireCurrentVersion)
     {
         // Ids-only payloads hash as before, so a retried legacy request still replays. The last stop has no
         // next leg, so its mode is ignored here as it is everywhere else.
         var stopsText = string.Join(',', stops.Select((stop, index) => index < stops.Count - 1 && stop.TransportModeToNext is { } mode
             ? $"{stop.PoiId}:{mode}"
             : stop.PoiId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        var payload = $"adjust|{itineraryId}|{stopsText}";
+        var operation = requireCurrentVersion ? "adjust-current" : "adjust";
+        var payload = $"{operation}|{itineraryId}|{stopsText}";
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
     }
 }
