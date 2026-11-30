@@ -289,6 +289,10 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             PoiErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
+            PoiErrorCodes.InvalidPhoto or PoiErrorCodes.InvalidCommercialMetadata =>
+                StatusCodes.Status400BadRequest,
+            PoiErrorCodes.PhotoStorageUnavailable =>
+                StatusCodes.Status503ServiceUnavailable,
 
             PoiErrorCodes.Inactive or
                 PoiErrorCodes.StaleVersion or
@@ -659,7 +663,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.OwnerPermissionRequired =>
                 StatusCodes.Status403Forbidden,
 
-            TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.IdempotencyKeyPayloadMismatch =>
+            TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.IdempotencyKeyPayloadMismatch or
+            TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.VersionChanged =>
                 StatusCodes.Status409Conflict,
 
             TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.InvalidState =>

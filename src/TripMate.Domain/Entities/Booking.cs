@@ -177,16 +177,17 @@ public class Booking : BaseEntity
         PaymentFlow = flow;
     }
 
+    public bool IsPaymentDeadlineReached(DateTimeOffset nowUtc) =>
+        PaymentExpiresAtUtc is { } deadline && deadline <= nowUtc;
+
     /// <summary>
-    /// Moves an unpaid booking out of its soft-reservation state once its server-owned payment
-    /// deadline has passed. The caller releases the same number of seats from its schedule in
+    /// Moves an unpaid booking out of its soft-reservation state at its server-owned payment
+    /// deadline. The caller releases the same number of seats from its schedule in
     /// the same transaction. Repeating the operation is intentionally a no-op.
     /// </summary>
     public bool ExpirePendingPayment(DateTimeOffset nowUtc)
     {
-        DateTimeOffset now = nowUtc.ToUniversalTime();
-        if (Status != BookingStatus.PendingPayment || !PaymentExpiresAtUtc.HasValue ||
-            PaymentExpiresAtUtc.Value > now)
+        if (Status != BookingStatus.PendingPayment || !IsPaymentDeadlineReached(nowUtc))
         {
             return false;
         }
@@ -207,8 +208,7 @@ public class Booking : BaseEntity
         if (Status != BookingStatus.PendingPayment)
             return false;
 
-        DateTimeOffset now = nowUtc.ToUniversalTime();
-        if (PaymentExpiresAtUtc.HasValue && PaymentExpiresAtUtc.Value < now)
+        if (IsPaymentDeadlineReached(nowUtc))
         {
             Status = BookingStatus.Expired;
             return false;

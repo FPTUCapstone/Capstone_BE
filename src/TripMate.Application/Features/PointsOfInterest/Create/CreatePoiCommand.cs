@@ -22,5 +22,13 @@ public sealed record CreatePoiCommand(
     bool? HasShelter = null,
     IReadOnlyCollection<CreatePoiOpeningHourInput>? OpeningHours = null,
     IReadOnlyCollection<int>? TagIds = null,
-    bool ConfirmDuplicate = false)
-    : IRequest<Result<PoiResponseDto>>;
+    bool ConfirmDuplicate = false,
+    decimal? EstimatedVisitCost = null,
+    string? CommercialSourceUrl = null)
+    : IRequest<Result<PoiResponseDto>>
+{
+    [JsonIgnore]
+    public IReadOnlyList<PoiPhotoFile> Photos { get; init; } = [];
+}
+
+public sealed record PoiPhotoFile(Stream Content, long Length, string FileName, string ContentType);

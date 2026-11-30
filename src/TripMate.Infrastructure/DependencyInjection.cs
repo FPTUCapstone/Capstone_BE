@@ -133,6 +133,12 @@ public static class DependencyInjection
         services.AddScoped<TripMate.Application.Features.Providers.CommissionStatements.AdminReconciliationQueryHandler>();
         services.AddScoped<TripMate.Application.Features.Providers.CommissionStatements.AdminReconciliationCommandHandler>();
         services.AddHostedService<CommissionStatementLifecycleHostedService>();
+
+        // Direct Commission automation for the OperatorDirect (Tour Operator) payment model — separate
+        // from the Service Provider commission system above.
+        services.AddScoped<TripMate.Application.Features.Operator.CommissionStatements.IDirectCommissionStatementAutomationService,
+            TripMate.Application.Features.Operator.CommissionStatements.DirectCommissionStatementAutomationService>();
+        services.AddHostedService<DirectCommissionStatementLifecycleHostedService>();
         services.AddOptions<TripAlertOptions>()
             .Bind(configuration.GetSection(TripAlertOptions.SectionName))
             .Validate(options => options.ScanInterval > TimeSpan.Zero, "Trip alert scan interval must be positive.")
@@ -281,6 +287,7 @@ public static class DependencyInjection
 
         services.AddSingleton<ITourMediaImageInspector, SkiaSharpTourMediaImageInspector>();
         services.AddSingleton<ITourMediaStorage, CloudinaryTourMediaStorage>();
+        services.AddSingleton<TripMate.Application.Features.PointsOfInterest.Create.IPoiPhotoStorage, CloudinaryPoiPhotoStorage>();
         services.AddSingleton<ITravelerAvatarStorage, CloudinaryTravelerAvatarStorage>();
         services.AddSingleton<SqlTravelerAvatarCleanupJournal>();
         services.AddSingleton<ITravelerAvatarCleanupJournal>(sp =>

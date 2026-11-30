@@ -12,6 +12,7 @@ using TripMate.Api.IntegrationTests.Infrastructure;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Domain.Common;
+using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 using TripMate.Infrastructure.Persistence;
@@ -30,8 +31,10 @@ public sealed class CreatePoiSqlServerTests
     [Trait("Category", "SqlServer")]
     public async Task Handle_WithCompletePoi_PersistsAggregateAndAuditOnSqlServer()
     {
+        const decimal estimatedVisitCost = 150_000m;
+        const string commercialSourceUrl = "https://example.com/sao-mai/menu";
         await using var database = await SqlServerTestDatabase.CreateAsync();
-        var seed = await SeedReferencesAsync(database);
+        var seed = await SeedReferencesAsync(database, PoiCategoryNames.FoodAndDrink);
         var before = await ReadCountsAsync(database);
 
         long poiId;
@@ -39,7 +42,12 @@ public sealed class CreatePoiSqlServerTests
         {
             var handler = CreateHandler(context, seed.UserId);
 
-            var result = await handler.Handle(CreateCommand(seed, "SQL Success POI"), default);
+            var command = CreateCommand(seed, "SQL Success POI") with
+            {
+                EstimatedVisitCost = estimatedVisitCost,
+                CommercialSourceUrl = commercialSourceUrl,
+            };
+            var result = await handler.Handle(command, default);
 
             result.IsSuccess.Should().BeTrue();
             result.Value.Id.Should().BePositive();
@@ -78,6 +86,9 @@ public sealed class CreatePoiSqlServerTests
         poi.Status.Should().Be(PointOfInterestStatus.Active);
         poi.ScenicScore.Should().BeNull();
         poi.PhotoRating.Should().BeNull();
+        poi.EstimatedVisitCost.Should().Be(estimatedVisitCost);
+        poi.SourceUrl.Should().Be(commercialSourceUrl);
+        poi.VerifiedAtUtc.Should().Be(TestTime);
         poi.CreatedAtUtc.Should().Be(TestTime);
         poi.UpdatedAtUtc.Should().Be(TestTime);
 
@@ -129,6 +140,8 @@ public sealed class CreatePoiSqlServerTests
             "updatedAtUtc",
             "openingHours",
             "tagIds",
+            "estimatedVisitCost",
+            "commercialSourceUrl",
         ]);
         payload.GetProperty("id").GetInt64().Should().Be(poi.Id);
         payload.GetProperty("categoryId").GetInt32().Should().Be(poi.CategoryId);
@@ -141,6 +154,8 @@ public sealed class CreatePoiSqlServerTests
             .Should().Be(nameof(IndoorOutdoorType.Mixed));
         payload.GetProperty("scenicScore").ValueKind.Should().Be(JsonValueKind.Null);
         payload.GetProperty("photoRating").ValueKind.Should().Be(JsonValueKind.Null);
+        payload.GetProperty("estimatedVisitCost").GetDecimal().Should().Be(estimatedVisitCost);
+        payload.GetProperty("commercialSourceUrl").GetString().Should().Be(commercialSourceUrl);
         payload.GetProperty("averageVisitDurationMinutes").GetInt32()
             .Should().Be(poi.AverageVisitDurationMinutes);
         payload.GetProperty("hasShelter").GetBoolean().Should().Be(poi.HasShelter);
@@ -321,7 +336,9 @@ public sealed class CreatePoiSqlServerTests
             ],
             seed.TagIds);
 
-    private static async Task<SeedResult> SeedReferencesAsync(SqlServerTestDatabase database)
+    private static async Task<SeedResult> SeedReferencesAsync(
+        SqlServerTestDatabase database,
+        string categoryName = "SQL Test Category")
     {
         await using var context = database.CreateDbContext();
         var user = new User
@@ -333,7 +350,7 @@ public sealed class CreatePoiSqlServerTests
             CreatedAtUtc = TestTime,
             UpdatedAtUtc = TestTime,
         };
-        var category = PoiCategory.Create("SQL Test Category", null);
+        var category = PoiCategory.Create(categoryName, null);
         var tags = new[]
         {
             Tag.Create("SQL Test Nature"),

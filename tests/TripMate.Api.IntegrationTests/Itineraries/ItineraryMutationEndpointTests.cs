@@ -110,6 +110,39 @@ public sealed class ItineraryMutationEndpointTests
         nullValue.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task AdjustRequiringCurrentVersion_RejectsStaleStopsWithoutChangingTheTrip()
+    {
+        await using var factory = new TripMateApiFactory();
+        var staleId = await factory.WithDbContextAsync(async context =>
+        {
+            await SeedUsersAsync(context);
+            var now = DateTimeOffset.UtcNow;
+            var start = now.AddDays(7);
+            var request = SchedulingRequest.Create(
+                1, Guid.NewGuid(), new string('a', SchedulingRequest.RequestHashLength), start, "Asia/Ho_Chi_Minh",
+                16.0471m, 108.2068m, 16.0471m, 108.2068m, null, true, 480, TransportMode.Motorbike,
+                10m, 800_000m, "[]", RestPreference.None, now);
+            context.SchedulingRequests.Add(request);
+            await context.SaveChangesAsync();
+            var stale = Itinerary.CreateCspGenerated(request, "Original", start, start.AddHours(4));
+            var current = Itinerary.CreateCspGenerated(request, "Concurrent edit", start, start.AddHours(4), version: 2);
+            context.Itineraries.AddRange(stale, current);
+            await context.SaveChangesAsync();
+            return stale.Id;
+        });
+        using var client = factory.CreateAuthenticatedClient(1, UserRole.Traveler);
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var response = await client.PutAsJsonAsync($"/api/v1/itineraries/{staleId}/items",
+            new { stops = new[] { new { poiId = 1 } }, requireCurrentVersion = true });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("The itinerary has changed");
+        (await factory.WithDbContextAsync(context => context.Itineraries.CountAsync())).Should().Be(2);
+        (await factory.WithDbContextAsync(context => context.ItineraryVersionOperations.CountAsync())).Should().Be(0);
+    }
+
     private static async Task<long> SeedManualItineraryAsync(
         TripMateApiFactory factory,
         string status)

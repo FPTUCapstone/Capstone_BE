@@ -18,7 +18,8 @@ public sealed record AdjustItineraryItemsCommand(
     Guid IdempotencyKey,
     IReadOnlyCollection<long> OrderedVisitPoiIds,
     IReadOnlyList<ItineraryStop>? Stops = null,
-    IReadOnlyList<RemovedItineraryStop>? RemovedStops = null)
+    IReadOnlyList<RemovedItineraryStop>? RemovedStops = null,
+    bool RequireCurrentVersion = false)
     : IRequest<Result<ItineraryDetailResponse>>
 {
     public const int MaxStops = 20;
