@@ -264,6 +264,10 @@ public interface IApplicationDbContext
 
     DbSet<TripLocationLog> TripLocationLogs { get; }
 
+    DbSet<OfflineSyncBatch> OfflineSyncBatches { get; }
+
+    DbSet<OfflineSyncItem> OfflineSyncItems { get; }
+
     DbSet<WeatherEvent> WeatherEvents { get; }
 
     DbSet<WeatherAlertInboxItem> WeatherAlertInboxItems { get; }
@@ -385,6 +389,12 @@ public interface IApplicationDbContext
     /// chosen as a deadlock victim. The transaction is rolled back and can be retried.
     /// </summary>
     bool IsDeadlock(Exception exception) => false;
+
+    /// <summary>
+    /// UC-70: true when the save lost the race on the per-Traveler client record key or the batch id of the offline
+    /// sync inbox. The attempt is re-run and answers the winner's rows instead of inserting them again.
+    /// </summary>
+    bool IsOfflineSyncUniqueConflict(DbUpdateException exception) => false;
 
     bool IsCommissionReceiptReferenceConflict(DbUpdateException exception) => false;
 

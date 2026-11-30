@@ -349,6 +349,8 @@ public class ConfirmPasswordResetFlowTests
         DbSet<Domain.Entities.TripStateHistory> IApplicationDbContext.TripStateHistories => throw new NotSupportedException();
 
         DbSet<Domain.Entities.TripLocationLog> IApplicationDbContext.TripLocationLogs => throw new NotSupportedException();
+        DbSet<Domain.Entities.OfflineSyncBatch> IApplicationDbContext.OfflineSyncBatches => throw new NotSupportedException();
+        DbSet<Domain.Entities.OfflineSyncItem> IApplicationDbContext.OfflineSyncItems => throw new NotSupportedException();
 
         DbSet<Domain.Entities.WeatherEvent> IApplicationDbContext.WeatherEvents => throw new NotSupportedException();
 
