@@ -122,6 +122,33 @@ public sealed class UpdateRouteSqlServerTests
         (await Minutes(database)).Should().Be(41);
     }
 
+    [SqlServerTheory]
+    [Trait("Category", "SqlServer")]
+    [InlineData("12.5")]
+    [InlineData("5")]
+    public async Task PutResponseToken_IsAcceptedByTheNextAction(string distance)
+    {
+        // Regression: the token returned after a PUT must equal the token recomputed after a database reload
+        // (decimal(6,2) turns 12.5 into 12.50), otherwise the next action fails with a false StaleVersion.
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await CreateRouteSqlServerTests.SeedAsync(database);
+        var routeId = await CreateRoute(database, seed, seed.FromId, seed.ToId, 12.5m, 23);
+        await using var factory = new TripMateApiFactory(ApiTestAuthenticationMode.JwtBearer, database.ConnectionString);
+        using var client = CreateJwtClient(factory, seed.Staff);
+        var detail = await client.GetFromJsonAsync<RouteDto>($"{Endpoint}/{routeId}");
+        var sent = decimal.Parse(distance, System.Globalization.CultureInfo.InvariantCulture);
+
+        using var put = await client.PutAsJsonAsync($"{Endpoint}/{routeId}", Body(seed, detail!.ConcurrencyToken, sent, 24));
+        put.StatusCode.Should().Be(HttpStatusCode.OK);
+        var saved = await put.Content.ReadFromJsonAsync<RouteDto>();
+        using var second = await client.PutAsJsonAsync($"{Endpoint}/{routeId}", Body(seed, saved!.ConcurrencyToken, sent, 25));
+        second.StatusCode.Should().Be(HttpStatusCode.OK, "a second save with the PUT response token must not be stale");
+        var again = await second.Content.ReadFromJsonAsync<RouteDto>();
+        using var deactivate = await client.PostAsJsonAsync($"{Endpoint}/{routeId}/deactivate", new { concurrencyToken = again!.ConcurrencyToken });
+
+        deactivate.StatusCode.Should().Be(HttpStatusCode.OK, "deactivate with the PUT response token must not be stale");
+    }
+
     private static async Task<int> Minutes(SqlServerTestDatabase database)
     {
         await using var context = database.CreateDbContext();
