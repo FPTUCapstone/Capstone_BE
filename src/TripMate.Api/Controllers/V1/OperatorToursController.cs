@@ -20,6 +20,7 @@ using TripMate.Application.Features.Operator.Tours.PendingChanges.Submit;
 using TripMate.Application.Features.Operator.Tours.Policies;
 using TripMate.Application.Features.Operator.Tours.SubmitReview;
 using TripMate.Application.Features.Operator.Tours.Update;
+using TripMate.Application.Features.Operator.Tours.Warnings;
 using TripMate.Application.Features.Operator.Tours.Weather;
 using TripMate.Domain.Enums;
 
@@ -200,6 +201,20 @@ public sealed class OperatorToursController(ISender sender) : ApiControllerBase(
     public async Task<IActionResult> ListCancellationPolicies(CancellationToken cancellationToken)
     {
         var result = await Sender.Send(new ListCancellationPolicyTemplatesQuery(), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    [HttpPost("itinerary-warnings")]
+    [EnableRateLimiting(TourItineraryWarningsRateLimiter.PolicyName)]
+    [ProducesResponseType(typeof(EvaluateTourItineraryWarningsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> EvaluateItineraryWarnings(
+        EvaluateTourItineraryWarningsCommand command,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(command, cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 

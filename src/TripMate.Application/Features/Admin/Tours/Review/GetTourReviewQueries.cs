@@ -110,14 +110,18 @@ public sealed class GetTourReviewQueueQueryHandler(IApplicationDbContext db, ICu
     }
 }
 
-public sealed class GetTourReviewDetailQueryHandler(IApplicationDbContext db, ICurrentUserService user, IDateTimeProvider clock)
+public sealed class GetTourReviewDetailQueryHandler(
+    IApplicationDbContext db,
+    ICurrentUserService user,
+    IDateTimeProvider clock,
+    TourItineraryWarningService? warningService = null)
     : IRequestHandler<GetTourReviewDetailQuery, Result<OperatorTourDetailDto>>
 {
     public async Task<Result<OperatorTourDetailDto>> Handle(GetTourReviewDetailQuery request, CancellationToken cancellationToken)
     {
         if (!await TourReviewReadAccess.IsActiveStaffAsync(db, user, cancellationToken))
             return Result.Failure<OperatorTourDetailDto>(OperatorTourErrorCodes.AdminAccessRequired, "Active Staff access is required.");
-        var result = await new GetOperatorTourQueryHandler(db, user, clock).ReadDetailAsync(request.TourId, null, cancellationToken);
+        var result = await new GetOperatorTourQueryHandler(db, user, clock, warningService).ReadDetailAsync(request.TourId, null, cancellationToken);
         return result.IsSuccess ? Result.Success(result.Value with { CanSubmitForReview = false }) : result;
     }
 }

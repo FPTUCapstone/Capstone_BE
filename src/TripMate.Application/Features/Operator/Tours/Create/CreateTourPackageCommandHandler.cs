@@ -16,7 +16,8 @@ namespace TripMate.Application.Features.Operator.Tours.Create;
 public sealed class CreateTourPackageCommandHandler(
     IApplicationDbContext dbContext,
     ICurrentUserService currentUser,
-    IDateTimeProvider clock)
+    IDateTimeProvider clock,
+    TourItineraryWarningService? warningService = null)
     : IRequestHandler<CreateTourPackageCommand, Result<CreateTourPackageResponse>>
 {
     // Concurrent duplicates (double tap, client retry) all read "no operation yet" under SERIALIZABLE and
@@ -35,11 +36,13 @@ public sealed class CreateTourPackageCommandHandler(
                 "An Idempotency-Key is required to create a tour package.");
         }
 
+        Result<CreateTourPackageResponse> result;
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await CreateAttemptAsync(request, currentUser.UserId.Value, cancellationToken);
+                result = await CreateAttemptAsync(request, currentUser.UserId.Value, cancellationToken);
+                break;
             }
             catch (Exception exception) when (attempt < MaxAttempts
                 && (exception is DbUpdateException || dbContext.IsDeadlock(exception)))
@@ -47,6 +50,16 @@ public sealed class CreateTourPackageCommandHandler(
                 dbContext.ClearTrackedEntities();
             }
         }
+
+        if (result.IsSuccess)
+        {
+            // Evaluate warnings after commit so external routing calls never hold DB locks or fail Draft persistence.
+            var evaluator = warningService ?? new TourItineraryWarningService(dbContext);
+            var warnings = await evaluator.EvaluateForTourIdAsync(result.Value.TourId, cancellationToken);
+            return Result.Success(result.Value with { Warnings = warnings });
+        }
+
+        return result;
     }
 
     private async Task<Result<CreateTourPackageResponse>> CreateAttemptAsync(
@@ -161,7 +174,7 @@ public sealed class CreateTourPackageCommandHandler(
                 OperatorTourValidation.BuildDestinationSummary(destinationIds.Select(id => destinationNames[id])), policy,
                 request.ItineraryItems.Select(item => TourItineraryItem.Create(item.DayNo, item.SequenceNo,
                     item.PoiId, item.PlannedTime, item.StayDurationMinutes, item.Notes,
-                    item.IsRequiredForWeather)),
+                    item.IsRequiredForWeather, item.TransportModeToNext)),
                 request.Schedules.Select(schedule => TourSchedule.Create(schedule.StartAtUtc, schedule.EndAtUtc,
                     schedule.MeetingPoint, schedule.TotalCapacity, now, schedule.MinimumCapacity,
                     schedule.RegistrationDeadlineAtUtc, schedule.AdultPrice ?? request.BasePrice,
@@ -174,7 +187,8 @@ public sealed class CreateTourPackageCommandHandler(
                 OperatorTourValidation.NormalizeText(request.TimeZoneId),
                 request.AllowDeposit,
                 request.AllowDeposit ? request.DepositPercent : null,
-                request.AllowDeposit ? request.BalanceDueDaysBeforeDeparture : null);
+                request.AllowDeposit ? request.BalanceDueDaysBeforeDeparture : null,
+                request.TransportMode);
             dbContext.Tours.Add(tour);
             dbContext.TourPackageCreateOperations.Add(TourPackageCreateOperation.Create(
                 operatorId, request.IdempotencyKey, fingerprint, tour, now));
@@ -203,6 +217,7 @@ public sealed class CreateTourPackageCommandHandler(
             Highlights = OperatorTourValidation.NormalizeText(request.Highlights),
             TravellerRequirements = OperatorTourValidation.NormalizeText(request.TravellerRequirements),
             TimeZoneId = OperatorTourValidation.NormalizeText(request.TimeZoneId),
+            request.TransportMode,
             request.SourceTourId,
             request.AllowDeposit,
             DepositPercent = request.AllowDeposit ? request.DepositPercent : null,

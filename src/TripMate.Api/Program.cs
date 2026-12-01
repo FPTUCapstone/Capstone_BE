@@ -322,6 +322,17 @@ try
                     Window = OperatorRegistrationRateLimiter.Window,
                     QueueLimit = 0,
                 }));
+        options.AddPolicy(TourItineraryWarningsRateLimiter.PolicyName, context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                    ?? context.Connection.RemoteIpAddress?.ToString()
+                    ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = TourItineraryWarningsRateLimiter.PermitLimit,
+                    Window = TourItineraryWarningsRateLimiter.Window,
+                    QueueLimit = 0,
+                }));
     });
 
     var app = builder.Build();

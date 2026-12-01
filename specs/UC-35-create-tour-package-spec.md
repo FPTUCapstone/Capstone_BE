@@ -351,8 +351,7 @@ Status: **IMPLEMENTED on the UC-35 PRs (BE #82, Web #84, Mobile #44).** This sup
   `outside_opening_hours`, `opening_hours_unknown`. Opening hours are judged on the date of the
   itinerary day (first scheduled departure in the package time zone + day offset) using the stored
   POI opening hours; missing data yields `opening_hours_unknown`.
-- **Still not provided:** route/travel-time based ordering warnings. No routing data is stored
-  for tours, and the spec forbids fabricating estimates.
+- **Still not provided (superseded by Amendment C below):** route/travel-time based ordering warnings.
 - Create retries a bounded number of times on deadlock/unique-index collisions so concurrent
   duplicates replay the original draft (acceptance: no 500 for simultaneous duplicates).
 
@@ -361,3 +360,90 @@ Status: **IMPLEMENTED on the UC-35 PRs (BE #82, Web #84, Mobile #44).** This sup
   warnings, preview the package and submit for review. Rejected packages show the reason.
 - Mobile does not keep a local copy of an unsent form: drafts live on the server, and a local copy
   would be visible to the next operator who signs in on a shared device.
+
+---
+
+## Amendment C (2026-11-29) — Travel-time feasibility warnings (UC-35 / F2-TC10)
+
+Status: **IMPLEMENTED — QA VERIFIED 2026-12-01** on branches `feature/uc35-tour-travel-time-warnings` (BE),
+`feature/uc35-tour-travel-time-warnings-web` (Web), and
+`feature/uc35-tour-travel-time-warnings-mobile` (Mobile). Closes the remaining travel-time
+feasibility warning gap recorded in Amendment B.
+
+Verified integration candidates against develop: Backend `19e183018299c84e9580a23cd9bbd0fdeb43ce78`, Web `e61f4437cb7cf0911445c6ce66f908c25d784ec3`, Mobile `fa13f1a128ec4aeb24d1ad89adabc0ef917db155`. Backend full suite: 9,535 passed, 975 environment-dependent skipped, zero failed; Web merged feature suite: 278 passed, lint/typecheck/production build passed; Mobile merged feature suite: 83 passed, analyzer/APK passed, all six pending emulator groups passed. Saved earlier full Web/Mobile suites and real SQL UC35 2/2 results remain part of the evidence. Detailed scope, limitations, hashes, and integration patches: `E:\A FPT\Capstone\qa-evidence\uc35-20261130\MERGE_READINESS.md`. No commit, push, or merge performed.
+
+### C.1 Approved business decisions (2026-11-29)
+
+| Topic | Decision |
+|---|---|
+| Transport mode storage | Add nullable `TransportMode` (`Walking`, `Motorbike`, `Car`, `PublicTransit`) on `commerce.Tours` (`transport_mode`) as the tour-level default, plus nullable `TransportModeToNext` on `commerce.TourItineraryItems` (`transport_mode_to_next`) for optional per-leg override. Existing tours remain `NULL`; never infer a default mode. Effective leg mode for `A -> B` is `A.TransportModeToNext ?? tour.TransportMode`. |
+| `plannedTime` meaning | Visit start time at the POI (`end(A) = plannedTime(A) + stayDurationMinutes(A)`). On the same day: `availableMinutes = start(B) - end(A)`, `shortfallMinutes = requiredTravelMinutes - availableMinutes`. Warn when `availableMinutes < requiredTravelMinutes`; exact equality (`availableMinutes == requiredTravelMinutes`) emits no shortfall warning. |
+| Travel buffer | `0` minutes. Scheduler `TransitionBufferMinutes` (10 min) is NOT applied to commercial tour warnings. |
+| Multi-day & overnight | Only evaluate consecutive stops within the same `dayNo` (ordered by `sequenceNo`). Overnight transitions between `dayNo = D` and `dayNo = D + 1` are not evaluated because tours do not model overnight rest/transfers. When `end(A)` extends past 24:00 on the same day or `start(B) < end(A)`, `availableMinutes` remains negative (never wrapped by `+1440` into a false positive). |
+| Non-blocking policy | Travel-time warnings NEVER block saving a Draft (`POST`/`PUT`) and NEVER block `submit-review` (`TourReviewReadinessEvaluator` is unchanged). |
+| Web overlap validation | Relax client-side blocking on overlapping/earlier-start same-day stops so Drafts can still be saved and surfaced via server travel-time warnings (keep blocking invalid formats such as `stayDurationMinutes <= 0`, invalid `HH:mm`, missing POI, or notes > 500 chars). |
+| Preview & consistency | Return `warnings[]` consistently on `GET /api/v1/operator/tours/{id}`, `POST /api/v1/operator/tours`, `PUT /api/v1/operator/tours/{id}`, and a new preview endpoint `POST /api/v1/operator/tours/itinerary-warnings` (rate-limited, operator-authorized) so Web and Mobile display live per-leg warnings while editing. |
+
+### C.2 Routing data resolution, caching & fault tolerance
+
+1. **Same POI / same coordinates**:
+   - `A.PoiId == B.PoiId` → `requiredTravelMinutes = 0`, `durationSource = "SameLocation"`.
+   - Distinct POIs with identical `(Latitude, Longitude)` → honor an Active `RouteSegments` row if present; otherwise `requiredTravelMinutes = 0`, `durationSource = "SameLocation"`.
+   - Even when `requiredTravelMinutes == 0`, negative `availableMinutes` still triggers `insufficient_travel_time`.
+2. **Catalog priority (batched single query)**:
+   - Query `catalog.RouteSegments` where `Status == Active`, `FromPoi.Status == Active`, `ToPoi.Status == Active`, matching exact directed `(FromPoiId, ToPoiId, TransportMode)`.
+   - Use exact `EstimatedDurationMinutes` (no artificial horizon cap) with `durationSource = "Catalog"`.
+3. **PublicTransit rule**:
+   - Never fall back to Mapbox `driving` or fabricate an estimate. If no Active Catalog segment exists for `(A -> B, PublicTransit)`, emit `travel_time_unverifiable` with `reason = "public_transit_route_unavailable"`.
+4. **Mapbox fallback (`Walking`, `Motorbike`, `Car`)**:
+   - Check bounded in-memory cache (`ITourRouteDurationCache`, keyed by `(fromPoiId, fromLat6, fromLng6, toPoiId, toLat6, toLng6, transportMode)`, 15-min TTL; Catalog is always checked first so Staff route edits apply immediately; transient errors are never cached).
+   - Batch remaining cache misses by `TransportMode`, with at most 25 unique points per batch and 4 provider calls per evaluation. Each batch fits one Mapbox Matrix request; the existing 20s HTTP timeout applies. Legs exceeding the request budget remain explicitly unverifiable.
+   - Mapbox `null`/unreachable cell → `travel_time_unreachable`.
+   - Provider timeout / HTTP 429 / HTTP 5xx / malformed response / missing token → catch cleanly and emit `travel_time_unverifiable` with `reason = "route_provider_unavailable"`.
+5. **Transaction isolation**:
+   - `CreateTourPackageCommandHandler` and `UpdateTourDraftCommandHandler` commit the serializable DB transaction FIRST, then evaluate warnings outside the transaction so provider latency/errors never hold DB locks, lose a Draft, or cause client duplicate-create retries.
+
+### C.3 Structured warning contract
+
+`OperatorTourWarningDto` retains `(code, dayNo, sequenceNo, poiId)` and adds optional structured fields:
+- `targetSequenceNo`, `targetPoiId`, `fromPoiName`, `toPoiName`
+- `transportMode` (`"Walking" | "Motorbike" | "Car" | "PublicTransit" | null`)
+- `requiredTravelMinutes`, `availableMinutes`, `shortfallMinutes` (integer JSON numbers; available/shortfall use 64-bit arithmetic to preserve negative slack and avoid overflow for large stored durations)
+- `durationSource` (`"Catalog" | "Mapbox" | "SameLocation" | null`)
+- `reason` (`"missing_planned_time" | "missing_transport_mode" | "missing_poi_coordinates" | "public_transit_route_unavailable" | "route_provider_unavailable" | null`)
+
+Stable warning codes added to `TourItineraryWarningCodes`:
+- `insufficient_travel_time`
+- `travel_time_unreachable`
+- `travel_time_unverifiable`
+
+### C.4 Database migration
+
+- Idempotent SQL migration: `database/migrations/20261129_add_tour_transport_modes.sql`
+- Canonical schema updated: `database/tripmate_schema_v7.sql` (`commerce.Tours.transport_mode`, `commerce.TourItineraryItems.transport_mode_to_next`, and `commerce.TourPendingChangeSets.transport_mode` to preserve the default through existing pending-edit workflows). No EF migrations.
+
+Preview validates a non-null stop list, non-null stop entries, unique day/sequence pairs, and days within `durationDays`. Calendar dates outside the supported range yield `opening_hours_unknown` rather than throwing after a Draft has been saved.
+
+### C.5 Acceptance criteria (F2-TC10)
+
+All 20 verification cases pass across Backend unit/integration tests, Web tests, Mobile tests, and live QA:
+1. Required 120m, available 15m → `insufficient_travel_time` (`shortfallMinutes = 105`).
+2. Required 120m, available 120m → no travel shortfall warning.
+3. Required 120m, available 119m → `insufficient_travel_time` (`shortfallMinutes = 1`).
+4. Required 120m, available 121m → no travel shortfall warning.
+5. `stayDurationMinutes` at A is added to `plannedTime(A)` to determine departure from A.
+6. `plannedTime(B) < end(A)` → negative `availableMinutes`, never wrapped to positive.
+7. Directed legs: `A -> B` duration differs from `B -> A`.
+8. Changing transport mode recalculates leg duration and warnings.
+9. Active Catalog route segment is preferred over Mapbox fallback (`durationSource = "Catalog"`).
+10. Missing Catalog route falls back to Mapbox (`Walking`/`Car`/`Motorbike` with configured factor 0.9).
+11. Missing Catalog route for `PublicTransit` → `travel_time_unverifiable` (`public_transit_route_unavailable`), never simulated with `driving`.
+12. Missing `plannedTime`, missing coordinates/POI, or missing transport mode → `travel_time_unverifiable` with exact `reason`.
+13. Provider timeout / 429 / 5xx → Draft still saves, warning is `travel_time_unverifiable` (`route_provider_unavailable`), never falsely feasible.
+14. Reordering / adding / deleting stops updates warnings with no orphaned warnings.
+15. Multi-day tours skip overnight day transitions; same-day past-midnight stay stays negative if next stop precedes it.
+16. Single-stop tour emits zero travel-time warnings.
+17. `GET`, `POST` (create + idempotency replay), `PUT`, preview, and reload return consistent warnings.
+18. Traveler CSP scheduling algorithm and `CatalogRouteDurationProvider` behavior remain unchanged.
+19. Unauthorized / another operator cannot read, update, or evaluate another operator's tour; preview requires active approved `TourOperator`.
+20. Out-of-order slow preview responses never overwrite newer edits on Web or Mobile.

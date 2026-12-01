@@ -31,6 +31,9 @@ public sealed class CreateTourPackageCommandValidator : AbstractValidator<Create
         RuleFor(command => command.TimeZoneId).Must(Tour.IsKnownTimeZone)
             .When(command => !string.IsNullOrWhiteSpace(command.TimeZoneId))
             .WithMessage("The time zone must be a valid IANA identifier.");
+        RuleFor(command => command.TransportMode).IsInEnum()
+            .When(command => command.TransportMode.HasValue)
+            .WithMessage("The selected transport mode is invalid.");
         When(command => command.AllowDeposit, () =>
         {
             RuleFor(command => command.DepositPercent)
@@ -52,6 +55,9 @@ public sealed class CreateTourPackageCommandValidator : AbstractValidator<Create
             item.RuleFor(value => value.StayDurationMinutes).GreaterThan(0);
             item.RuleFor(value => value.Notes).Must(value => value is null || value.Trim().Length <= TourItineraryItem.NotesMaxLength)
                 .WithMessage($"Activity notes must not exceed {TourItineraryItem.NotesMaxLength} characters.");
+            item.RuleFor(value => value.TransportModeToNext).IsInEnum()
+                .When(value => value.TransportModeToNext.HasValue)
+                .WithMessage("The selected leg transport mode is invalid.");
         });
         RuleFor(command => command.ItineraryItems).Must(items => items is not null &&
             items.Select(item => (item.DayNo, item.SequenceNo)).Distinct().Count() == items.Count)

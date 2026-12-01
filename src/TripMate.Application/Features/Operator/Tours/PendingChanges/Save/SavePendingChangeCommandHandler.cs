@@ -20,7 +20,8 @@ namespace TripMate.Application.Features.Operator.Tours.PendingChanges.Save;
 public sealed class SavePendingChangeCommandHandler(
     IApplicationDbContext dbContext,
     ICurrentUserService currentUser,
-    IDateTimeProvider clock)
+    IDateTimeProvider clock,
+    TourItineraryWarningService? warningService = null)
     : IRequestHandler<SavePendingChangeCommand, Result<PendingChangeSavedResponse>>
 {
     public async Task<Result<PendingChangeSavedResponse>> Handle(
@@ -29,7 +30,8 @@ public sealed class SavePendingChangeCommandHandler(
         if (!currentUser.UserId.HasValue) return AccessDenied();
         long operatorId = currentUser.UserId.Value;
 
-        return await dbContext.ExecuteInSerializableTransactionAsync(async transactionCancellationToken =>
+        IReadOnlyList<PendingChangeScheduleItem>? savedSchedules = null;
+        var result = await dbContext.ExecuteInSerializableTransactionAsync(async transactionCancellationToken =>
         {
             bool eligible = await dbContext.OperatorProfiles.AsNoTracking().AnyAsync(profile =>
                 profile.UserId == operatorId && profile.ApprovalStatus == OperatorApprovalStatus.Approved &&
@@ -157,7 +159,8 @@ public sealed class SavePendingChangeCommandHandler(
                 request.DurationDays, request.Inclusions, request.Exclusions, request.Highlights,
                 request.TravellerRequirements, request.TimeZoneId ?? Tour.DefaultTimeZoneId,
                 destinationIdsJson, destinationSummary,
-                request.CancellationPolicyTemplateId, itineraryItemsJson, schedulesJson, now);
+                request.CancellationPolicyTemplateId, itineraryItemsJson, schedulesJson, now,
+                request.TransportMode);
 
             dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(operatorId,
                 AuditActionTypes.TourPendingChangeSaved, AuditEntityTypes.Tour, tour.Id, now,
@@ -165,9 +168,28 @@ public sealed class SavePendingChangeCommandHandler(
 
             await dbContext.SaveChangesAsync(transactionCancellationToken);
 
+            savedSchedules = effectiveSchedules;
             return Result.Success(new PendingChangeSavedResponse(
                 changeSet.Id, changeSet.TourId, changeSet.Status.ToString()));
         }, cancellationToken);
+
+        if (result.IsSuccess && savedSchedules is not null)
+        {
+            var evaluator = warningService ?? new TourItineraryWarningService(dbContext);
+            var firstLocalDate = TourItineraryWarningService.ResolveFirstDepartureLocalDate(
+                savedSchedules.Select(s => (nameof(TourScheduleStatus.Scheduled), s.StartAtUtc)),
+                request.TimeZoneId ?? Tour.DefaultTimeZoneId);
+            var warnings = await evaluator.EvaluateAsync(
+                request.ItineraryItems.Select(item => new TourItineraryItemFact(
+                    item.DayNo, item.SequenceNo, item.PoiId, item.PlannedTime,
+                    item.StayDurationMinutes, item.TransportModeToNext)).ToList(),
+                firstLocalDate,
+                request.TransportMode,
+                cancellationToken);
+            return Result.Success(result.Value with { Warnings = warnings });
+        }
+
+        return result;
     }
 
     private static Result<PendingChangeSavedResponse> AccessDenied() =>

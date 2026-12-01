@@ -659,6 +659,9 @@ public static class DependencyInjection
             new CatalogRouteDurationProvider(
                 serviceProvider.GetRequiredService<IApplicationDbContext>(),
                 serviceProvider.GetRequiredService<MapboxRouteDurationProvider>()));
+        services.AddSingleton<
+            TripMate.Application.Features.Operator.Tours.Common.ITourRouteDurationCache,
+            TripMate.Infrastructure.Routing.MemoryTourRouteDurationCache>();
 
         // REVIEW2: Tripadvisor (Terra) ratings/reviews and on-demand review translation (Gemini).
         services.Configure<TripadvisorOptions>(configuration.GetSection(TripadvisorOptions.SectionName));
