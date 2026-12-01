@@ -16,9 +16,6 @@ BEGIN TRY
     IF OBJECT_ID(N'commerce.Tours', N'U') IS NULL
         THROW 51000, 'UC-35 requires commerce.Tours.', 1;
 
-    IF OBJECT_ID(N'commerce.TourItineraryItems', N'U') IS NULL
-        THROW 51000, 'UC-35 requires commerce.TourItineraryItems.', 1;
-
     IF COL_LENGTH(N'commerce.Tours', N'transport_mode') IS NULL
         EXEC sys.sp_executesql N'ALTER TABLE commerce.Tours ADD transport_mode VARCHAR(20) NULL;';
 
@@ -48,34 +45,37 @@ BEGIN TRY
     ALTER TABLE commerce.Tours WITH CHECK
         CHECK CONSTRAINT CK_Tours_TransportMode;
 
-    IF COL_LENGTH(N'commerce.TourItineraryItems', N'transport_mode_to_next') IS NULL
-        EXEC sys.sp_executesql N'ALTER TABLE commerce.TourItineraryItems ADD transport_mode_to_next VARCHAR(20) NULL;';
-
-    IF NOT EXISTS (
-        SELECT 1
-        FROM sys.columns AS column_info
-        INNER JOIN sys.types AS type_info ON type_info.user_type_id = column_info.user_type_id
-        WHERE column_info.object_id = OBJECT_ID(N'commerce.TourItineraryItems')
-          AND column_info.name = N'transport_mode_to_next'
-          AND type_info.name = N'varchar'
-          AND column_info.max_length = 20
-          AND column_info.is_nullable = 1)
-        THROW 51000, 'commerce.TourItineraryItems.transport_mode_to_next has an incompatible column shape.', 1;
-
-    IF NOT EXISTS (
-        SELECT 1 FROM sys.check_constraints
-        WHERE name = N'CK_TourItineraryItems_TransportModeToNext'
-          AND parent_object_id = OBJECT_ID(N'commerce.TourItineraryItems'))
+    IF OBJECT_ID(N'commerce.TourItineraryItems', N'U') IS NOT NULL
     BEGIN
-        EXEC sys.sp_executesql N'
-            ALTER TABLE commerce.TourItineraryItems WITH CHECK
-            ADD CONSTRAINT CK_TourItineraryItems_TransportModeToNext CHECK (
-                transport_mode_to_next IS NULL
-                OR transport_mode_to_next IN (''Walking'', ''Motorbike'', ''Car'', ''PublicTransit''));';
-    END;
+        IF COL_LENGTH(N'commerce.TourItineraryItems', N'transport_mode_to_next') IS NULL
+            EXEC sys.sp_executesql N'ALTER TABLE commerce.TourItineraryItems ADD transport_mode_to_next VARCHAR(20) NULL;';
 
-    ALTER TABLE commerce.TourItineraryItems WITH CHECK
-        CHECK CONSTRAINT CK_TourItineraryItems_TransportModeToNext;
+        IF NOT EXISTS (
+            SELECT 1
+            FROM sys.columns AS column_info
+            INNER JOIN sys.types AS type_info ON type_info.user_type_id = column_info.user_type_id
+            WHERE column_info.object_id = OBJECT_ID(N'commerce.TourItineraryItems')
+              AND column_info.name = N'transport_mode_to_next'
+              AND type_info.name = N'varchar'
+              AND column_info.max_length = 20
+              AND column_info.is_nullable = 1)
+            THROW 51000, 'commerce.TourItineraryItems.transport_mode_to_next has an incompatible column shape.', 1;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM sys.check_constraints
+            WHERE name = N'CK_TourItineraryItems_TransportModeToNext'
+              AND parent_object_id = OBJECT_ID(N'commerce.TourItineraryItems'))
+        BEGIN
+            EXEC sys.sp_executesql N'
+                ALTER TABLE commerce.TourItineraryItems WITH CHECK
+                ADD CONSTRAINT CK_TourItineraryItems_TransportModeToNext CHECK (
+                    transport_mode_to_next IS NULL
+                    OR transport_mode_to_next IN (''Walking'', ''Motorbike'', ''Car'', ''PublicTransit''));';
+        END;
+
+        ALTER TABLE commerce.TourItineraryItems WITH CHECK
+            CHECK CONSTRAINT CK_TourItineraryItems_TransportModeToNext;
+    END;
 
     IF OBJECT_ID(N'commerce.TourPendingChangeSets', N'U') IS NOT NULL
     BEGIN
