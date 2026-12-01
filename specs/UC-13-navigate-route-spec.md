@@ -76,7 +76,7 @@ idempotency-key replay takes precedence and still returns the original session w
 | Event time                   | Mobile may send the observed time; Backend accepts it only within the session's valid range.      |
 | Itinerary status on finish   | Unchanged. Navigation never modifies the itinerary, its items, or its version.                   |
 | Rerouting                    | UC-15. Rebinding a session to a new version is UC-15 scope; UC-13 keeps `poiId` to enable it.    |
-| Offline sync                 | UC-16/UC-72. UC-13 only accepts device event times so queued actions keep their real time.       |
+| Offline sync                 | SRS UC-70 (older text says UC-72), see `specs/UC-70-offline-trip-data-sync-spec.md` and `docs/UC-70-offline-sync-api-contract.md`. UC-13 only accepts device event times so queued actions keep their real time while online. |
 
 ## Configuration
 
@@ -539,6 +539,6 @@ Backend completion does not complete the mobile-only use case. Mobile must still
 
 - Backend Mapbox proxy, route geometry, ETA, deviation, or arrival detection.
 - GPS storage, location sharing (UC-22), alerts (UC-14), rerouting and session rebinding (UC-15),
-  offline packages and sync (UC-16/UC-72).
+  offline packages (UC-16) and offline synchronization (SRS UC-70, see `specs/UC-70-offline-trip-data-sync-spec.md`).
 - Changing itinerary or itinerary-item status on finish.
 - Background expiry jobs.

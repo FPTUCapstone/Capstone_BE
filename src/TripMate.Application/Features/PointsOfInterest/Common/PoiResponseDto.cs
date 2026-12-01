@@ -25,7 +25,9 @@ public sealed record PoiResponseDto(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
     IReadOnlyCollection<PoiOpeningHourDto> OpeningHours,
-    IReadOnlyCollection<int> TagIds);
+    IReadOnlyCollection<int> TagIds,
+    decimal? EstimatedVisitCost = null,
+    string? CommercialSourceUrl = null);
 
 public sealed record PoiOpeningHourDto(
     int DayOfWeek,

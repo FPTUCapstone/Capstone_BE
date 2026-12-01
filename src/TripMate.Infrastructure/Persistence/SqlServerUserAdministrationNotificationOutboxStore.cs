@@ -3,6 +3,7 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Features.Admin.Users.Common;
+using TripMate.Application.Features.Operator.CommissionStatements;
 using TripMate.Application.Features.Providers.CommissionStatements;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -44,7 +45,8 @@ internal sealed class SqlServerUserAdministrationNotificationOutboxStore(Applica
                   AND notification.type IN ({UserAdministrationNotificationTypes.AccountLocked},
                     {UserAdministrationNotificationTypes.AccountUnlocked},
                     {CommissionStatementService.ProviderAutoLockNotificationType},
-                    {CommissionStatementService.OverdueReminderNotificationType})
+                    {CommissionStatementService.OverdueReminderNotificationType},
+                    {DirectCommissionStatementAutomationService.OverdueReminderNotificationType})
                   AND NULLIF(LTRIM(RTRIM([user].email)), '') IS NOT NULL
                   AND (notification.next_delivery_attempt_at IS NULL
                        OR notification.next_delivery_attempt_at <= {now})

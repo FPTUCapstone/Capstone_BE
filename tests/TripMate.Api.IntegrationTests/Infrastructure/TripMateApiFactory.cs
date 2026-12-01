@@ -640,6 +640,8 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
     public DbSet<TripStateHistory> TripStateHistories => Set<TripStateHistory>();
 
     public DbSet<TripLocationLog> TripLocationLogs => Set<TripLocationLog>();
+    public DbSet<OfflineSyncBatch> OfflineSyncBatches => Set<OfflineSyncBatch>();
+    public DbSet<OfflineSyncItem> OfflineSyncItems => Set<OfflineSyncItem>();
 
     public DbSet<WeatherEvent> WeatherEvents => Set<WeatherEvent>();
     public DbSet<WeatherAlertInboxItem> WeatherAlertInboxItems => Set<WeatherAlertInboxItem>();
@@ -719,6 +721,22 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
         }
 
         return tokens.Count;
+    }
+
+    public async Task<DateTimeOffset?> RecordFailedLoginAsync(
+        long userId,
+        int maxAttempts,
+        DateTimeOffset lockoutEndUtc,
+        CancellationToken cancellationToken)
+    {
+        var user = await Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
+        var reachesLimit = user.FailedLoginAttempts + 1 >= maxAttempts;
+        user.FailedLoginAttempts = reachesLimit ? 0 : user.FailedLoginAttempts + 1;
+        if (reachesLimit)
+            user.LockoutEndUtc = lockoutEndUtc;
+
+        await base.SaveChangesAsync(cancellationToken);
+        return user.LockoutEndUtc;
     }
 
     public async Task<int> DeleteSignOutAuditEventsBeforeAsync(

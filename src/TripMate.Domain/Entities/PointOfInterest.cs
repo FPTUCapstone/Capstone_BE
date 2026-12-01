@@ -215,6 +215,138 @@ public class PointOfInterest : BaseEntity
         }
     }
 
+    /// <summary>
+    /// Snapshot of the stored master data. It is built without re-validating, so reading a legacy
+    /// row never throws; ordering matches <see cref="PoiMasterData.Normalize"/>.
+    /// </summary>
+    public PoiMasterData ToMasterData() =>
+        new(
+            Name,
+            CategoryId != 0 ? CategoryId : Category.Id,
+            Latitude,
+            Longitude,
+            Address,
+            Description,
+            IndoorOutdoor,
+            AverageVisitDurationMinutes,
+            HasShelter,
+            _openingHours
+                .OrderBy(hour => hour.DayOfWeek)
+                .Select(hour => new PoiOpeningHourValue(
+                    hour.DayOfWeek,
+                    hour.OpenTime,
+                    hour.CloseTime,
+                    hour.IsClosed))
+                .ToList(),
+            _poiTags.Select(ResolveTagId).Distinct().Order().ToList());
+
+    /// <summary>
+    /// Applies validated master data. Child rows are reconciled in place by key (opening hours by
+    /// day, tags by tag id): existing rows are updated, missing ones added and absent ones removed,
+    /// so a composite key is never removed and re-added in the same save.
+    /// </summary>
+    public void ApplyMasterData(
+        PoiMasterData data,
+        PoiCategory category,
+        IReadOnlyCollection<Tag> tags,
+        DateTimeOffset nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(category);
+        ArgumentNullException.ThrowIfNull(tags);
+
+        if (Status != PointOfInterestStatus.Active)
+        {
+            throw new InvalidOperationException("An inactive point of interest cannot be updated.");
+        }
+
+        var normalized = PoiMasterData.Normalize(
+            data.Name,
+            data.CategoryId,
+            data.Latitude,
+            data.Longitude,
+            data.Address,
+            data.Description,
+            data.IndoorOutdoor,
+            data.AverageVisitDurationMinutes,
+            data.HasShelter,
+            data.OpeningHours,
+            data.TagIds);
+
+        if (category.Id != normalized.CategoryId)
+        {
+            throw new ArgumentException("Category does not match the requested category id.", nameof(category));
+        }
+
+        var suppliedTagIds = tags.Select(tag => tag.Id).Distinct().Order().ToList();
+        if (!suppliedTagIds.SequenceEqual(normalized.TagIds))
+        {
+            throw new ArgumentException("Tags do not match the requested tag ids.", nameof(tags));
+        }
+
+        var indoorOutdoorChanged = IndoorOutdoor != normalized.IndoorOutdoor;
+
+        Name = normalized.Name;
+        Category = category;
+        CategoryId = category.Id;
+        Latitude = normalized.Latitude;
+        Longitude = normalized.Longitude;
+        Address = normalized.Address;
+        Description = normalized.Description;
+        AverageVisitDurationMinutes = normalized.AverageVisitDurationMinutes;
+        HasShelter = normalized.HasShelter;
+
+        if (indoorOutdoorChanged)
+        {
+            ReviewIndoorOutdoor(normalized.IndoorOutdoor, nowUtc);
+        }
+
+        ReconcileOpeningHours(normalized.OpeningHours);
+        ReconcileTags(normalized.TagIds, tags);
+
+        UpdatedAtUtc = nowUtc.ToUniversalTime();
+    }
+
+    private void ReconcileOpeningHours(IReadOnlyList<PoiOpeningHourValue> requested)
+    {
+        var requestedDays = requested.Select(hour => hour.DayOfWeek).ToHashSet();
+        _openingHours.RemoveAll(existing => !requestedDays.Contains(existing.DayOfWeek));
+
+        foreach (var value in requested)
+        {
+            var existing = _openingHours.SingleOrDefault(hour => hour.DayOfWeek == value.DayOfWeek);
+            if (existing is null)
+            {
+                AddOpeningHour(PoiOpeningHour.Create(
+                    value.DayOfWeek,
+                    value.OpenTime,
+                    value.CloseTime,
+                    value.IsClosed));
+            }
+            else
+            {
+                existing.Update(value.OpenTime, value.CloseTime, value.IsClosed);
+            }
+        }
+    }
+
+    private void ReconcileTags(IReadOnlyList<int> requestedTagIds, IReadOnlyCollection<Tag> tags)
+    {
+        var requestedSet = requestedTagIds.ToHashSet();
+        _poiTags.RemoveAll(existing => !requestedSet.Contains(ResolveTagId(existing)));
+
+        var existingIds = _poiTags.Select(ResolveTagId).ToHashSet();
+        foreach (var tag in tags.Where(tag => !existingIds.Contains(tag.Id)))
+        {
+            AddTag(tag);
+        }
+    }
+
+    // PoiTag.Create only sets the Tag navigation and EF fills TagId in later; rows read without
+    // the Tag navigation have only TagId. Use whichever is present.
+    private static int ResolveTagId(PoiTag mapping) =>
+        mapping.TagId != 0 ? mapping.TagId : mapping.Tag.Id;
+
     private static decimal NormalizeCoordinate(decimal value) =>
         Math.Round(value, 6, MidpointRounding.AwayFromZero);
 

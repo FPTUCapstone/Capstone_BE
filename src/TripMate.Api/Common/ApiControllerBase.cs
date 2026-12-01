@@ -11,6 +11,7 @@ using TripMate.Application.Features.CommercialServices.Common;
 using TripMate.Application.Features.Complaints.PartialRefundProposals;
 using TripMate.Application.Features.Coupons.Common;
 using TripMate.Application.Features.Navigation.Common;
+using TripMate.Application.Features.OfflineSync.Common;
 using TripMate.Application.Features.Operator.CheckIn.Common;
 using TripMate.Application.Features.Operator.Tours.Common;
 using TripMate.Application.Features.Operator.Tours.Emergency;
@@ -138,6 +139,9 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             AuthErrorCodes.AccountLocked =>
                 StatusCodes.Status403Forbidden,
+
+            AuthErrorCodes.LoginTemporarilyLocked =>
+                StatusCodes.Status423Locked,
 
             AuthErrorCodes.AccountInactive =>
                 StatusCodes.Status403Forbidden,
@@ -286,6 +290,15 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             PoiErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
+            PoiErrorCodes.InvalidPhoto or PoiErrorCodes.InvalidCommercialMetadata =>
+                StatusCodes.Status400BadRequest,
+            PoiErrorCodes.PhotoStorageUnavailable =>
+                StatusCodes.Status503ServiceUnavailable,
+
+            PoiErrorCodes.Inactive or
+                PoiErrorCodes.StaleVersion or
+                PoiErrorCodes.CategoryChangeBlocked =>
+                StatusCodes.Status409Conflict,
 
             TourErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
@@ -651,7 +664,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.OwnerPermissionRequired =>
                 StatusCodes.Status403Forbidden,
 
-            TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.IdempotencyKeyPayloadMismatch =>
+            TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.IdempotencyKeyPayloadMismatch or
+            TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.VersionChanged =>
                 StatusCodes.Status409Conflict,
 
             TripMate.Application.Features.Itineraries.Common.ItineraryErrorCodes.InvalidState =>
@@ -671,6 +685,10 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             TripMate.Application.Features.Traveler.Preferences.Common.TravelerPreferenceErrors.Forbidden =>
                 StatusCodes.Status403Forbidden,
+
+            OfflineSyncErrorCodes.BatchTooLarge => StatusCodes.Status400BadRequest,
+            OfflineSyncErrorCodes.BatchIdConflict => StatusCodes.Status409Conflict,
+            OfflineSyncErrorCodes.ConflictNotFound => StatusCodes.Status404NotFound,
 
             NavigationErrorCodes.AccessDenied => StatusCodes.Status403Forbidden,
             NavigationErrorCodes.SessionNotFound => StatusCodes.Status404NotFound,

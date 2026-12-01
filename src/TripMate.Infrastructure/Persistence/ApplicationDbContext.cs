@@ -248,6 +248,33 @@ public class ApplicationDbContext(
                 setters => setters.SetProperty(token => token.RevokedAtUtc, revokedAtUtc),
                 cancellationToken);
 
+    public async Task<DateTimeOffset?> RecordFailedLoginAsync(
+        long userId,
+        int maxAttempts,
+        DateTimeOffset lockoutEndUtc,
+        CancellationToken cancellationToken)
+    {
+        // One UPDATE statement: SQL Server evaluates every SET against the pre-update row, so
+        // concurrent wrong passwords can never lose a count.
+        await Users
+            .Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(
+                        user => user.LockoutEndUtc,
+                        user => user.FailedLoginAttempts + 1 >= maxAttempts ? lockoutEndUtc : user.LockoutEndUtc)
+                    .SetProperty(
+                        user => user.FailedLoginAttempts,
+                        user => user.FailedLoginAttempts + 1 >= maxAttempts ? 0 : user.FailedLoginAttempts + 1),
+                cancellationToken);
+
+        return await Users
+            .AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => user.LockoutEndUtc)
+            .SingleAsync(cancellationToken);
+    }
+
     public Task<int> DeleteSignOutAuditEventsBeforeAsync(
         DateTimeOffset cutoffUtc,
         CancellationToken cancellationToken) =>
@@ -319,6 +346,15 @@ public class ApplicationDbContext(
 
     public bool IsSourceBookingUniqueConflict(DbUpdateException exception) =>
         IsUniqueViolationOn(exception, ItineraryConfiguration.SourceBookingIndexName);
+
+    // The v7 batch_uuid constraint has a system-generated name, so the tables are matched too: on these two tables
+    // the only unique keys are the batch id and the per-Traveler client record key, both lost-race signals.
+    public bool IsOfflineSyncUniqueConflict(DbUpdateException exception) =>
+        IsUniqueViolationOn(exception,
+            OfflineSyncItemConfiguration.ClientRecordIndexName,
+            OfflineSyncBatchConfiguration.BatchUuidIndexName,
+            "trip.OfflineSyncBatches",
+            "trip.OfflineSyncItems");
 
     public bool IsCommissionReceiptReferenceConflict(DbUpdateException exception) =>
         IsUniqueViolationOn(exception, ServiceCommissionStatementConfiguration.VerifiedBankReferenceIndex);
@@ -480,6 +516,10 @@ public class ApplicationDbContext(
     public DbSet<TripStateHistory> TripStateHistories => Set<TripStateHistory>();
 
     public DbSet<TripLocationLog> TripLocationLogs => Set<TripLocationLog>();
+
+    public DbSet<OfflineSyncBatch> OfflineSyncBatches => Set<OfflineSyncBatch>();
+
+    public DbSet<OfflineSyncItem> OfflineSyncItems => Set<OfflineSyncItem>();
 
     public DbSet<WeatherEvent> WeatherEvents => Set<WeatherEvent>();
 

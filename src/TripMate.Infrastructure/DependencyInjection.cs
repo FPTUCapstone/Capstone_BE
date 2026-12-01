@@ -26,6 +26,7 @@ using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.GetDetail;
 using TripMate.Application.Features.Itineraries.WeatherTips;
 using TripMate.Application.Features.Navigation.Common;
+using TripMate.Application.Features.OfflineSync.Common;
 using TripMate.Application.Features.Operator.CheckIn.Common;
 using TripMate.Application.Features.Operator.Payouts.Common;
 using TripMate.Application.Features.Operator.PostTripComplaints.Deadlines;
@@ -133,6 +134,12 @@ public static class DependencyInjection
         services.AddScoped<TripMate.Application.Features.Providers.CommissionStatements.AdminReconciliationQueryHandler>();
         services.AddScoped<TripMate.Application.Features.Providers.CommissionStatements.AdminReconciliationCommandHandler>();
         services.AddHostedService<CommissionStatementLifecycleHostedService>();
+
+        // Direct Commission automation for the OperatorDirect (Tour Operator) payment model — separate
+        // from the Service Provider commission system above.
+        services.AddScoped<TripMate.Application.Features.Operator.CommissionStatements.IDirectCommissionStatementAutomationService,
+            TripMate.Application.Features.Operator.CommissionStatements.DirectCommissionStatementAutomationService>();
+        services.AddHostedService<DirectCommissionStatementLifecycleHostedService>();
         services.AddOptions<TripAlertOptions>()
             .Bind(configuration.GetSection(TripAlertOptions.SectionName))
             .Validate(options => options.ScanInterval > TimeSpan.Zero, "Trip alert scan interval must be positive.")
@@ -281,6 +288,7 @@ public static class DependencyInjection
 
         services.AddSingleton<ITourMediaImageInspector, SkiaSharpTourMediaImageInspector>();
         services.AddSingleton<ITourMediaStorage, CloudinaryTourMediaStorage>();
+        services.AddSingleton<TripMate.Application.Features.PointsOfInterest.Create.IPoiPhotoStorage, CloudinaryPoiPhotoStorage>();
         services.AddSingleton<ITravelerAvatarStorage, CloudinaryTravelerAvatarStorage>();
         services.AddSingleton<SqlTravelerAvatarCleanupJournal>();
         services.AddSingleton<ITravelerAvatarCleanupJournal>(sp =>
@@ -466,7 +474,10 @@ public static class DependencyInjection
             string.Equals(paymentConfig.Provider, "PayOS", StringComparison.OrdinalIgnoreCase)
                 ? serviceProvider.GetRequiredService<PayOsPaymentGateway>()
                 : serviceProvider.GetRequiredService<MockPaymentGateway>());
-        services.AddDataProtection();
+        var dpKeysPath = configuration["DataProtection:KeysPath"];
+        var dpBuilder = services.AddDataProtection().SetApplicationName("TripMate");
+        if (!string.IsNullOrWhiteSpace(dpKeysPath))
+            dpBuilder.PersistKeysToFileSystem(new DirectoryInfo(dpKeysPath));
         services.AddSingleton<IPiiProtector, DataProtectionPiiProtector>();
         services.AddSingleton<IPaymentCredentialProtector, DataProtectionPaymentCredentialProtector>();
         services.AddHttpClient<IPaymentChannelVerifier, PayOsChannelVerifier>(client =>
@@ -482,6 +493,12 @@ public static class DependencyInjection
         services.AddSingleton<IValidateOptions<NavigationSessionOptions>, NavigationSessionOptionsValidator>();
         services.AddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IOptions<NavigationSessionOptions>>().Value);
+        services.AddOptions<OfflineSyncOptions>()
+            .Bind(configuration.GetSection(OfflineSyncOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<OfflineSyncOptions>, OfflineSyncOptionsValidator>();
+        services.AddSingleton(serviceProvider =>
+            serviceProvider.GetRequiredService<IOptions<OfflineSyncOptions>>().Value);
         services.AddOptions<SchedulingRateLimitOptions>()
             .Bind(configuration.GetSection(SchedulingRateLimitOptions.SectionName))
             .ValidateOnStart();
