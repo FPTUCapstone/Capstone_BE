@@ -6,6 +6,9 @@ public static class AuditActionTypes
     public const string UserAccountUnlocked = "USER_ACCOUNT_UNLOCKED";
     public const string AdministrationAccessDenied = "ADMINISTRATION_ACCESS_DENIED";
     public const string RouteCreate = "ROUTE_CREATE";
+    public const string RouteUpdate = "ROUTE_UPDATE";
+    public const string RouteDeactivate = "ROUTE_DEACTIVATE";
+    public const string RouteActivate = "ROUTE_ACTIVATE";
     public const string PoiCreate = "POI_CREATE";
     public const string PoiUpdate = "POI_UPDATE";
     public const string PoiDeactivated = "POI_DEACTIVATED";
