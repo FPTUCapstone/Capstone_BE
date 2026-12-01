@@ -58,6 +58,8 @@ public class Tour : BaseEntity
 
     public string? TimeZoneId { get; private set; }
 
+    public TransportMode? TransportMode { get; private set; }
+
     public string? Highlights { get; private set; }
 
     public string? Inclusions { get; private set; }
@@ -135,7 +137,8 @@ public class Tour : BaseEntity
         IEnumerable<TourSchedule> schedules, DateTimeOffset nowUtc,
         string? inclusions = null, string? exclusions = null,
         string? highlights = null, string? travellerRequirements = null, string? timeZoneId = null,
-        bool allowDeposit = false, decimal? depositPercent = null, int? balanceDueDaysBeforeDeparture = null)
+        bool allowDeposit = false, decimal? depositPercent = null, int? balanceDueDaysBeforeDeparture = null,
+        TransportMode? transportMode = null)
     {
         if (operatorUserId <= 0) throw new ArgumentOutOfRangeException(nameof(operatorUserId));
         if (categoryId <= 0) throw new ArgumentOutOfRangeException(nameof(categoryId));
@@ -145,6 +148,8 @@ public class Tour : BaseEntity
             throw new ArgumentException("A description is required.", nameof(description));
         EnsureWholeVnd(basePrice, nameof(basePrice));
         if (durationDays <= 0) throw new ArgumentOutOfRangeException(nameof(durationDays));
+        if (transportMode.HasValue && !Enum.IsDefined(transportMode.Value))
+            throw new ArgumentOutOfRangeException(nameof(transportMode));
         var items = itineraryItems?.ToArray() ?? throw new ArgumentNullException(nameof(itineraryItems));
         var departures = schedules?.ToArray() ?? throw new ArgumentNullException(nameof(schedules));
         if (items.Length == 0) throw new ArgumentException("At least one itinerary item is required.", nameof(itineraryItems));
@@ -169,6 +174,7 @@ public class Tour : BaseEntity
             Highlights = NormalizeTerms(highlights, nameof(highlights)),
             TravellerRequirements = NormalizeTerms(travellerRequirements, nameof(travellerRequirements)),
             TimeZoneId = NormalizeTimeZoneId(timeZoneId),
+            TransportMode = transportMode,
             Status = TourStatus.Draft,
             CreatedAtUtc = nowUtc.ToUniversalTime(),
             UpdatedAtUtc = nowUtc.ToUniversalTime(),
@@ -232,7 +238,8 @@ public class Tour : BaseEntity
         string? timeZoneId = null,
         bool allowDeposit = false,
         decimal? depositPercent = null,
-        int? balanceDueDaysBeforeDeparture = null)
+        int? balanceDueDaysBeforeDeparture = null,
+        TransportMode? transportMode = null)
     {
         if (Status is not (TourStatus.Draft or TourStatus.Rejected))
         {
@@ -246,6 +253,8 @@ public class Tour : BaseEntity
             throw new ArgumentException("A description is required.", nameof(description));
         EnsureWholeVnd(basePrice, nameof(basePrice));
         if (durationDays <= 0) throw new ArgumentOutOfRangeException(nameof(durationDays));
+        if (transportMode.HasValue && !Enum.IsDefined(transportMode.Value))
+            throw new ArgumentOutOfRangeException(nameof(transportMode));
         string? normalizedInclusions = NormalizeTerms(inclusions, nameof(inclusions));
         string? normalizedExclusions = NormalizeTerms(exclusions, nameof(exclusions));
         string? normalizedHighlights = NormalizeTerms(highlights, nameof(highlights));
@@ -262,6 +271,7 @@ public class Tour : BaseEntity
         Highlights = normalizedHighlights;
         TravellerRequirements = normalizedRequirements;
         TimeZoneId = normalizedTimeZone;
+        TransportMode = transportMode;
         ApplyDepositTerms(allowDeposit, depositPercent, balanceDueDaysBeforeDeparture);
         UpdatedAtUtc = updatedAtUtc.ToUniversalTime();
     }
@@ -516,7 +526,8 @@ public class Tour : BaseEntity
         CancellationPolicyTemplate cancellationPolicy,
         IEnumerable<TourItineraryItem> itineraryItems,
         IEnumerable<TourSchedule> schedules,
-        DateTimeOffset appliedAtUtc)
+        DateTimeOffset appliedAtUtc,
+        TransportMode? transportMode = null)
     {
         if (Status is not (TourStatus.Approved or TourStatus.Published))
         {
@@ -530,6 +541,8 @@ public class Tour : BaseEntity
             throw new ArgumentException("A description is required.", nameof(description));
         EnsureWholeVnd(basePrice, nameof(basePrice));
         if (durationDays <= 0) throw new ArgumentOutOfRangeException(nameof(durationDays));
+        if (transportMode.HasValue && !Enum.IsDefined(transportMode.Value))
+            throw new ArgumentOutOfRangeException(nameof(transportMode));
 
         var normalizedAppliedAtUtc = appliedAtUtc.ToUniversalTime();
 
@@ -543,6 +556,7 @@ public class Tour : BaseEntity
         Highlights = NormalizeTerms(highlights, nameof(highlights));
         TravellerRequirements = NormalizeTerms(travellerRequirements, nameof(travellerRequirements));
         TimeZoneId = NormalizeTimeZoneId(timeZoneId);
+        TransportMode = transportMode;
 
         ReconcileSchedules(schedules, normalizedAppliedAtUtc);
         ApplyPendingItineraryItems(itineraryItems);

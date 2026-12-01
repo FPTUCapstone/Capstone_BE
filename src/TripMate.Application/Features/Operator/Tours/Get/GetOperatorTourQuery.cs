@@ -2,6 +2,7 @@ using MediatR;
 
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Operator.Tours.Common;
+using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Operator.Tours.Get;
 
@@ -54,6 +55,8 @@ public sealed record OperatorTourDetailDto(
 
     public string TimeZoneId { get; init; } = TripMate.Domain.Entities.Tour.DefaultTimeZoneId;
 
+    public TransportMode? TransportMode { get; init; }
+
     public string? Highlights { get; init; }
 
     public string? TravellerRequirements { get; init; }
@@ -92,6 +95,8 @@ public sealed record OperatorTourItineraryItemDto(
     public string? PoiName { get; init; }
 
     public bool? IsRequiredForWeather { get; init; }
+
+    public TransportMode? TransportModeToNext { get; init; }
 }
 
 public sealed record OperatorTourDepartureDto(

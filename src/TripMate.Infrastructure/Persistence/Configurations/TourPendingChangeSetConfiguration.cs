@@ -61,6 +61,11 @@ public class TourPendingChangeSetConfiguration : IEntityTypeConfiguration<TourPe
             .HasColumnName("time_zone_id")
             .HasMaxLength(Tour.TimeZoneIdMaxLength)
             .IsRequired();
+        builder.Property(changeSet => changeSet.TransportMode)
+            .HasColumnName("transport_mode")
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .IsUnicode(false);
         builder.Property(changeSet => changeSet.DestinationSummary)
             .HasColumnName("destination_summary")
             .HasMaxLength(Tour.DestinationSummaryMaxLength)

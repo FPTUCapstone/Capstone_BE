@@ -1,8 +1,10 @@
 using MediatR;
 
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Operator.Tours.Common;
 using TripMate.Application.Features.Operator.Tours.Create;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Common;
+using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Operator.Tours.PendingChanges.Get;
 
@@ -32,4 +34,9 @@ public sealed record GetCurrentPendingChangeResponse(
     DateTimeOffset UpdatedAtUtc,
     DateTimeOffset? SubmittedAtUtc,
     DateTimeOffset? ReviewedAtUtc,
-    string? RejectionReason);
+    string? RejectionReason)
+{
+    public TransportMode? TransportMode { get; init; }
+
+    public IReadOnlyList<OperatorTourWarningDto> Warnings { get; init; } = [];
+}

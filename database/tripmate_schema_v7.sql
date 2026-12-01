@@ -575,6 +575,9 @@ CREATE TABLE commerce.Tours (
     destination            NVARCHAR(300) COLLATE Vietnamese_100_CI_AS NULL, -- legacy draft data only; TM-70 reads TourDestinations
     base_price            DECIMAL(12,2) NOT NULL CHECK (base_price >= 0),
     duration_days           INT NOT NULL DEFAULT 1 CHECK (duration_days > 0),
+    transport_mode           VARCHAR(20) NULL
+        CONSTRAINT CK_Tours_TransportMode
+        CHECK (transport_mode IS NULL OR transport_mode IN ('Walking','Motorbike','Car','PublicTransit')),
     status                  VARCHAR(12) NOT NULL DEFAULT 'Draft'
         CHECK (status IN ('Draft','Pending','Approved','Rejected','Inactive')),
     rejection_reason         NVARCHAR(500) NULL,
@@ -786,6 +789,9 @@ CREATE TABLE commerce.TourItineraryItems (
     stay_duration_minutes       INT NOT NULL DEFAULT 60 CHECK (stay_duration_minutes > 0),
     notes                         NVARCHAR(500) NULL,
     is_required_for_weather       BIT NULL,   -- UC-70: Operator-classified weather-critical stop; NULL = not yet reviewed
+    transport_mode_to_next        VARCHAR(20) NULL
+        CONSTRAINT CK_TourItineraryItems_TransportModeToNext
+        CHECK (transport_mode_to_next IS NULL OR transport_mode_to_next IN ('Walking','Motorbike','Car','PublicTransit')),
     CONSTRAINT UQ_TourItineraryItems UNIQUE (tour_id, day_no, sequence_no)
 );
 GO
