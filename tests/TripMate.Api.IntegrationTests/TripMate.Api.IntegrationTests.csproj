@@ -41,6 +41,9 @@
     <None Include="..\..\database\migrations\20261126_add_tour_deposit_setup.sql"
           Link="Database\migrations\20261126_add_tour_deposit_setup.sql"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\migrations\20261129_add_tour_transport_modes.sql"
+          Link="Database\migrations\20261129_add_tour_transport_modes.sql"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
