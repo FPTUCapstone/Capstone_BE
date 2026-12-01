@@ -32,7 +32,18 @@ public static class RouteErrors
     public const string InvalidNumbers = "Distance and estimated travel time must be positive values.";
 }
 
-public sealed record CreateRouteCommand : IRequest<Result<RouteDto>>
+/// <summary>The route fields shared by Create and Update so both validate with the same rules.</summary>
+internal interface IRouteFields
+{
+    long? FromPoiId { get; }
+    long? ToPoiId { get; }
+    decimal? DistanceKm { get; }
+    int? EstimatedDurationMinutes { get; }
+    string? TransportMode { get; }
+    string? RouteNote { get; }
+}
+
+public sealed record CreateRouteCommand : IRequest<Result<RouteDto>>, IRouteFields
 {
     public long? FromPoiId { get; init; }
     public long? ToPoiId { get; init; }
@@ -61,7 +72,7 @@ public sealed record RouteDto(long Id, long FromPoiId, long ToPoiId, string From
 }
 
 /// <summary>Full replace of the editable route fields (UC-55). <see cref="Id"/> comes from the URL.</summary>
-public sealed record UpdateRouteCommand : IRequest<Result<RouteDto>>
+public sealed record UpdateRouteCommand : IRequest<Result<RouteDto>>, IRouteFields
 {
     [JsonIgnore] public long Id { get; init; }
     public long? FromPoiId { get; init; }
