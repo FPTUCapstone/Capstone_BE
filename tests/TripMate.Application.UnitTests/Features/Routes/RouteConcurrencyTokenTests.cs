@@ -52,4 +52,17 @@ public class RouteConcurrencyTokenTests
 
         RouteConcurrencyToken.Compute(route).Should().NotBe(before);
     }
+
+    [Theory]
+    [InlineData("12.5", "12.50")]
+    [InlineData("5", "5.00")]
+    [InlineData("7.2", "7.20")]
+    public void Token_IgnoresDecimalScale(string sent, string stored)
+    {
+        // The client sends 12.5; SQL Server (decimal(6,2)) reads it back as 12.50. Same value, same token.
+        var fromRequest = RouteSegment.Create(Poi(1), Poi(2), decimal.Parse(sent, System.Globalization.CultureInfo.InvariantCulture), 10, TransportMode.Car, null, 1, Guid.NewGuid(), Now);
+        var fromDatabase = RouteSegment.Create(Poi(1), Poi(2), decimal.Parse(stored, System.Globalization.CultureInfo.InvariantCulture), 10, TransportMode.Car, null, 1, Guid.NewGuid(), Now);
+
+        RouteConcurrencyToken.Compute(fromRequest).Should().Be(RouteConcurrencyToken.Compute(fromDatabase));
+    }
 }
