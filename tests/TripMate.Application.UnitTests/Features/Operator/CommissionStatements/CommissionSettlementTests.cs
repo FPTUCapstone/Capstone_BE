@@ -7,6 +7,7 @@ using TripMate.Application.Features.Operator.CommissionStatements;
 using TripMate.Application.Features.Traveler.Payments.Common;
 using TripMate.Application.Features.Traveler.Payments.Webhook;
 using TripMate.Application.UnitTests.TestUtilities;
+using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -66,9 +67,15 @@ public sealed class CommissionSettlementTests
         var handler = new ProcessPayOsWebhookCommandHandler(new FakePaymentCompletionProcessor(), options, db);
         Assert.True((await handler.Handle(new(Payload(a, options.PayOs.ChecksumKey, amount: 1)), default)).IsFailure);
         Assert.True((await handler.Handle(new(Payload(a, options.PayOs.ChecksumKey, link: "other-link")), default)).IsFailure);
+        Assert.Empty(db.AuditLogs);
         Assert.True((await handler.Handle(new(Payload(a, "wrong-key")), default)).IsFailure);
         Assert.Equal(DirectCommissionStatement.StatusIssued, s.Status);
-        Assert.Empty(db.AuditLogs);
+        Assert.Equal(CommissionPaymentAttempt.Pending, a.Status);
+        var audit = Assert.Single(db.AuditLogs);
+        Assert.Equal(AuditActionTypes.PaymentCallbackRejected, audit.ActionType);
+        Assert.Equal(AuditOutcome.Failure, audit.Result);
+        Assert.Null(audit.AffectedEntityId);
+        Assert.Null(audit.AfterData);
     }
 
     [Fact]

@@ -56,10 +56,21 @@ public sealed class ProcessPayOsWebhookCommandHandler(
         CancellationToken cancellationToken)
     {
         var payload = request.Payload;
-        if (payload?.Data is null || string.IsNullOrWhiteSpace(payload.Signature))
+        if (payload?.Data is null)
         {
             return Result.Failure<bool>(
                 PaymentErrorCodes.PaymentCallbackInvalid, "Invalid PayOS webhook payload structure.");
+        }
+
+        var checksumKey = paymentOptions.PayOs.ChecksumKey;
+        if (string.IsNullOrWhiteSpace(checksumKey))
+            return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, "Webhook verification is not configured.");
+        if (string.IsNullOrWhiteSpace(payload.Signature) ||
+            !VerifyPayOsSignature(payload.Data, payload.Signature, checksumKey))
+        {
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transactionId: null,
+                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.InvalidSignature, cancellationToken);
+            return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, PaymentCallbackAudit.InvalidSignature);
         }
 
         // The platform key cannot authorize a payment collected by a TO, even if reused by mistake.
@@ -68,20 +79,6 @@ public sealed class ProcessPayOsWebhookCommandHandler(
                 && (t.OperatorChannelId != null || t.Booking.PaymentFlow == PaymentFlow.OperatorDirect), cancellationToken);
         if (operatorPayment)
             return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, "This payment requires its operator channel webhook.");
-
-        // Verify signature if ChecksumKey is configured
-        var checksumKey = paymentOptions.PayOs.ChecksumKey;
-        if (string.IsNullOrWhiteSpace(checksumKey))
-            return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, "Webhook verification is not configured.");
-        if (!string.IsNullOrWhiteSpace(checksumKey))
-        {
-            var isValid = VerifyPayOsSignature(payload.Data, payload.Signature, checksumKey);
-            if (!isValid)
-            {
-                return Result.Failure<bool>(
-                    PaymentErrorCodes.PaymentCallbackInvalid, "Invalid PayOS signature.");
-            }
-        }
 
         if (payload.Code != "00" || payload.Data.Code != "00")
             return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, "Only successful payment notifications are accepted.");
@@ -128,6 +125,11 @@ public sealed class ProcessPayOsWebhookCommandHandler(
 
     public static bool VerifyPayOsSignature(PayOsWebhookData data, string signature, string checksumKey)
     {
+        if (data.Amount is < long.MinValue or > long.MaxValue)
+        {
+            return false;
+        }
+
         var dataDict = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
             ["amount"] = ((long)data.Amount).ToString(),

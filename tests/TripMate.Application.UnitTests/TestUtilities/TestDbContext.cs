@@ -134,6 +134,8 @@ public class TestDbContext(
 
     public DbSet<ServiceProvider> ServiceProviders => Set<ServiceProvider>();
 
+    public DbSet<ProviderPoiLink> ProviderPoiLinks => Set<ProviderPoiLink>();
+
     public DbSet<CommercialService> CommercialServices => Set<CommercialService>();
 
     public DbSet<Voucher> Vouchers => Set<Voucher>();
@@ -230,6 +232,8 @@ public class TestDbContext(
     public DbSet<TripStateHistory> TripStateHistories => Set<TripStateHistory>();
 
     public DbSet<TripLocationLog> TripLocationLogs => Set<TripLocationLog>();
+    public DbSet<OfflineSyncBatch> OfflineSyncBatches => Set<OfflineSyncBatch>();
+    public DbSet<OfflineSyncItem> OfflineSyncItems => Set<OfflineSyncItem>();
 
     public DbSet<WeatherEvent> WeatherEvents => Set<WeatherEvent>();
 
@@ -353,6 +357,27 @@ public class TestDbContext(
         }
 
         return tokens.Count;
+    }
+
+    public async Task<DateTimeOffset?> RecordFailedLoginAsync(
+        long userId,
+        int maxAttempts,
+        DateTimeOffset lockoutEndUtc,
+        CancellationToken cancellationToken)
+    {
+        var user = await Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
+        if (user.FailedLoginAttempts + 1 >= maxAttempts)
+        {
+            user.FailedLoginAttempts = 0;
+            user.LockoutEndUtc = lockoutEndUtc;
+        }
+        else
+        {
+            user.FailedLoginAttempts++;
+        }
+
+        await base.SaveChangesAsync(cancellationToken);
+        return user.LockoutEndUtc;
     }
 
     public async Task<int> DeleteSignOutAuditEventsBeforeAsync(

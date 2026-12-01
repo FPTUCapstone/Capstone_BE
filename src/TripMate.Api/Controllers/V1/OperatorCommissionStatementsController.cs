@@ -39,9 +39,9 @@ public sealed class OperatorCommissionStatementsController(ISender sender) : Api
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> CreatePaymentLink(long id, CancellationToken cancellationToken)
+    public async Task<IActionResult> CreatePaymentLink(long id, [FromQuery] bool force = false, CancellationToken cancellationToken = default)
     {
-        var result = await Sender.Send(new CreateCommissionPaymentLinkCommand(id), cancellationToken);
+        var result = await Sender.Send(new CreateCommissionPaymentLinkCommand(id, force), cancellationToken);
         return result.IsSuccess
             ? StatusCode(StatusCodes.Status201Created, result.Value)
             : HandleFailure(result);

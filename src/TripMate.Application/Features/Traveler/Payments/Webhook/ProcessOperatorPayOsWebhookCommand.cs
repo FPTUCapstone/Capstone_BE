@@ -20,7 +20,8 @@ public record ProcessOperatorPayOsWebhookCommand(
 public sealed class ProcessOperatorPayOsWebhookCommandHandler(
     IApplicationDbContext dbContext,
     IPaymentCredentialProtector credentialProtector,
-    IPaymentCompletionProcessor completionProcessor)
+    IPaymentCompletionProcessor completionProcessor,
+    IDateTimeProvider? clock = null)
     : IRequestHandler<ProcessOperatorPayOsWebhookCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(
@@ -28,10 +29,16 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
         CancellationToken cancellationToken)
     {
         var payload = request.Payload;
-        if (payload?.Data is null || string.IsNullOrWhiteSpace(payload.Signature))
+        if (payload?.Data is null)
         {
             return Result.Failure<bool>(
                 PaymentErrorCodes.PaymentCallbackInvalid, "Invalid PayOS webhook payload structure.");
+        }
+        if (string.IsNullOrWhiteSpace(payload.Signature))
+        {
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transactionId: null,
+                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.InvalidSignature, cancellationToken);
+            return Invalid(PaymentCallbackAudit.InvalidSignature);
         }
 
         if (CommissionPaymentAttempt.IsCommissionOrderCode(payload.Data.OrderCode))
@@ -74,12 +81,19 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
         if (!ProcessPayOsWebhookCommandHandler.VerifyPayOsSignature(
                 payload.Data, payload.Signature, checksumKey))
         {
-            return Result.Failure<bool>(
-                PaymentErrorCodes.PaymentCallbackInvalid, "Invalid PayOS signature.");
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transactionId: null,
+                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.InvalidSignature, cancellationToken);
+            return Invalid(PaymentCallbackAudit.InvalidSignature);
         }
 
         if (transaction is null) return Result.Success(true);
-        if (transaction.Amount != payload.Data.Amount || string.IsNullOrWhiteSpace(payload.Data.Currency)
+        if (transaction.Amount != payload.Data.Amount)
+        {
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transaction.Id,
+                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.AmountMismatch, cancellationToken);
+            return Invalid("The payment notification does not match its saved payment link.");
+        }
+        if (string.IsNullOrWhiteSpace(payload.Data.Currency)
             || !string.Equals(transaction.Currency, payload.Data.Currency, StringComparison.Ordinal)
             || string.IsNullOrWhiteSpace(transaction.PaymentLinkId)
             || !string.Equals(transaction.PaymentLinkId, payload.Data.PaymentLinkId, StringComparison.Ordinal))

@@ -7,6 +7,7 @@ public static class AuditActionTypes
     public const string AdministrationAccessDenied = "ADMINISTRATION_ACCESS_DENIED";
     public const string RouteCreate = "ROUTE_CREATE";
     public const string PoiCreate = "POI_CREATE";
+    public const string PoiUpdate = "POI_UPDATE";
     public const string PoiDeactivated = "POI_DEACTIVATED";
 
     public const string OperatorApplicationApprove = "ApproveOperatorApplication";
@@ -52,6 +53,7 @@ public static class AuditActionTypes
 
     public const string AlgorithmParametersUpdate = "UpdateAlgorithmParameters";
     public const string BookingCancel = "CancelBooking";
+    public const string PaymentCallbackRejected = "PaymentCallbackRejected";
     public const string TravelGroupMemberRemoved = "TravelGroupMemberRemoved";
     public const string TravelGroupRenamed = "TravelGroupRenamed";
     // UC-59 BR-130: Administrator access to active trip details

@@ -1,6 +1,7 @@
 using FluentAssertions;
 
 using TripMate.Application.Features.Admin.Tours.Review.PendingChangesQueue;
+using TripMate.Application.Features.Operator.Tours.PendingChanges.Common;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Create;
 using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
@@ -58,6 +59,15 @@ public sealed class GetModerationQueueQueryHandlerTests
             new FakeCurrentUserService { UserId = operatorUser.Id }, new FakeDateTimeProvider { UtcNow = Now });
         var created = await createHandler.Handle(new CreatePendingChangeCommand(approvedTour.Id), CancellationToken.None);
         var changeSet = await db.TourPendingChangeSets.FindAsync(created.Value.Id) ?? throw new InvalidOperationException();
+        var proposedDeparture = Now.AddDays(8);
+        changeSet.SaveDraft(changeSet.CategoryId, "Lantern ride 100%", changeSet.Description, 150_000m,
+            changeSet.DurationDays, changeSet.Inclusions, changeSet.Exclusions, changeSet.Highlights,
+            changeSet.TravellerRequirements, changeSet.TimeZoneId, changeSet.DestinationIdsJson, "Hoi An",
+            changeSet.CancellationPolicyTemplateId, changeSet.ItineraryItemsJson,
+            PendingChangePayload.SerializeSchedules([
+                new(null, proposedDeparture.AddDays(2), proposedDeparture.AddDays(3), null, 10),
+                new(null, proposedDeparture, proposedDeparture.AddDays(1), null, 10),
+            ]), Now);
         changeSet.Submit(Now.AddHours(1));
         await db.SaveChangesAsync();
 
@@ -71,10 +81,38 @@ public sealed class GetModerationQueueQueryHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.TotalCount.Should().Be(2);
-        result.Value.Items.Should().Contain(item =>
-            item.Kind == ModerationQueueKinds.NewSubmission && item.Title == "New submission tour");
-        result.Value.Items.Should().Contain(item =>
-            item.Kind == ModerationQueueKinds.DraftVersion && item.TourId == approvedTour.Id);
+        var newRow = result.Value.Items[0];
+        newRow.Kind.Should().Be(ModerationQueueKinds.NewSubmission);
+        newRow.Title.Should().Be("New submission tour");
+        newRow.OperatorName.Should().Be("Tour Co");
+        newRow.Location.Should().Be("Da Nang");
+        newRow.PriceVnd.Should().Be(100_000m);
+        newRow.NextDepartureAtUtc.Should().Be(Now.AddDays(5));
+
+        var draftRow = result.Value.Items[1];
+        draftRow.Kind.Should().Be(ModerationQueueKinds.DraftVersion);
+        draftRow.TourId.Should().Be(approvedTour.Id);
+        draftRow.Title.Should().Be("Lantern ride 100%");
+        draftRow.OperatorName.Should().Be("Tour Co");
+        draftRow.Location.Should().Be("Hoi An");
+        draftRow.PriceVnd.Should().Be(150_000m);
+        draftRow.NextDepartureAtUtc.Should().Be(proposedDeparture);
+
+        var byTitle = await handler.Handle(new GetModerationQueueQuery(PageSize: 1, Keyword: "  lantern  "), CancellationToken.None);
+        byTitle.Value.Items.Should().Equal(draftRow);
+        byTitle.Value.TotalCount.Should().Be(1);
+
+        var byCompany = await handler.Handle(new GetModerationQueueQuery(Page: 2, PageSize: 1, Keyword: "Tour Co"), CancellationToken.None);
+        byCompany.Value.Items.Should().Equal(draftRow);
+        byCompany.Value.TotalCount.Should().Be(2);
+
+        var literalPercent = await handler.Handle(new GetModerationQueueQuery(Keyword: "%"), CancellationToken.None);
+        literalPercent.Value.Items.Should().Equal(draftRow);
+        literalPercent.Value.TotalCount.Should().Be(1);
+
+        var oldTitle = await handler.Handle(new GetModerationQueueQuery(Keyword: "Approved tour"), CancellationToken.None);
+        oldTitle.Value.Items.Should().BeEmpty();
+        oldTitle.Value.TotalCount.Should().Be(0);
     }
 
     private static Tour NewTour(long operatorUserId, string title) => Tour.CreateDraft(

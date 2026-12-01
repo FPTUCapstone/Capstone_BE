@@ -264,6 +264,10 @@ public interface IApplicationDbContext
 
     DbSet<TripLocationLog> TripLocationLogs { get; }
 
+    DbSet<OfflineSyncBatch> OfflineSyncBatches { get; }
+
+    DbSet<OfflineSyncItem> OfflineSyncItems { get; }
+
     DbSet<WeatherEvent> WeatherEvents { get; }
 
     DbSet<WeatherAlertInboxItem> WeatherAlertInboxItems { get; }
@@ -329,6 +333,16 @@ public interface IApplicationDbContext
         DateTimeOffset revokedAtUtc,
         CancellationToken cancellationToken);
 
+    /// <summary>SRS BR-11: atomically counts one wrong-password sign-in. The attempt that reaches
+    /// <paramref name="maxAttempts"/> sets the lockout to <paramref name="lockoutEndUtc"/> and
+    /// restarts the counter. Returns the persisted lockout end after the update.</summary>
+    Task<DateTimeOffset?> RecordFailedLoginAsync(
+        long userId,
+        int maxAttempts,
+        DateTimeOffset lockoutEndUtc,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Atomic failed-login counting is required.");
+
     Task<int> DeleteSignOutAuditEventsBeforeAsync(
         DateTimeOffset cutoffUtc,
         CancellationToken cancellationToken);
@@ -375,6 +389,12 @@ public interface IApplicationDbContext
     /// chosen as a deadlock victim. The transaction is rolled back and can be retried.
     /// </summary>
     bool IsDeadlock(Exception exception) => false;
+
+    /// <summary>
+    /// UC-70: true when the save lost the race on the per-Traveler client record key or the batch id of the offline
+    /// sync inbox. The attempt is re-run and answers the winner's rows instead of inserting them again.
+    /// </summary>
+    bool IsOfflineSyncUniqueConflict(DbUpdateException exception) => false;
 
     bool IsCommissionReceiptReferenceConflict(DbUpdateException exception) => false;
 

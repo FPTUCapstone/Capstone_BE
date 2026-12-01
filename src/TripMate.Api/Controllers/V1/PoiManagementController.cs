@@ -2,9 +2,6 @@ using MediatR;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Authorization;
-using Microsoft.AspNetCore.Mvc.Filters;
-using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,7 +24,7 @@ public sealed class PoiManagementController(ISender sender, ILogger<PoiManagemen
     ];
 
     [HttpGet]
-    [TypeFilter(typeof(ManagedPoiReadAuthorizationFilter))]
+    [TypeFilter(typeof(ManagedPoiAuthorizationFilter))]
     [ProducesErrorResponseType(typeof(void))]
     [ProducesResponseType(typeof(ManagedPoiListDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -127,39 +124,6 @@ public sealed class PoiManagementController(ISender sender, ILogger<PoiManagemen
                 title: PoiDeactivationErrors.Msg127Message,
                 statusCode: StatusCodes.Status503ServiceUnavailable,
                 extensions: new Dictionary<string, object?> { ["errorCode"] = PoiDeactivationErrors.Unavailable });
-        }
-    }
-}
-
-// MVC authorization deliberately runs here so no-store also covers challenges,
-// forbidden responses and automatic model-binding errors before the action runs.
-// The built-in filter uses the existing authentication scheme and policy evaluator.
-internal sealed class ManagedPoiReadAuthorizationFilter : AuthorizeFilter
-{
-    public ManagedPoiReadAuthorizationFilter()
-        : base(new AuthorizationPolicyBuilder()
-            .RequireAuthenticatedUser()
-            .RequireRole(nameof(UserRole.Administrator), nameof(UserRole.Staff))
-            .Build())
-    {
-    }
-
-    public override async Task OnAuthorizationAsync(AuthorizationFilterContext context)
-    {
-        context.HttpContext.Response.Headers.CacheControl = "no-store";
-        await base.OnAuthorizationAsync(context);
-        if (context.Result is ForbidResult)
-        {
-            var problem = context.HttpContext.RequestServices
-                .GetRequiredService<ProblemDetailsFactory>()
-                .CreateProblemDetails(context.HttpContext, StatusCodes.Status403Forbidden,
-                    "You do not have permission to access this resource.");
-            problem.Extensions["errorCode"] = ManagedPoiErrors.AccessRequired;
-            context.Result = new ObjectResult(problem)
-            {
-                StatusCode = StatusCodes.Status403Forbidden,
-                ContentTypes = { "application/problem+json" },
-            };
         }
     }
 }
