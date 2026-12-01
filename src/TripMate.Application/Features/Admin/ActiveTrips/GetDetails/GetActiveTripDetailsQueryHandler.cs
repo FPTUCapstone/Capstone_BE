@@ -42,6 +42,7 @@ public sealed class GetActiveTripDetailsQueryHandler(
                 candidate.ItineraryId,
                 candidate.Itinerary.SourceType,
                 candidate.Itinerary.SourceTourId,
+                candidate.Itinerary.SourceBookingId,
                 candidate.FsmState,
                 candidate.StartedAtUtc,
                 candidate.LastSyncedAtUtc,
@@ -187,6 +188,22 @@ public sealed class GetActiveTripDetailsQueryHandler(
             .ToListAsync(cancellationToken);
         locationTrailRows.Reverse();
 
+        ActiveTripBookingDto? booking = null;
+        if (session.SourceBookingId is long bookingId)
+        {
+            var bookingRow = await dbContext.Bookings.AsNoTracking()
+                .Where(candidate => candidate.Id == bookingId)
+                .Select(candidate => new { candidate.BookingCode, candidate.Status, candidate.PaymentStatus })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (bookingRow is not null)
+            {
+                booking = new ActiveTripBookingDto(
+                    bookingRow.BookingCode,
+                    bookingRow.Status.ToString(),
+                    bookingRow.PaymentStatus.ToString());
+            }
+        }
+
         return Result.Success(BuildDetail(
             session,
             groups,
@@ -198,7 +215,7 @@ public sealed class GetActiveTripDetailsQueryHandler(
             weatherById,
             reroutingEvents,
             locationTrailRows,
-            nowUtc));
+            nowUtc) with { Booking = booking });
     }
 
     private static ActiveTripDetailDto BuildDetail(
@@ -328,6 +345,7 @@ public sealed class GetActiveTripDetailsQueryHandler(
         long ItineraryId,
         string SourceType,
         long? SourceTourId,
+        long? SourceBookingId,
         string FsmState,
         DateTimeOffset? StartedAtUtc,
         DateTimeOffset? LastSyncedAtUtc,

@@ -25,7 +25,12 @@ public sealed record ActiveTripDetailDto(
     TripStateChangeDto[] StateHistory,
     TripIncidentDto[] Incidents,
     TripReroutingEventDto[] ReroutingEvents,
-    TripLocationPointDto[] LocationTrail);
+    TripLocationPointDto[] LocationTrail)
+{
+    public ActiveTripBookingDto? Booking { get; init; }
+}
+
+public sealed record ActiveTripBookingDto(string BookingCode, string Status, string PaymentStatus);
 
 public sealed record GroupPanelDto(
     string GroupId,
