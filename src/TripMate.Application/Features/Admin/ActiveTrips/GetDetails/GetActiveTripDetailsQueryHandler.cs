@@ -215,7 +215,8 @@ public sealed class GetActiveTripDetailsQueryHandler(
             weatherById,
             reroutingEvents,
             locationTrailRows,
-            nowUtc) with { Booking = booking });
+            nowUtc) with
+        { Booking = booking });
     }
 
     private static ActiveTripDetailDto BuildDetail(
