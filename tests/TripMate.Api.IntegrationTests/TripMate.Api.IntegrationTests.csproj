@@ -259,6 +259,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\database\migrations\20261127_add_chat_groups.sql" Link="Database\migrations\20261127_add_chat_groups.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\migrations\20261128_add_chat_group_host_management.sql" Link="Database\migrations\20261128_add_chat_group_host_management.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\migrations\20261128_add_chat_group_leave.sql" Link="Database\migrations\20261128_add_chat_group_leave.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\migrations\20261128_add_itinerary_shares.sql" Link="Database\migrations\20261128_add_itinerary_shares.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\database\migrations\20261127_add_group_card_edits.sql" Link="Database\migrations\20261127_add_group_card_edits.sql" CopyToOutputDirectory="PreserveNewest" />

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using MediatR;
 
 using Microsoft.AspNetCore.Authorization;
@@ -120,7 +122,13 @@ public class TravelGroupsController(
 
         var result = await Sender.Send(new RemoveGroupMemberCommand(
             parsedGroupId, parsedMemberUserId, currentUserService.UserId.Value, key), cancellationToken);
-        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+        if (result.IsFailure)
+        {
+            return HandleFailure(result);
+        }
+
+        await NotifyMembershipChangedAsync(parsedGroupId, parsedMemberUserId);
+        return Ok(result.Value);
     }
 
     [HttpPost("{groupId:long}/leave")]
@@ -150,10 +158,17 @@ public class TravelGroupsController(
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
+        var actorUserId = currentUserService.UserId.Value;
         var result = await Sender.Send(
-            new LeaveTravelGroupCommand(groupId, currentUserService.UserId.Value, parsedIdempotencyKey),
+            new LeaveTravelGroupCommand(groupId, actorUserId, parsedIdempotencyKey),
             cancellationToken);
-        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+        if (result.IsFailure)
+        {
+            return HandleFailure(result);
+        }
+
+        await NotifyMembershipChangedAsync(groupId, actorUserId);
+        return Ok(result.Value);
     }
 
     [HttpGet("{groupId:long}/members")]
@@ -310,5 +325,28 @@ public class TravelGroupsController(
 
         var result = await Sender.Send(createCommand(currentUserService.UserId.Value, parsedIdempotencyKey), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    private async Task NotifyMembershipChangedAsync(long groupId, long departedUserId)
+    {
+        try
+        {
+            var recipients = await Sender.Send(new GetGroupChatRecipientsQuery(groupId), CancellationToken.None);
+            var userIds = recipients
+                .Append(departedUserId.ToString(CultureInfo.InvariantCulture))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var payload = new { groupId };
+            var clients = hubContext.Clients.Users(userIds);
+            await clients.SendAsync("ConversationChanged", payload, CancellationToken.None);
+            await clients.SendAsync("MembershipChanged", payload, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                exception,
+                "Travel group membership notification could not be delivered after persistence for group {GroupId}.",
+                groupId);
+        }
     }
 }
