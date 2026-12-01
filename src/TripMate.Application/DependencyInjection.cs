@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TripMate.Application.Common.Behaviours;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Operator.Revenue.Common;
+using TripMate.Application.Features.Operator.Tours.Common;
 using TripMate.Application.Features.Rerouting.Engine;
 using TripMate.Application.Features.Rerouting.Generate;
 using TripMate.Application.Features.TourRecommendations.Refresh;
@@ -32,6 +33,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly);
         services.AddScoped<PendingBookingExpiryProcessor>();
         services.AddScoped<OperatorRevenueAggregator>();
+        services.AddScoped<TourItineraryWarningService>();
         services.AddScoped<TripAlertPersistence>();
         services.AddScoped<ReroutingProposalBuilder>();
         services.AddScoped<IReroutingProposalGenerator, ReroutingProposalGenerator>();

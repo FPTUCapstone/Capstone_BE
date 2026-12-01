@@ -36,6 +36,9 @@ public sealed class SavePendingChangeCommandValidator : AbstractValidator<SavePe
         RuleFor(command => command.TimeZoneId).Must(Tour.IsKnownTimeZone)
             .When(command => !string.IsNullOrWhiteSpace(command.TimeZoneId))
             .WithMessage("The time zone must be a valid IANA identifier.");
+        RuleFor(command => command.TransportMode).IsInEnum()
+            .When(command => command.TransportMode.HasValue)
+            .WithMessage("The selected transport mode is invalid.");
         RuleFor(command => command.ItineraryItems).NotNull().NotEmpty();
         RuleFor(command => command.Schedules).NotNull().NotEmpty();
         RuleForEach(command => command.ItineraryItems).ChildRules(item =>
@@ -45,6 +48,9 @@ public sealed class SavePendingChangeCommandValidator : AbstractValidator<SavePe
             item.RuleFor(value => value.PoiId).GreaterThan(0);
             item.RuleFor(value => value.StayDurationMinutes).GreaterThan(0);
             item.RuleFor(value => value.Notes).MaximumLength(TourItineraryItem.NotesMaxLength);
+            item.RuleFor(value => value.TransportModeToNext).IsInEnum()
+                .When(value => value.TransportModeToNext.HasValue)
+                .WithMessage("The selected leg transport mode is invalid.");
         });
         RuleFor(command => command.ItineraryItems).Must(items => items is not null &&
             items.Select(item => (item.DayNo, item.SequenceNo)).Distinct().Count() == items.Count)

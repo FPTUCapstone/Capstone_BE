@@ -1,8 +1,10 @@
 using FluentAssertions;
 
+using TripMate.Application.Features.Operator.Tours.Common;
 using TripMate.Application.Features.Operator.Tours.Create;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Common;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Create;
+using TripMate.Application.Features.Operator.Tours.PendingChanges.Get;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Save;
 using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
@@ -159,6 +161,59 @@ public sealed class SavePendingChangeCommandHandlerTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be("operator_tour.invalid_schedule_date");
+    }
+
+    [Fact]
+    public async Task Handle_AndGetCurrent_PreservesTransportModesAndEvaluatesTravelTimeWarnings()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db);
+        var poi1 = (await db.PointsOfInterest.FindAsync(81L))!;
+        var poi2 = (PointOfInterest)Activator.CreateInstance(typeof(PointOfInterest), nonPublic: true)!;
+        typeof(PointOfInterest).GetProperty(nameof(PointOfInterest.Id))!.SetValue(poi2, 89L);
+        typeof(PointOfInterest).GetProperty(nameof(PointOfInterest.Name))!.SetValue(poi2, "Stop B");
+        typeof(PointOfInterest).GetProperty(nameof(PointOfInterest.Status))!
+            .SetValue(poi2, PointOfInterestStatus.Active);
+        db.PointsOfInterest.Add(poi2);
+        db.RouteSegments.Add(RouteSegment.Create(poi1, poi2, 35m, 120, TransportMode.Car, null, 1, Guid.NewGuid(), Now));
+        await db.SaveChangesAsync();
+
+        var changeSet = await CreateDraftAsync(db, actor, tour);
+        var warningService = new TourItineraryWarningService(db);
+        var saveHandler = new SavePendingChangeCommandHandler(db,
+            new FakeCurrentUserService { UserId = actor.Id },
+            new FakeDateTimeProvider { UtcNow = Now.AddHours(1) },
+            warningService);
+
+        var saveResult = await saveHandler.Handle(
+            new SavePendingChangeCommand(
+                tour.Id, changeSet.Id, 1, "Saved title", "Description", 200_000m, 1,
+                [TourAuthoringTestData.DestinationId], TourAuthoringTestData.PolicyTemplateId, null, null,
+                [
+                    new CreateTourItineraryItemRequest(1, 1, 81L, new TimeOnly(8, 0), 60, null, null, TransportMode.Car),
+                    new CreateTourItineraryItemRequest(1, 2, 89L, new TimeOnly(9, 15), 60, null),
+                ],
+                [new PendingChangeScheduleItem(null, Now.AddDays(10), Now.AddDays(11), null, 10)],
+                TransportMode: TransportMode.Walking),
+            CancellationToken.None);
+
+        saveResult.IsSuccess.Should().BeTrue();
+        saveResult.Value.Warnings.Should().Contain(w =>
+            w.Code == TourItineraryWarningCodes.InsufficientTravelTime
+            && w.TransportMode == nameof(TransportMode.Car)
+            && w.RequiredTravelMinutes == 120
+            && w.AvailableMinutes == 15
+            && w.ShortfallMinutes == 105);
+
+        var getHandler = new GetCurrentPendingChangeQueryHandler(db,
+            new FakeCurrentUserService { UserId = actor.Id }, warningService);
+        var getResult = await getHandler.Handle(new GetCurrentPendingChangeQuery(tour.Id), CancellationToken.None);
+
+        getResult.IsSuccess.Should().BeTrue();
+        getResult.Value.TransportMode.Should().Be(TransportMode.Walking);
+        getResult.Value.ItineraryItems[0].TransportModeToNext.Should().Be(TransportMode.Car);
+        getResult.Value.Warnings.Should().Contain(w =>
+            w.Code == TourItineraryWarningCodes.InsufficientTravelTime && w.ShortfallMinutes == 105);
     }
 
     private static SavePendingChangeCommand BuildCommand(

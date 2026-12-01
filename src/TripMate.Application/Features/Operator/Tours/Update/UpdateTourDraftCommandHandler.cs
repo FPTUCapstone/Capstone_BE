@@ -16,7 +16,8 @@ namespace TripMate.Application.Features.Operator.Tours.Update;
 public sealed class UpdateTourDraftCommandHandler(
     IApplicationDbContext dbContext,
     ICurrentUserService currentUser,
-    IDateTimeProvider clock)
+    IDateTimeProvider clock,
+    TourItineraryWarningService? warningService = null)
     : IRequestHandler<UpdateTourDraftCommand, Result<UpdateTourDraftResponse>>
 {
     public async Task<Result<UpdateTourDraftResponse>> Handle(
@@ -25,7 +26,7 @@ public sealed class UpdateTourDraftCommandHandler(
     {
         if (!currentUser.UserId.HasValue) return AccessDenied();
         long operatorId = currentUser.UserId.Value;
-        return await dbContext.ExecuteInSerializableTransactionAsync(async transactionCancellationToken =>
+        var result = await dbContext.ExecuteInSerializableTransactionAsync(async transactionCancellationToken =>
         {
             bool eligible = await dbContext.OperatorProfiles.AsNoTracking().AnyAsync(profile =>
                 profile.UserId == operatorId && profile.ApprovalStatus == OperatorApprovalStatus.Approved &&
@@ -103,10 +104,11 @@ public sealed class UpdateTourDraftCommandHandler(
                 OperatorTourValidation.NormalizeText(request.TimeZoneId),
                 request.AllowDeposit,
                 request.AllowDeposit ? request.DepositPercent : null,
-                request.AllowDeposit ? request.BalanceDueDaysBeforeDeparture : null);
+                request.AllowDeposit ? request.BalanceDueDaysBeforeDeparture : null,
+                request.TransportMode);
             var items = request.ItineraryItems.Select(item => TourItineraryItem.Create(
                 item.DayNo, item.SequenceNo, item.PoiId, item.PlannedTime, item.StayDurationMinutes, item.Notes,
-                item.IsRequiredForWeather)).ToList();
+                item.IsRequiredForWeather, item.TransportModeToNext)).ToList();
             var schedules = request.Schedules.Select(schedule => TourSchedule.Create(schedule.StartAtUtc,
                 schedule.EndAtUtc, schedule.MeetingPoint, schedule.TotalCapacity, now,
                 schedule.MinimumCapacity, schedule.RegistrationDeadlineAtUtc,
@@ -122,6 +124,15 @@ public sealed class UpdateTourDraftCommandHandler(
             await dbContext.SaveChangesAsync(transactionCancellationToken);
             return Result.Success(new UpdateTourDraftResponse(tour.Id, tour.Status.ToString()));
         }, cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            var evaluator = warningService ?? new TourItineraryWarningService(dbContext);
+            var warnings = await evaluator.EvaluateForTourIdAsync(result.Value.TourId, cancellationToken);
+            return Result.Success(result.Value with { Warnings = warnings });
+        }
+
+        return result;
     }
 
     private static Result<UpdateTourDraftResponse> AccessDenied() =>

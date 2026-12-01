@@ -1,3 +1,5 @@
+using TripMate.Domain.Enums;
+
 namespace TripMate.Domain.Entities;
 
 /// <summary>A POI stop in an operator-owned commercial tour draft.</summary>
@@ -19,17 +21,20 @@ public sealed class TourItineraryItem
     public string? Notes { get; private set; }
 
     public bool? IsRequiredForWeather { get; private set; }
+    public TransportMode? TransportModeToNext { get; private set; }
 
     public void ClassifyForWeather(bool required) => IsRequiredForWeather = required;
 
     public static TourItineraryItem Create(int dayNo, int sequenceNo, long poiId,
         TimeOnly? plannedTime, int stayDurationMinutes, string? notes,
-        bool? isRequiredForWeather = null)
+        bool? isRequiredForWeather = null, TransportMode? transportModeToNext = null)
     {
         if (dayNo <= 0) throw new ArgumentOutOfRangeException(nameof(dayNo));
         if (sequenceNo <= 0) throw new ArgumentOutOfRangeException(nameof(sequenceNo));
         if (poiId <= 0) throw new ArgumentOutOfRangeException(nameof(poiId));
         if (stayDurationMinutes <= 0) throw new ArgumentOutOfRangeException(nameof(stayDurationMinutes));
+        if (transportModeToNext.HasValue && !Enum.IsDefined(transportModeToNext.Value))
+            throw new ArgumentOutOfRangeException(nameof(transportModeToNext));
         var normalizedNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         if (normalizedNotes?.Length > NotesMaxLength) throw new ArgumentOutOfRangeException(nameof(notes));
         return new TourItineraryItem
@@ -41,6 +46,7 @@ public sealed class TourItineraryItem
             StayDurationMinutes = stayDurationMinutes,
             Notes = normalizedNotes,
             IsRequiredForWeather = isRequiredForWeather,
+            TransportModeToNext = transportModeToNext,
         };
     }
 

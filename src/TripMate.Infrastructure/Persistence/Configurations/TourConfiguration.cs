@@ -58,6 +58,11 @@ public class TourConfiguration : IEntityTypeConfiguration<Tour>
         builder.Property(tour => tour.TimeZoneId)
             .HasColumnName("time_zone_id")
             .HasMaxLength(Tour.TimeZoneIdMaxLength);
+        builder.Property(tour => tour.TransportMode)
+            .HasColumnName("transport_mode")
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .IsUnicode(false);
         builder.Property(tour => tour.Highlights)
             .HasColumnName("highlights");
         builder.Property(tour => tour.Inclusions)

@@ -13,7 +13,8 @@ namespace TripMate.Application.Features.Operator.Tours.PendingChanges.Get;
 
 public sealed class GetCurrentPendingChangeQueryHandler(
     IApplicationDbContext dbContext,
-    ICurrentUserService currentUser)
+    ICurrentUserService currentUser,
+    TourItineraryWarningService? warningService = null)
     : IRequestHandler<GetCurrentPendingChangeQuery, Result<GetCurrentPendingChangeResponse>>
 {
     public async Task<Result<GetCurrentPendingChangeResponse>> Handle(
@@ -46,6 +47,20 @@ public sealed class GetCurrentPendingChangeQueryHandler(
                 "No open draft version exists for this tour.");
         }
 
+        var items = PendingChangePayload.DeserializeItineraryItems(changeSet.ItineraryItemsJson);
+        var schedules = PendingChangePayload.DeserializeSchedules(changeSet.SchedulesJson);
+        var evaluator = warningService ?? new TourItineraryWarningService(dbContext);
+        var firstLocalDate = TourItineraryWarningService.ResolveFirstDepartureLocalDate(
+            schedules.Select(s => (nameof(TourScheduleStatus.Scheduled), s.StartAtUtc)),
+            changeSet.TimeZoneId);
+        var warnings = await evaluator.EvaluateAsync(
+            items.Select(item => new TourItineraryItemFact(
+                item.DayNo, item.SequenceNo, item.PoiId, item.PlannedTime,
+                item.StayDurationMinutes, item.TransportModeToNext)).ToList(),
+            firstLocalDate,
+            changeSet.TransportMode,
+            cancellationToken);
+
         return Result.Success(new GetCurrentPendingChangeResponse(
             changeSet.Id, changeSet.TourId, changeSet.Status.ToString(),
             changeSet.CategoryId == 0 ? null : changeSet.CategoryId,
@@ -54,9 +69,13 @@ public sealed class GetCurrentPendingChangeQueryHandler(
             changeSet.TravellerRequirements, changeSet.TimeZoneId,
             PendingChangePayload.DeserializeDestinationIds(changeSet.DestinationIdsJson),
             changeSet.DestinationSummary, changeSet.CancellationPolicyTemplateId,
-            PendingChangePayload.DeserializeItineraryItems(changeSet.ItineraryItemsJson),
-            PendingChangePayload.DeserializeSchedules(changeSet.SchedulesJson),
+            items,
+            schedules,
             changeSet.CreatedAtUtc, changeSet.UpdatedAtUtc, changeSet.SubmittedAtUtc,
-            changeSet.ReviewedAtUtc, changeSet.RejectionReason));
+            changeSet.ReviewedAtUtc, changeSet.RejectionReason)
+        {
+            TransportMode = changeSet.TransportMode,
+            Warnings = warnings,
+        });
     }
 }
