@@ -102,7 +102,8 @@ public sealed class ApprovePendingChangeCommandHandler(
             var proposedItineraryItems = PendingChangePayload
                 .DeserializeItineraryItems(changeSet.ItineraryItemsJson)
                 .Select(item => TourItineraryItem.Create(item.DayNo, item.SequenceNo, item.PoiId,
-                    item.PlannedTime, item.StayDurationMinutes, item.Notes, item.IsRequiredForWeather))
+                    item.PlannedTime, item.StayDurationMinutes, item.Notes, item.IsRequiredForWeather,
+                    item.TransportModeToNext))
                 .ToList();
             var destinationIds = PendingChangePayload.DeserializeDestinationIds(changeSet.DestinationIdsJson);
 
@@ -123,7 +124,8 @@ public sealed class ApprovePendingChangeCommandHandler(
                 changeSet.CategoryId == 0 ? null : changeSet.CategoryId, changeSet.Title, changeSet.Description,
                 changeSet.BasePrice, changeSet.DurationDays, changeSet.Inclusions, changeSet.Exclusions,
                 changeSet.Highlights, changeSet.TravellerRequirements, changeSet.TimeZoneId, destinationIds,
-                changeSet.DestinationSummary, policy, proposedItineraryItems, proposedScheduleEntities, now);
+                changeSet.DestinationSummary, policy, proposedItineraryItems, proposedScheduleEntities, now,
+                changeSet.TransportMode);
 
             changeSet.MarkApplied(adminUserId, now);
             dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(adminUserId,

@@ -104,7 +104,7 @@ public sealed class CreatePendingChangeCommandHandler(
             string itineraryItemsJson = PendingChangePayload.SerializeItineraryItems(
                 tour.ItineraryItems.Select(item => new CreateTourItineraryItemRequest(
                     item.DayNo, item.SequenceNo, item.PoiId, item.PlannedTime, item.StayDurationMinutes,
-                    item.Notes, item.IsRequiredForWeather)));
+                    item.Notes, item.IsRequiredForWeather, item.TransportModeToNext)));
             string schedulesJson = PendingChangePayload.SerializeSchedules(
                 tour.Schedules.Select(schedule => new PendingChangeScheduleItem(
                     schedule.Id, schedule.StartAtUtc, schedule.EndAtUtc, schedule.MeetingPoint,
@@ -117,7 +117,7 @@ public sealed class CreatePendingChangeCommandHandler(
                 tour.BasePrice, tour.DurationDays, tour.Inclusions, tour.Exclusions, tour.Highlights,
                 tour.TravellerRequirements, tour.TimeZoneId ?? Tour.DefaultTimeZoneId, destinationIdsJson,
                 tour.DestinationSummary, tour.CancellationPolicyTemplateId ?? 0, itineraryItemsJson,
-                schedulesJson, now);
+                schedulesJson, now, tour.TransportMode);
             dbContext.TourPendingChangeSets.Add(changeSet);
             dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(operatorId,
                 AuditActionTypes.TourPendingChangeCreated, AuditEntityTypes.Tour, tour.Id, now,

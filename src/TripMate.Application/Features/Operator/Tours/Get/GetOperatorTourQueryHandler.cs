@@ -13,7 +13,8 @@ namespace TripMate.Application.Features.Operator.Tours.Get;
 public sealed class GetOperatorTourQueryHandler(
     IApplicationDbContext dbContext,
     ICurrentUserService currentUser,
-    IDateTimeProvider clock)
+    IDateTimeProvider clock,
+    TourItineraryWarningService? warningService = null)
     : IRequestHandler<GetOperatorTourQuery, Result<OperatorTourDetailDto>>
 {
     public async Task<Result<OperatorTourDetailDto>> Handle(
@@ -77,6 +78,7 @@ public sealed class GetOperatorTourQueryHandler(
                     {
                         PoiName = item.Poi.Name,
                         IsRequiredForWeather = item.IsRequiredForWeather,
+                        TransportModeToNext = item.TransportModeToNext,
                     })
                     .ToList(),
                 candidate.Schedules
@@ -107,6 +109,7 @@ public sealed class GetOperatorTourQueryHandler(
             .Select(candidate => new
             {
                 candidate.TimeZoneId,
+                candidate.TransportMode,
                 candidate.Highlights,
                 candidate.TravellerRequirements,
                 candidate.SubmittedAtUtc,
@@ -133,7 +136,7 @@ public sealed class GetOperatorTourQueryHandler(
                 candidate.RejectionReason))
             .ToListAsync(cancellationToken);
         string timeZoneId = string.IsNullOrWhiteSpace(terms.TimeZoneId) ? Tour.DefaultTimeZoneId : terms.TimeZoneId;
-        var warnings = await BuildWarningsAsync(tour, timeZoneId, cancellationToken);
+        var warnings = await BuildWarningsAsync(tour, timeZoneId, terms.TransportMode, cancellationToken);
         DateTimeOffset now = clock.UtcNow;
         var readiness = await TourReviewReadinessEvaluator.LoadAsync(
             dbContext, tour.Id, tour.CancellationPolicyTemplateId, now, cancellationToken);
@@ -157,6 +160,7 @@ public sealed class GetOperatorTourQueryHandler(
             CanSubmitForReview = readiness.IsReady && editable,
             Warnings = warnings,
             TimeZoneId = timeZoneId,
+            TransportMode = terms.TransportMode,
             Highlights = terms.Highlights,
             TravellerRequirements = terms.TravellerRequirements,
             AllowDeposit = terms.AllowDeposit,
@@ -177,32 +181,30 @@ public sealed class GetOperatorTourQueryHandler(
         });
     }
 
-    private async Task<IReadOnlyList<OperatorTourWarningDto>> BuildWarningsAsync(
-        OperatorTourDetailDto tour, string timeZoneId, CancellationToken cancellationToken)
+    private Task<IReadOnlyList<OperatorTourWarningDto>> BuildWarningsAsync(
+        OperatorTourDetailDto tour,
+        string timeZoneId,
+        TransportMode? transportMode,
+        CancellationToken cancellationToken)
     {
-        var firstDeparture = tour.Departures
-            .Where(departure => departure.Status == nameof(TourScheduleStatus.Scheduled))
-            .OrderBy(departure => departure.StartAtUtc)
-            .FirstOrDefault();
-        DateOnly? firstLocalDate = null;
-        if (firstDeparture is not null && TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var zone))
-        {
-            firstLocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(firstDeparture.StartAtUtc, zone).DateTime);
-        }
-
-        long[] poiIds = tour.ItineraryItems.Select(item => item.PoiId).Distinct().ToArray();
-        var hours = await dbContext.PoiOpeningHours.AsNoTracking()
-            .Where(candidate => poiIds.Contains(candidate.PointOfInterestId))
-            .Select(candidate => new PoiOpeningHoursFact(
-                candidate.PointOfInterestId, candidate.DayOfWeek, candidate.OpenTime, candidate.CloseTime, candidate.IsClosed))
-            .ToListAsync(cancellationToken);
-        return TourItineraryWarningEvaluator.Evaluate(
+        var firstLocalDate = TourItineraryWarningService.ResolveFirstDepartureLocalDate(
+            tour.Departures.Select(departure => (departure.Status, departure.StartAtUtc)),
+            timeZoneId);
+        var evaluator = warningService ?? new TourItineraryWarningService(dbContext);
+        return evaluator.EvaluateAsync(
             tour.ItineraryItems
                 .Select(item => new TourItineraryItemFact(
-                    item.DayNo, item.SequenceNo, item.PoiId, item.PlannedTime, item.StayDurationMinutes))
+                    item.DayNo,
+                    item.SequenceNo,
+                    item.PoiId,
+                    item.PlannedTime,
+                    item.StayDurationMinutes,
+                    item.TransportModeToNext,
+                    item.PoiName))
                 .ToList(),
             firstLocalDate,
-            hours);
+            transportMode,
+            cancellationToken);
     }
 
     private static Result<OperatorTourDetailDto> AccessDenied() =>

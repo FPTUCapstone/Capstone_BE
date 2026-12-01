@@ -44,6 +44,8 @@ public class TourPendingChangeSet : BaseEntity
 
     public string TimeZoneId { get; private set; } = Tour.DefaultTimeZoneId;
 
+    public TransportMode? TransportMode { get; private set; }
+
     public string DestinationSummary { get; private set; } = string.Empty;
 
     public long CancellationPolicyTemplateId { get; private set; }
@@ -94,7 +96,8 @@ public class TourPendingChangeSet : BaseEntity
         long cancellationPolicyTemplateId,
         string itineraryItemsJson,
         string schedulesJson,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        TransportMode? transportMode = null)
     {
         var normalizedCreatedAtUtc = createdAtUtc.ToUniversalTime();
         var changeSet = new TourPendingChangeSet
@@ -108,7 +111,7 @@ public class TourPendingChangeSet : BaseEntity
         changeSet.SetProposedFields(categoryId, title, description, basePrice, durationDays,
             inclusions, exclusions, highlights, travellerRequirements, timeZoneId,
             destinationIdsJson, destinationSummary, cancellationPolicyTemplateId,
-            itineraryItemsJson, schedulesJson);
+            itineraryItemsJson, schedulesJson, transportMode);
         return changeSet;
     }
 
@@ -128,14 +131,15 @@ public class TourPendingChangeSet : BaseEntity
         long cancellationPolicyTemplateId,
         string itineraryItemsJson,
         string schedulesJson,
-        DateTimeOffset updatedAtUtc)
+        DateTimeOffset updatedAtUtc,
+        TransportMode? transportMode = null)
     {
         if (Status is not (TourPendingChangeStatus.Draft or TourPendingChangeStatus.Rejected))
             throw new InvalidOperationException("Only a Draft or Rejected version can be edited.");
 
         SetProposedFields(categoryId, title, description, basePrice, durationDays, inclusions,
             exclusions, highlights, travellerRequirements, timeZoneId, destinationIdsJson,
-            destinationSummary, cancellationPolicyTemplateId, itineraryItemsJson, schedulesJson);
+            destinationSummary, cancellationPolicyTemplateId, itineraryItemsJson, schedulesJson, transportMode);
         UpdatedAtUtc = updatedAtUtc.ToUniversalTime();
     }
 
@@ -187,8 +191,11 @@ public class TourPendingChangeSet : BaseEntity
         string destinationSummary,
         long cancellationPolicyTemplateId,
         string itineraryItemsJson,
-        string schedulesJson)
+        string schedulesJson,
+        TransportMode? transportMode)
     {
+        if (transportMode.HasValue && !Enum.IsDefined(transportMode.Value))
+            throw new ArgumentOutOfRangeException(nameof(transportMode));
         CategoryId = categoryId;
         Title = title;
         Description = description;
@@ -199,6 +206,7 @@ public class TourPendingChangeSet : BaseEntity
         Highlights = highlights;
         TravellerRequirements = travellerRequirements;
         TimeZoneId = timeZoneId;
+        TransportMode = transportMode;
         DestinationIdsJson = destinationIdsJson;
         DestinationSummary = destinationSummary;
         CancellationPolicyTemplateId = cancellationPolicyTemplateId;

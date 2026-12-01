@@ -7,6 +7,7 @@ using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Hosting;
 
 using TripMate.Api.IntegrationTests.Infrastructure;
 using TripMate.Domain.Entities;
@@ -255,7 +256,21 @@ public sealed class GetTourDetailSqlServerTests
         await database.ExecuteNonQueryAsync(AddChildren(large, 12, 12, 12, poiId, now, stamp));
         var counter = new CommandCounter();
         await using var factory = new TripMateApiFactory(
-            sqlServerConnectionString: database.ConnectionString, dbInterceptor: counter);
+            sqlServerConnectionString: database.ConnectionString,
+            dbInterceptor: counter,
+            configureTestServices: services =>
+            {
+                for (var index = services.Count - 1; index >= 0; index--)
+                {
+                    if (services[index].ServiceType == typeof(IHostedService)
+                        && services[index].ImplementationType?.Namespace?.StartsWith(
+                            "TripMate.",
+                            StringComparison.Ordinal) == true)
+                    {
+                        services.RemoveAt(index);
+                    }
+                }
+            });
         using var client = factory.CreateClient();
         using var warmUp = await client.GetAsync($"/api/v1/tours/{small}");
 
