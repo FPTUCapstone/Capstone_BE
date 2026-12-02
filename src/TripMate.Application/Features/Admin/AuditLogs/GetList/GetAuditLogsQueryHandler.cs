@@ -90,11 +90,14 @@ public class GetAuditLogsQueryHandler(
 
         var pageNumber = request.PageNumber < 1 ? 1 : request.PageNumber;
         var pageSize = request.PageSize < 1 ? 20 : (request.PageSize > 100 ? 100 : request.PageSize);
+        long offset = ((long)pageNumber - 1) * pageSize;
 
-        var logs = await query
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(cancellationToken);
+        var logs = offset > int.MaxValue
+            ? []
+            : await query
+                .Skip((int)offset)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
 
         // 11. Project DTO with CR-07 timezone conversion (Asia/Ho_Chi_Minh UTC+7)
         var dtoItems = logs.Select(a => new AuditLogSummaryDto(

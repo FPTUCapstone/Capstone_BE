@@ -155,6 +155,11 @@ public sealed class DirectChatHandlers(IApplicationDbContext db) :
             {
                 db.ClearTrackedEntities();
             }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ClearTrackedEntities();
+                return Result.Failure(DirectChatErrors.Conflict, "Conversation read state changed concurrently. Please retry.");
+            }
         }
     }
 }

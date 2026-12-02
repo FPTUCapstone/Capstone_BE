@@ -134,6 +134,34 @@ public sealed class TourPackageValidatorTests
         UpdateValidator.Validate(Update(overflowPriceCmd)).IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public void CreateAndUpdate_RejectOutOfRangeBoundsAndScheduleShorterThanDurationDays()
+    {
+        var baseCmd = Create();
+        var s1 = baseCmd.Schedules[0];
+
+        var shortMultiDayCmd = baseCmd with
+        {
+            DurationDays = 3,
+            Schedules = [s1 with { EndAtUtc = s1.StartAtUtc.AddHours(4) }],
+        };
+        var hugeDurationCmd = baseCmd with { DurationDays = 366 };
+        var hugeCapacityCmd = baseCmd with { Schedules = [s1 with { TotalCapacity = 10_001 }] };
+        var hugeStayCmd = baseCmd with
+        {
+            ItineraryItems = [baseCmd.ItineraryItems[0] with { StayDurationMinutes = 1_441 }],
+        };
+
+        CreateValidator.Validate(shortMultiDayCmd).IsValid.Should().BeFalse();
+        UpdateValidator.Validate(Update(shortMultiDayCmd)).IsValid.Should().BeFalse();
+        CreateValidator.Validate(hugeDurationCmd).IsValid.Should().BeFalse();
+        UpdateValidator.Validate(Update(hugeDurationCmd)).IsValid.Should().BeFalse();
+        CreateValidator.Validate(hugeCapacityCmd).IsValid.Should().BeFalse();
+        UpdateValidator.Validate(Update(hugeCapacityCmd)).IsValid.Should().BeFalse();
+        CreateValidator.Validate(hugeStayCmd).IsValid.Should().BeFalse();
+        UpdateValidator.Validate(Update(hugeStayCmd)).IsValid.Should().BeFalse();
+    }
+
     private static CreateTourPackageCommand Create()
     {
         var now = Clock.UtcNow;

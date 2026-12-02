@@ -32,6 +32,11 @@ public sealed class CancelPaymentLinkCommandHandler(
             return Result.Failure<bool>(PaymentErrorCodes.AccessDenied, "Traveler authorization is required.");
         }
 
+        if (request.BookingId <= 0)
+        {
+            return Result.Failure<bool>(PaymentErrorCodes.PaymentNotFound, "The requested booking was not found.");
+        }
+
         var booking = await dbContext.Bookings
             .FirstOrDefaultAsync(b => b.Id == request.BookingId, cancellationToken);
 
@@ -70,7 +75,8 @@ public sealed class CancelPaymentLinkCommandHandler(
                         "Traveler cancelled payment"),
                     cancellationToken);
             }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException
+                || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
             {
                 return Result.Failure<bool>(
                     PaymentErrorCodes.PaymentGatewayUnavailable,

@@ -10,8 +10,8 @@ public sealed class CreateCouponCommandValidator : AbstractValidator<CreateCoupo
 {
     public CreateCouponCommandValidator(IDateTimeProvider dateTimeProvider)
     {
-        RuleFor(command => command.Name).NotEmpty().Must(name => name.Trim().Length <= Voucher.NameMaxLength);
-        RuleFor(command => command.Code).NotEmpty().Must(code => code.Trim().Length is >= 3 and <= Voucher.CodeMaxLength)
+        RuleFor(command => command.Name).Cascade(CascadeMode.Stop).NotEmpty().Must(name => name.Trim().Length <= Voucher.NameMaxLength);
+        RuleFor(command => command.Code).Cascade(CascadeMode.Stop).NotEmpty().Must(code => code.Trim().Length is >= 3 and <= Voucher.CodeMaxLength)
             .Must(code => code.Trim().All(character => char.IsAsciiLetterOrDigit(character) || character == '-'));
         RuleFor(command => command.DiscountType).IsInEnum();
         RuleFor(command => command.DiscountValue)
@@ -30,6 +30,10 @@ public sealed class CreateCouponCommandValidator : AbstractValidator<CreateCoupo
             .WithMessage("The coupon end time must be in the future.");
         RuleFor(command => command.UsageLimit).GreaterThan(0).When(command => command.UsageLimit.HasValue);
         RuleFor(command => command.UsageLimitPerUser).GreaterThan(0).When(command => command.UsageLimitPerUser.HasValue);
+        RuleFor(command => command)
+            .Must(command => !command.UsageLimit.HasValue || !command.UsageLimitPerUser.HasValue
+                || command.UsageLimitPerUser.Value <= command.UsageLimit.Value)
+            .WithMessage("Per-user usage limit cannot exceed the total usage limit.");
         RuleFor(command => command.ApplicableTourIds).NotNull().NotEmpty()
             .Must(ids => ids is not null && ids.Distinct().Count() == ids.Count).WithMessage("Applicable tour IDs must be distinct.");
         RuleForEach(command => command.ApplicableTourIds).GreaterThan(0);
