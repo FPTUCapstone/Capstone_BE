@@ -11,4 +11,5 @@ public enum BookingStatus
     Completed = 4,
     Expired = 5,
     Interrupted = 6,
+    DepositPaid = 7,
 }

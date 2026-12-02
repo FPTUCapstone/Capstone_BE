@@ -9,4 +9,6 @@ public enum PaymentStatus
     Paid = 2,
     Refunded = 3,
     PartiallyRefunded = 4,
+    DepositPaid = 5,
+    DepositForfeited = 6,
 }

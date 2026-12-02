@@ -58,6 +58,14 @@ public sealed class PaymentTransactionConfiguration : IEntityTypeConfiguration<P
             .HasMaxLength(10)
             .IsRequired();
 
+        builder.Property(t => t.InstallmentType)
+            .HasColumnName("installment_type")
+            .HasMaxLength(10)
+            .IsUnicode(false)
+            .HasConversion<string>()
+            .HasDefaultValue(PaymentInstallmentType.Full)
+            .IsRequired();
+
         builder.Property(t => t.Status)
             .HasColumnName("status")
             .HasMaxLength(10)
@@ -125,5 +133,10 @@ public sealed class PaymentTransactionConfiguration : IEntityTypeConfiguration<P
             .IsUnique()
             .HasFilter("[status] = 'Pending'")
             .HasDatabaseName("UX_PaymentTransactions_Booking_Pending");
+
+        builder.HasIndex(t => new { t.BookingId, t.InstallmentType })
+            .IsUnique()
+            .HasFilter("[transaction_type] = 'Payment' AND [status] = 'Success'")
+            .HasDatabaseName("UX_PaymentTransactions_Booking_Installment_Success");
     }
 }

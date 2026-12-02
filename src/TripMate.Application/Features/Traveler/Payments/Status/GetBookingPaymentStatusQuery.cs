@@ -22,7 +22,15 @@ public record PaymentStatusResponse(
     string Currency,
     string? CheckoutUrl,
     DateTimeOffset? PaymentLinkExpiresAtUtc,
-    DateTimeOffset? BookingPaymentExpiresAtUtc);
+    DateTimeOffset? BookingPaymentExpiresAtUtc,
+    string PaymentPlan = nameof(BookingPaymentPlan.Full),
+    string? InstallmentType = null,
+    decimal? DepositAmount = null,
+    decimal BalanceAmount = 0m,
+    decimal PaidAmount = 0m,
+    decimal RemainingAmount = 0m,
+    DateTimeOffset? BalanceDueAtUtc = null,
+    bool CanPayBalance = false);
 
 public record GetBookingPaymentStatusQuery(long BookingId) : IRequest<Result<PaymentStatusResponse>>;
 
@@ -82,6 +90,16 @@ public sealed class GetBookingPaymentStatusQueryHandler(
                 .OrderByDescending(t => t.Id)
                 .FirstOrDefaultAsync(transactionCancellationToken);
 
+            bool canPayBalance = booking.Status == BookingStatus.DepositPaid
+                && booking.PaymentStatus == PaymentStatus.DepositPaid
+                && (!booking.BalanceDueAtUtc.HasValue || now < booking.BalanceDueAtUtc.Value);
+
+            decimal defaultAmount = booking.Status == BookingStatus.DepositPaid
+                ? booking.BalanceAmount
+                : booking.PaymentPlan == BookingPaymentPlan.Deposit && booking.DepositAmount.HasValue
+                    ? booking.DepositAmount.Value
+                    : booking.TotalAmount;
+
             return Result.Success(new PaymentStatusResponse(
                 PaymentId: latestTransaction?.Id,
                 BookingId: booking.Id,
@@ -89,11 +107,19 @@ public sealed class GetBookingPaymentStatusQueryHandler(
                 PaymentStatus: booking.PaymentStatus.ToString(),
                 Gateway: latestTransaction?.Gateway.ToString(),
                 TransactionStatus: latestTransaction?.Status.ToString(),
-                Amount: latestTransaction?.Amount ?? booking.TotalAmount,
+                Amount: latestTransaction?.Amount ?? defaultAmount,
                 Currency: latestTransaction?.Currency ?? PaymentTransaction.DefaultCurrency,
                 CheckoutUrl: latestTransaction?.CheckoutUrl,
                 PaymentLinkExpiresAtUtc: latestTransaction?.ExpiresAtUtc,
-                BookingPaymentExpiresAtUtc: booking.PaymentExpiresAtUtc));
+                BookingPaymentExpiresAtUtc: booking.PaymentExpiresAtUtc,
+                PaymentPlan: booking.PaymentPlan.ToString(),
+                InstallmentType: latestTransaction?.InstallmentType.ToString(),
+                DepositAmount: booking.DepositAmount,
+                BalanceAmount: booking.BalanceAmount,
+                PaidAmount: booking.PaidAmount,
+                RemainingAmount: booking.RemainingBalanceAmount,
+                BalanceDueAtUtc: booking.BalanceDueAtUtc,
+                CanPayBalance: canPayBalance));
         }, cancellationToken);
     }
 }
