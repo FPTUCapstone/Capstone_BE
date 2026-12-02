@@ -239,8 +239,14 @@ public class UpdateRouteEndpointTests
 
         using var response = await client.PutAsJsonAsync($"{Path}/{seed.RouteId}", new
         {
-            fromPoiId = seed.FromId, toPoiId = seed.ToId, distanceKm = 2.5m, estimatedDurationMinutes = 10,
-            transportMode = "Car", routeNote = "Edited", status = "Inactive", concurrencyToken = detail!.ConcurrencyToken,
+            fromPoiId = seed.FromId,
+            toPoiId = seed.ToId,
+            distanceKm = 2.5m,
+            estimatedDurationMinutes = 10,
+            transportMode = "Car",
+            routeNote = "Edited",
+            status = "Inactive",
+            concurrencyToken = detail!.ConcurrencyToken,
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);

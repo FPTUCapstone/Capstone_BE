@@ -164,8 +164,12 @@ public sealed class UpdateRouteSqlServerTests
         var result = await new CreateRouteCommandHandler(context, new Staff(seed.Staff.Id), new TestClock()).Handle(
             new CreateRouteCommand
             {
-                FromPoiId = from, ToPoiId = to, DistanceKm = distance, EstimatedDurationMinutes = minutes,
-                TransportMode = nameof(TransportMode.Car), IdempotencyKey = Guid.NewGuid(),
+                FromPoiId = from,
+                ToPoiId = to,
+                DistanceKm = distance,
+                EstimatedDurationMinutes = minutes,
+                TransportMode = nameof(TransportMode.Car),
+                IdempotencyKey = Guid.NewGuid(),
             }, default);
         result.IsSuccess.Should().BeTrue();
         return result.Value.Id;
