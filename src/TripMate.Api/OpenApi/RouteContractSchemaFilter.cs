@@ -16,11 +16,21 @@ public sealed class RouteContractSchemaFilter : ISchemaFilter
 {
     public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
     {
-        if (context.Type != typeof(CreateRouteCommand) || schema is not OpenApiSchema mutable
-            || mutable.Properties is null) return;
+        if (schema is not OpenApiSchema mutable || mutable.Properties is null) return;
+        if (context.Type == typeof(RouteStatusRequest))
+        {
+            var token = nameof(RouteStatusRequest.ConcurrencyToken);
+            mutable.Required = new HashSet<string> { JsonNamingPolicy.CamelCase.ConvertName(token) };
+            if (Property(mutable, token) is { } tokenProperty && tokenProperty.Type.HasValue)
+                tokenProperty.Type &= ~JsonSchemaType.Null;
+            return;
+        }
         var required = new[] { nameof(CreateRouteCommand.FromPoiId), nameof(CreateRouteCommand.ToPoiId),
             nameof(CreateRouteCommand.DistanceKm), nameof(CreateRouteCommand.EstimatedDurationMinutes),
             nameof(CreateRouteCommand.TransportMode) };
+        if (context.Type == typeof(UpdateRouteCommand))
+            required = [.. required, nameof(UpdateRouteCommand.ConcurrencyToken)];
+        else if (context.Type != typeof(CreateRouteCommand)) return;
         mutable.Required = required.Select(JsonNamingPolicy.CamelCase.ConvertName).ToHashSet();
         foreach (var name in required)
         {
