@@ -417,11 +417,14 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.VoucherNotFound =>
                 StatusCodes.Status404NotFound,
             TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.ScheduleNotOpen or
+                TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.BookingCutoffReached or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.InsufficientCapacity or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.VoucherUsageLimitReached or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.TooManyUnpaidBookings or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.IdempotencyKeyPayloadMismatch =>
                 StatusCodes.Status409Conflict,
+            TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.DepositNotEligible =>
+                StatusCodes.Status422UnprocessableEntity,
             TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.VoucherNotEligible or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.VoucherMinimumNotMet or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.ParticipantsRequired or
@@ -723,7 +726,9 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             PaymentErrorCodes.PaymentNotFound => StatusCodes.Status404NotFound,
             PaymentErrorCodes.PaymentMockDisabled => StatusCodes.Status404NotFound,
             PaymentErrorCodes.PaymentBookingNotEligible
-                or PaymentErrorCodes.PaymentBookingExpired => StatusCodes.Status409Conflict,
+                or PaymentErrorCodes.PaymentBookingExpired
+                or PaymentErrorCodes.PaymentBookingCutoffReached
+                or PaymentErrorCodes.PaymentBalanceDeadlinePassed => StatusCodes.Status409Conflict,
             PaymentErrorCodes.PaymentGatewayUnavailable => StatusCodes.Status503ServiceUnavailable,
             PaymentErrorCodes.PaymentReconciliationRequired => StatusCodes.Status409Conflict,
             PaymentErrorCodes.PaymentCallbackInvalid => StatusCodes.Status400BadRequest,

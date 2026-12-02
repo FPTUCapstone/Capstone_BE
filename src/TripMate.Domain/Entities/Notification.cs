@@ -18,6 +18,9 @@ public class Notification : BaseEntity
     public const string EmergencyDepartureStoppedType = "EmergencyDepartureStopped";
     public const string BookingRelatedEntityType = "Booking";
     public const string PaymentConfirmedType = "PaymentConfirmed";
+    public const string DepositConfirmedType = "DepositConfirmed";
+    public const string BalanceReminderType = "BalanceReminder";
+    public const string BalanceOverdueCancelledType = "BalanceOverdueCancelled";
     public const string WeatherSafetyReviewCreatedType = "WeatherSafetyReviewCreated";
     public const string WeatherSafetyReviewEscalatedType = "WeatherSafetyReviewEscalated";
     public const string PostTripComplaintRelatedEntityType = "PostTripComplaint";
