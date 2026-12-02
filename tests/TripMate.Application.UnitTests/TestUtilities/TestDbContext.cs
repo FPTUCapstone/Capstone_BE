@@ -120,6 +120,7 @@ public class TestDbContext(
 
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<TourApprovalNotice> TourApprovalNotices => Set<TourApprovalNotice>();
+    public DbSet<TourRejectionNotice> TourRejectionNotices => Set<TourRejectionNotice>();
 
     public DbSet<PushDeviceToken> PushDeviceTokens => Set<PushDeviceToken>();
 
