@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Operator.Payouts.Common;
+using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Operator.Payouts.BankAccount;
@@ -16,6 +17,8 @@ public sealed class UpsertBeneficiaryBankAccountCommandHandler(
     IPiiProtector piiProtector)
     : IRequestHandler<UpsertBeneficiaryBankAccountCommand, Result<BeneficiaryBankAccountDto>>
 {
+    private const int AccountNumberMinLength = 4;
+
     public async Task<Result<BeneficiaryBankAccountDto>> Handle(UpsertBeneficiaryBankAccountCommand request, CancellationToken ct)
     {
         if (currentUser.UserId is not long operatorId || currentUser.Role != nameof(UserRole.TourOperator))
@@ -31,6 +34,20 @@ public sealed class UpsertBeneficiaryBankAccountCommandHandler(
                 OperatorPayoutErrorCodes.ValidationRequiredField, "Bank name, account holder name, and account number are required.");
         }
 
+        var bankName = request.BankName.Trim();
+        var accountHolderName = request.AccountHolderName.Trim();
+        var accountNumber = request.AccountNumber.Trim();
+
+        if (bankName.Length > OperatorProfile.BankNameMaxLength
+            || accountHolderName.Length > OperatorProfile.AccountHolderNameMaxLength
+            || accountNumber.Length < AccountNumberMinLength
+            || accountNumber.Length > OperatorProfile.AccountNumberMaskedMaxLength)
+        {
+            return Result.Failure<BeneficiaryBankAccountDto>(
+                OperatorPayoutErrorCodes.ValidationRequiredField,
+                $"Bank name (max {OperatorProfile.BankNameMaxLength}), account holder name (max {OperatorProfile.AccountHolderNameMaxLength}), and account number ({AccountNumberMinLength}-{OperatorProfile.AccountNumberMaskedMaxLength} characters) must be within valid lengths.");
+        }
+
         var profile = await db.OperatorProfiles.FirstOrDefaultAsync(p => p.UserId == operatorId
             && p.ApprovalStatus == OperatorApprovalStatus.Approved && p.User.Status == AccountStatus.Active, ct);
         if (profile is null)
@@ -39,12 +56,12 @@ public sealed class UpsertBeneficiaryBankAccountCommandHandler(
                 OperatorPayoutErrorCodes.OperatorNotApproved, "An active approved Tour Operator account is required.");
         }
 
-        var maskedAccountNumber = BankAccountMasking.Mask(request.AccountNumber);
-        var protectedAccountNumber = piiProtector.Protect(request.AccountNumber);
+        var maskedAccountNumber = BankAccountMasking.Mask(accountNumber);
+        var protectedAccountNumber = piiProtector.Protect(accountNumber);
         var nowUtc = clock.UtcNow;
 
         profile.UpdateBeneficiaryBankAccount(
-            request.BankName, request.AccountHolderName, maskedAccountNumber, protectedAccountNumber, nowUtc);
+            bankName, accountHolderName, maskedAccountNumber, protectedAccountNumber, nowUtc);
 
         await db.SaveChangesAsync(ct);
 

@@ -34,6 +34,9 @@ public sealed class CreateSchedulingRequestCommandValidator
             .InclusiveBetween(SchedulingRequest.MinSearchRadiusKm, SchedulingRequest.MaxSearchRadiusKm);
         RuleFor(command => command.BudgetVnd)
             .GreaterThan(0m)
+            .LessThanOrEqualTo(9_999_999_999.99m)
+            .Must(value => value!.Value == decimal.Round(value.Value, 2))
+            .WithMessage("Budget must have at most two decimal places and not exceed 9,999,999,999.99 VND.")
             .When(command => command.BudgetVnd.HasValue);
         RuleFor(command => command.MandatoryPoiIds)
             .Must(ids => ids is null || ids.Count <= 6)

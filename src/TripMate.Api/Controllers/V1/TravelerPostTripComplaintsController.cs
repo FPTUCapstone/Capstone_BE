@@ -53,7 +53,7 @@ public sealed class TravelerPostTripComplaintsController(ISender sender) : ApiCo
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(idempotencyKey, out Guid key))
+        if (!Guid.TryParse(idempotencyKey, out Guid key) || key == Guid.Empty)
             return Problem(title: "A valid Idempotency-Key header is required.", statusCode: StatusCodes.Status400BadRequest);
         if (!Enum.TryParse(reasonCategory, ignoreCase: true, out PostTripComplaintReasonCategory category)
             || !Enum.IsDefined(category))
@@ -92,7 +92,7 @@ public sealed class TravelerPostTripComplaintsController(ISender sender) : ApiCo
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(idempotencyKey, out Guid key))
+        if (!Guid.TryParse(idempotencyKey, out Guid key) || key == Guid.Empty)
             return Problem(title: "A valid Idempotency-Key header is required.", statusCode: StatusCodes.Status400BadRequest);
         if ((evidence?.Count ?? 0) == 0 || (evidence?.Count ?? 0) > 5)
             return Problem(title: "One to five evidence files are required.", statusCode: StatusCodes.Status422UnprocessableEntity);

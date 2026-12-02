@@ -67,7 +67,9 @@ public static class EmergencyRefundHandoff
             }
 
             bool alreadyRefunded = booking.PaymentStatus != PaymentStatus.Paid
-                || await dbContext.Refunds.AnyAsync(refund => refund.BookingId == booking.Id, cancellationToken);
+                || await dbContext.Refunds.AnyAsync(refund => refund.BookingId == booking.Id, cancellationToken)
+                || await dbContext.DirectRefundCases.AnyAsync(directCase => directCase.BookingId == booking.Id
+                    && directCase.Status != DirectRefundCase.StatusDisputed, cancellationToken);
             if (alreadyRefunded)
             {
                 review.Add((booking, "đã có yêu cầu hoàn tiền trước đó"));
@@ -97,6 +99,7 @@ public static class EmergencyRefundHandoff
             string refundReason = reason == EmergencyTourReason.WeatherEmergency
                 ? WeatherCancellationRefundReason
                 : OperatorCancellationRefundReason;
+            var rejectedDirectCases = new HashSet<long>();
             foreach (var (booking, payment, operation) in submitted)
             {
                 if (booking.PaymentFlow == PaymentFlow.OperatorDirect)
@@ -107,7 +110,11 @@ public static class EmergencyRefundHandoff
                         (long)Math.Round(booking.TotalAmount), (long)payment.Amount,
                         nowUtc, null, cancellationToken, piiProtector);
                     if (!caseResult.IsSuccess)
+                    {
+                        // Administrator review owns it now; it is not a submitted refund.
                         review.Add((booking, "hoàn tiền trực tiếp vượt giới hạn — cần xem xét thủ công"));
+                        rejectedDirectCases.Add(booking.Id);
+                    }
                     continue;
                 }
 
@@ -128,6 +135,8 @@ public static class EmergencyRefundHandoff
                     booking.TotalAmount, refundReason, RefundInitiator.TourOperator,
                     operatorReturnShare, returnDeadlineAtUtc, nowUtc));
             }
+
+            submitted.RemoveAll(item => rejectedDirectCases.Contains(item.Booking.Id));
         }
 
         if (review.Count > 0)
@@ -154,25 +163,42 @@ public static class EmergencyRefundHandoff
             .Where(booking => booking.TourScheduleId == decision.TourScheduleId)
             .Select(booking => booking.Id)
             .ToListAsync(cancellationToken);
-        List<Guid> keys = [.. bookingIds.Select(bookingId => DeriveIdempotencyKey(decision.CommandId, bookingId))];
-        return await dbContext.BookingCancellationOperations.AsNoTracking()
-            .CountAsync(operation => operation.ActorUserId == decision.ActorUserId
-                && keys.Contains(operation.IdempotencyKey), cancellationToken);
+        int submitted = 0;
+        foreach (long bookingId in bookingIds)
+        {
+            if (await HasSubmittedRefundAsync(dbContext, decision, bookingId, cancellationToken))
+                submitted++;
+        }
+
+        return submitted;
     }
 
-    /// <summary>Whether the committed decision submitted a refund for this booking.</summary>
-    public static Task<bool> HasSubmittedRefundAsync(
+    /// <summary>
+    /// Whether the committed decision submitted a refund for this booking: a platform Refund linked to the
+    /// decision's cancellation operation, or, for an OperatorDirect booking, its emergency DirectRefundCase.
+    /// </summary>
+    public static async Task<bool> HasSubmittedRefundAsync(
         IApplicationDbContext dbContext,
         EmergencyTourCancellationOperation decision,
         long bookingId,
         CancellationToken cancellationToken)
     {
         Guid key = DeriveIdempotencyKey(decision.CommandId, bookingId);
-        return dbContext.Refunds.AsNoTracking().AnyAsync(refund => refund.BookingId == bookingId
-            && dbContext.BookingCancellationOperations.Any(operation =>
-                operation.Id == refund.CancellationOperationId
+        long? operationId = await dbContext.BookingCancellationOperations.AsNoTracking()
+            .Where(operation => operation.BookingId == bookingId
                 && operation.ActorUserId == decision.ActorUserId
-                && operation.IdempotencyKey == key), cancellationToken);
+                && operation.IdempotencyKey == key)
+            .Select(operation => (long?)operation.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (operationId is null)
+            return false;
+
+        return await dbContext.Refunds.AsNoTracking()
+                .AnyAsync(refund => refund.CancellationOperationId == operationId, cancellationToken)
+            || await dbContext.DirectRefundCases.AsNoTracking()
+                .AnyAsync(directCase => directCase.BookingId == bookingId
+                    && directCase.SourceType == DirectRefundCase.SourceEmergencyEvent
+                    && directCase.Status != DirectRefundCase.StatusDisputed, cancellationToken);
     }
 
     private static string ComposeReviewBody(

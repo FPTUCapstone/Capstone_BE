@@ -31,13 +31,16 @@ public sealed class GetOperatorPayoutSettlementHistoryQueryHandler(
             .Where(s => s.TourOperatorUserId == operatorId);
 
         var totalCount = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderByDescending(s => s.RunDate).ThenBy(s => s.Id)
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .Select(s => new PayoutSettlementListItemDto(
-                s.Id, s.BatchId, s.BookingId, s.TourOperatorUserId, s.RunDate, s.Kind, s.PayoutAmount, s.Status, s.TransferReference))
-            .ToListAsync(cancellationToken);
+        long offset = ((long)pageNumber - 1) * pageSize;
+        List<PayoutSettlementListItemDto> items = offset > int.MaxValue
+            ? []
+            : await query
+                .OrderByDescending(s => s.RunDate).ThenBy(s => s.Id)
+                .Skip((int)offset)
+                .Take(pageSize)
+                .Select(s => new PayoutSettlementListItemDto(
+                    s.Id, s.BatchId, s.BookingId, s.TourOperatorUserId, s.RunDate, s.Kind, s.PayoutAmount, s.Status, s.TransferReference))
+                .ToListAsync(cancellationToken);
 
         return Result.Success(new PayoutSettlementsResponseDto(pageNumber, pageSize, totalCount, items));
     }

@@ -42,7 +42,7 @@ public sealed class AdminRefundsController(ISender sender) : ApiControllerBase(s
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(idempotencyKey, out Guid parsedKey))
+        if (!Guid.TryParse(idempotencyKey, out Guid parsedKey) || parsedKey == Guid.Empty)
             return Problem(title: "A valid Idempotency-Key header is required.",
                 statusCode: StatusCodes.Status400BadRequest);
 
@@ -75,7 +75,7 @@ public sealed class AdminRefundsController(ISender sender) : ApiControllerBase(s
         if (!string.Equals(request?.Action, RefundResolutionActions.Complete, StringComparison.OrdinalIgnoreCase))
             return Problem(title: $"Action must be '{RefundResolutionActions.Complete}' or '{RefundResolutionActions.Reject}'.",
                 statusCode: StatusCodes.Status400BadRequest);
-        if (!Guid.TryParse(idempotencyKey, out Guid parsedKey))
+        if (!Guid.TryParse(idempotencyKey, out Guid parsedKey) || parsedKey == Guid.Empty)
             return Problem(title: "A valid Idempotency-Key header is required.",
                 statusCode: StatusCodes.Status400BadRequest);
 

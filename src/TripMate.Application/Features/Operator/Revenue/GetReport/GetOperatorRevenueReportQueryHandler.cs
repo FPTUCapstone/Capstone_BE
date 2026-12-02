@@ -16,8 +16,11 @@ public sealed class GetOperatorRevenueReportQueryHandler(
 {
     public async Task<Result<OperatorRevenueReportResponse>> Handle(GetOperatorRevenueReportQuery request, CancellationToken ct)
     {
-        if (currentUser.UserId is not long operatorId || currentUser.Role != nameof(UserRole.TourOperator) || request.EndDate < request.StartDate)
+        if (currentUser.UserId is not long operatorId || currentUser.Role != nameof(UserRole.TourOperator))
             return Result.Failure<OperatorRevenueReportResponse>(OperatorTourErrorCodes.AccessRequired, "An active approved Tour Operator account is required.");
+
+        if (request.EndDate < request.StartDate)
+            return Result.Failure<OperatorRevenueReportResponse>(OperatorRevenueErrorCodes.InvalidDateRange, "End date must not be earlier than start date.");
 
         // P2: Validate granularity parameter
         if (!OperatorRevenueAggregator.IsValidGranularity(request.Granularity))
@@ -32,9 +35,14 @@ public sealed class GetOperatorRevenueReportQueryHandler(
             operatorId, request.StartDate, request.EndDate, request.Granularity, request.TourId, ct);
         var details = aggregate.AllTourDetails;
 
+        long offset = ((long)page - 1) * pageSize;
+        var pagedDetails = offset > int.MaxValue
+            ? []
+            : details.Skip((int)offset).Take(pageSize).ToList();
+
         return Result.Success(new OperatorRevenueReportResponse(
             aggregate.Summary, aggregate.ChartData,
-            details.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
+            pagedDetails,
             details.Count, page, pageSize,
             details.Count == 0 ? 0 : (int)Math.Ceiling(details.Count / (double)pageSize)));
     }

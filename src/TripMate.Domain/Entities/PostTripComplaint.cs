@@ -105,8 +105,12 @@ public sealed class PostTripComplaint : BaseEntity
     {
         if (Status != PostTripComplaintStatus.AwaitingTravelerResponse)
             return false;
-        if (outcome != PostTripComplaintStatus.Approved && outcome != PostTripComplaintStatus.Declined)
-            throw new ArgumentOutOfRangeException(nameof(outcome), "Traveler response outcome must be Approved or Declined.");
+        // AwaitingStaffReview: the Traveler accepted but the refund obligation could not be created,
+        // so Staff resolves the amount instead of the complaint closing without a refund.
+        if (outcome is not (PostTripComplaintStatus.Approved or PostTripComplaintStatus.Declined
+            or PostTripComplaintStatus.AwaitingStaffReview))
+            throw new ArgumentOutOfRangeException(nameof(outcome),
+                "Traveler response outcome must be Approved, Declined or AwaitingStaffReview.");
         Status = outcome;
         return true;
     }

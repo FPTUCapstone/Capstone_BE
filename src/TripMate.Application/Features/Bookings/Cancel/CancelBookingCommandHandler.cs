@@ -40,6 +40,12 @@ public sealed class CancelBookingCommandHandler(
                 "An authenticated Traveler or Tour Operator account is required.");
         }
 
+        if (request.IdempotencyKey == Guid.Empty)
+        {
+            return Result.Failure<CancelBookingResponse>(BookingCancellationErrorCodes.IdempotencyPayloadMismatch,
+                "A valid Idempotency-Key is required.");
+        }
+
         string requestHash = ComputeRequestHash(request.BookingId, actor, request.ReasonCategory, request.ReasonDetail,
             request.Confirmed);
         for (var attempt = 1; ; attempt++)

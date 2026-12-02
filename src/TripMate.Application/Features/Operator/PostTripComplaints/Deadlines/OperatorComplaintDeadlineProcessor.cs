@@ -57,22 +57,26 @@ public sealed class OperatorComplaintDeadlineProcessor(
                 if (!reconsiderationExpired && !complaint.ExpireOperatorResponse(now)) return false;
                 dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(null, "PostTripComplaintExpired",
                     Notification.PostTripComplaintRelatedEntityType, complaint.Id, now, AuditOutcome.Success));
-                dbContext.Notifications.Add(new Notification
+                string title = reconsiderationExpired
+                    ? "Đã quá hạn gửi đề xuất hoàn tiền cuối cùng"
+                    : "Khiếu nại đã quá hạn phản hồi";
+                dbContext.Notifications.Add(ExpiredNotice(complaint, complaint.TravelerUserId, title,
+                    reconsiderationExpired
+                        ? "Đơn vị điều hành không gửi lại đề xuất hoàn tiền một phần trước hạn chót."
+                        : "Đơn vị điều hành không phản hồi khiếu nại trước hạn chót. Khiếu nại đã được đóng.", now));
+                long? operatorUserId = await dbContext.Bookings.AsNoTracking()
+                    .Where(booking => booking.Id == complaint.BookingId)
+                    .Select(booking => (long?)booking.TourSchedule.Tour.OperatorUserId)
+                    .SingleOrDefaultAsync(token);
+                if (operatorUserId is long operatorId)
                 {
-                    UserId = complaint.TravelerUserId,
-                    Channel = NotificationChannel.Push,
-                    Type = "PostTripComplaintExpired",
-                    Title = reconsiderationExpired
-                        ? "Final refund proposal deadline passed"
-                        : "Complaint response deadline passed",
-                    Body = reconsiderationExpired
-                        ? "The Tour Operator did not revise the partial-refund proposal before the final deadline."
-                        : "The Tour Operator did not respond before the complaint deadline.",
-                    RelatedEntityType = Notification.PostTripComplaintRelatedEntityType,
-                    RelatedEntityId = complaint.Id,
-                    Status = NotificationStatus.Pending,
-                    CreatedAtUtc = now,
-                });
+                    dbContext.Notifications.Add(ExpiredNotice(complaint, operatorId, title,
+                        reconsiderationExpired
+                            ? $"Bạn đã không gửi lại đề xuất hoàn tiền một phần cho khiếu nại #{complaint.Id} trước hạn chót."
+                            : $"Bạn đã không phản hồi khiếu nại #{complaint.Id} trước hạn chót. Khiếu nại đã được đóng.",
+                        now));
+                }
+
                 await dbContext.SaveChangesAsync(token);
                 return true;
             }, cancellationToken);
@@ -80,4 +84,18 @@ public sealed class OperatorComplaintDeadlineProcessor(
         }
         return expired;
     }
+
+    private static Notification ExpiredNotice(PostTripComplaint complaint, long userId, string title, string body,
+        DateTimeOffset now) => new()
+        {
+            UserId = userId,
+            Channel = NotificationChannel.Push,
+            Type = "PostTripComplaintExpired",
+            Title = title,
+            Body = body,
+            RelatedEntityType = Notification.PostTripComplaintRelatedEntityType,
+            RelatedEntityId = complaint.Id,
+            Status = NotificationStatus.Pending,
+            CreatedAtUtc = now,
+        };
 }

@@ -93,19 +93,22 @@ public sealed class GetTourReviewQueueQueryHandler(IApplicationDbContext db, ICu
         }
 
         int count = await pending.CountAsync(cancellationToken);
-        var items = await pending.OrderBy(tour => tour.SubmittedAtUtc).ThenBy(tour => tour.Id)
-            .Skip((request.Page - 1) * request.PageSize).Take(request.PageSize)
-            .Select(tour => new TourReviewQueueItem(tour.Id, tour.OperatorUserId, tour.Title,
-                tour.Status.ToString(), tour.SubmittedAtUtc, tour.SubmissionNote,
-                tour.OperatorProfile.CompanyName,
-                tour.DestinationSummary,
-                tour.Category != null ? tour.Category.Name : null,
-                tour.DurationDays,
-                tour.BasePrice,
-                tour.Schedules.OrderBy(s => s.StartAtUtc).Select(s => (DateTimeOffset?)s.StartAtUtc).FirstOrDefault(),
-                tour.Schedules.OrderBy(s => s.StartAtUtc).Select(s => (int?)s.TotalCapacity).FirstOrDefault(),
-                tour.Media.Count(m => m.LifecycleStatus == TourMediaLifecycleStatus.Active && m.DeletedAtUtc == null)))
-            .ToListAsync(cancellationToken);
+        long offset = ((long)request.Page - 1) * request.PageSize;
+        List<TourReviewQueueItem> items = offset > int.MaxValue
+            ? []
+            : await pending.OrderBy(tour => tour.SubmittedAtUtc).ThenBy(tour => tour.Id)
+                .Skip((int)offset).Take(request.PageSize)
+                .Select(tour => new TourReviewQueueItem(tour.Id, tour.OperatorUserId, tour.Title,
+                    tour.Status.ToString(), tour.SubmittedAtUtc, tour.SubmissionNote,
+                    tour.OperatorProfile.CompanyName,
+                    tour.DestinationSummary,
+                    tour.Category != null ? tour.Category.Name : null,
+                    tour.DurationDays,
+                    tour.BasePrice,
+                    tour.Schedules.OrderBy(s => s.StartAtUtc).Select(s => (DateTimeOffset?)s.StartAtUtc).FirstOrDefault(),
+                    tour.Schedules.OrderBy(s => s.StartAtUtc).Select(s => (int?)s.TotalCapacity).FirstOrDefault(),
+                    tour.Media.Count(m => m.LifecycleStatus == TourMediaLifecycleStatus.Active && m.DeletedAtUtc == null)))
+                .ToListAsync(cancellationToken);
         return Result.Success(new TourReviewQueueResponse(items, request.Page, request.PageSize, count));
     }
 }

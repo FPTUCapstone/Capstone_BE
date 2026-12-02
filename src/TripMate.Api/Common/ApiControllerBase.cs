@@ -330,6 +330,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 StatusCodes.Status503ServiceUnavailable,
             TripMate.Application.Features.Operator.Revenue.Common.OperatorRevenueErrorCodes.InvalidGranularity =>
                 StatusCodes.Status400BadRequest,
+            TripMate.Application.Features.Operator.Revenue.Common.OperatorRevenueErrorCodes.InvalidDateRange =>
+                StatusCodes.Status400BadRequest,
 
             TripMate.Application.Features.Operator.Payouts.Common.OperatorPayoutErrorCodes.OperatorNotApproved =>
                 StatusCodes.Status403Forbidden,
@@ -702,7 +704,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 or NavigationErrorCodes.IdempotencyKeyPayloadMismatch
                 or NavigationErrorCodes.ItemAlreadyReached
                 or NavigationErrorCodes.TripAlreadyFinished
-                or NavigationErrorCodes.SessionCompleted => StatusCodes.Status409Conflict,
+                or NavigationErrorCodes.SessionCompleted
+                or NavigationErrorCodes.SessionInterrupted => StatusCodes.Status409Conflict,
             NavigationErrorCodes.NoNavigableItems
                 or NavigationErrorCodes.ItineraryScheduleIncomplete
                 or NavigationErrorCodes.ItemNotNavigable => StatusCodes.Status422UnprocessableEntity,
