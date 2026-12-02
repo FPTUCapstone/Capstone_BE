@@ -92,6 +92,12 @@ public sealed class ReportDeviationCommandHandler(
                 : Result.Success(response);
         }
 
+        // A session past ExpiresAtUtc is over even if nothing ran its lazy expiry yet.
+        if (session.ExpireIfDue(clock.UtcNow))
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
         if (session.EndedAtUtc.HasValue || session.FsmState == TripSession.CompletedState)
         {
             return Failure(TripAlertErrorCodes.SessionCompleted, "The navigation session has completed.");

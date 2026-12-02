@@ -120,7 +120,9 @@ public sealed class TripAlertsEndpointTests
     [Fact]
     public async Task ReportDeviation_ValidRequest_CreatesIncidentAndReturnsAlertResponse()
     {
-        await using var factory = new TripMateApiFactory();
+        // The seeded session starts at TestBaseTime and expires 6 hours later; one hour in is past the
+        // deviation cooldown of the seeded incident and inside the session window.
+        await using var factory = new TripMateApiFactory(dateTimeProviderFactory: _ => new FixedClock(TestBaseTime.AddHours(1)));
         SeedData seed = null!;
         await factory.WithDbContextAsync(async db => seed = await SeedScenarioAsync(db));
 
@@ -147,7 +149,9 @@ public sealed class TripAlertsEndpointTests
     [Fact]
     public async Task ReportDeviation_ReplaySameEventId_ReturnsSameIncident_Idempotent()
     {
-        await using var factory = new TripMateApiFactory();
+        // The seeded session starts at TestBaseTime and expires 6 hours later; one hour in is past the
+        // deviation cooldown of the seeded incident and inside the session window.
+        await using var factory = new TripMateApiFactory(dateTimeProviderFactory: _ => new FixedClock(TestBaseTime.AddHours(1)));
         SeedData seed = null!;
         await factory.WithDbContextAsync(async db => seed = await SeedScenarioAsync(db));
 
@@ -176,7 +180,9 @@ public sealed class TripAlertsEndpointTests
     [Fact]
     public async Task ReportDeviation_SameEventIdDifferentTarget_ReturnsConflict409()
     {
-        await using var factory = new TripMateApiFactory();
+        // The seeded session starts at TestBaseTime and expires 6 hours later; one hour in is past the
+        // deviation cooldown of the seeded incident and inside the session window.
+        await using var factory = new TripMateApiFactory(dateTimeProviderFactory: _ => new FixedClock(TestBaseTime.AddHours(1)));
         SeedData seed = null!;
         await factory.WithDbContextAsync(async db => seed = await SeedScenarioAsync(db));
 
@@ -201,7 +207,9 @@ public sealed class TripAlertsEndpointTests
     [Fact]
     public async Task ReportDeviation_OpenIncidentOnTarget_ReturnsExistingOpenIncident()
     {
-        await using var factory = new TripMateApiFactory();
+        // The seeded session starts at TestBaseTime and expires 6 hours later; one hour in is past the
+        // deviation cooldown of the seeded incident and inside the session window.
+        await using var factory = new TripMateApiFactory(dateTimeProviderFactory: _ => new FixedClock(TestBaseTime.AddHours(1)));
         SeedData seed = null!;
         await factory.WithDbContextAsync(async db => seed = await SeedScenarioAsync(db));
 
@@ -222,7 +230,9 @@ public sealed class TripAlertsEndpointTests
     [Fact]
     public async Task ReportDeviation_WithinCooldown5Minutes_ReturnsTooManyRequests429()
     {
-        await using var factory = new TripMateApiFactory();
+        // The seeded session starts at TestBaseTime and expires 6 hours later; one hour in is past the
+        // deviation cooldown of the seeded incident and inside the session window.
+        await using var factory = new TripMateApiFactory(dateTimeProviderFactory: _ => new FixedClock(TestBaseTime.AddHours(1)));
         SeedData seed = null!;
         await factory.WithDbContextAsync(async db => seed = await SeedScenarioAsync(db, withExistingIncident: false));
 
@@ -246,7 +256,9 @@ public sealed class TripAlertsEndpointTests
     [Fact]
     public async Task ReportDeviation_NonUtcOffset_ReturnsBadRequest()
     {
-        await using var factory = new TripMateApiFactory();
+        // The seeded session starts at TestBaseTime and expires 6 hours later; one hour in is past the
+        // deviation cooldown of the seeded incident and inside the session window.
+        await using var factory = new TripMateApiFactory(dateTimeProviderFactory: _ => new FixedClock(TestBaseTime.AddHours(1)));
         SeedData seed = null!;
         await factory.WithDbContextAsync(async db => seed = await SeedScenarioAsync(db));
 
@@ -269,7 +281,9 @@ public sealed class TripAlertsEndpointTests
     [Fact]
     public async Task EndToEnd_DemoLoop_ReportDeviation_ListAlerts_Acknowledge_VerifiesIsRead()
     {
-        await using var factory = new TripMateApiFactory();
+        // The seeded session starts at TestBaseTime and expires 6 hours later; one hour in is past the
+        // deviation cooldown of the seeded incident and inside the session window.
+        await using var factory = new TripMateApiFactory(dateTimeProviderFactory: _ => new FixedClock(TestBaseTime.AddHours(1)));
         SeedData seed = null!;
         // Seed clean session without pre-existing incidents so cooldown is not active
         await factory.WithDbContextAsync(async db => seed = await SeedScenarioAsync(db, withExistingIncident: false));

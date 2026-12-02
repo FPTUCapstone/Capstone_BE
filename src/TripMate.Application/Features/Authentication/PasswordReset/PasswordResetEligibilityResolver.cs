@@ -27,9 +27,15 @@ public sealed class PasswordResetEligibilityResolver(IApplicationDbContext dbCon
         var user = await dbContext.Users.AsNoTracking()
             .SingleOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
 
+        // A Tour Operator still onboarding can sign in (AccountEligibilityResolver) to follow review,
+        // sign the contract or read the rejection, so it must be able to recover its password too.
+        bool onboardingOperator = user?.Role == UserRole.TourOperator
+            && user.Status is (AccountStatus.PendingApproval or AccountStatus.PendingContractSignature
+                or AccountStatus.Rejected);
         if (user is null
             || user.PasswordHash is null
-            || user.Status is not (AccountStatus.Active or AccountStatus.PendingEmailVerification))
+            || (user.Status is not (AccountStatus.Active or AccountStatus.PendingEmailVerification)
+                && !onboardingOperator))
         {
             return Result.Failure<long>(AuthErrorCodes.Msg14, "Invalid or expired password reset request.");
         }
