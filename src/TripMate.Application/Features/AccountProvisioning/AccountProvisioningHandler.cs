@@ -29,6 +29,14 @@ public sealed class AccountProvisioningHandler(
     public const string VehicleRentalCategory = "Vehicle Rental";
     public static readonly string[] CommercialPoiCategories =
         [CommercialService.CategoryHotel, VehicleRentalCategory, CommercialService.CategoryRestaurant];
+    private static readonly string[] HotelPoiCategoryAliases =
+        ["hotel", "lưu trú", "khách sạn", "accommodation", "resort", "homestay"];
+    private static readonly string[] VehiclePoiCategoryAliases =
+        ["vehicle rental", "vehiclerental", "vehicle", "thuê xe", "thuê phương tiện"];
+    private static readonly string[] RestaurantPoiCategoryAliases =
+        ["restaurant", "nhà hàng", "ẩm thực", "ăn uống"];
+    private static readonly string[] AllCommercialPoiCategoryAliases =
+        [.. HotelPoiCategoryAliases, .. VehiclePoiCategoryAliases, .. RestaurantPoiCategoryAliases];
     public const string StaffCreatedAction = "Account.StaffCreated";
     public const string ProviderCreatedAction = "Account.ServiceProviderCreated";
     public const string AccountEntity = "User";
@@ -55,11 +63,12 @@ public sealed class AccountProvisioningHandler(
             return Result.Failure<IReadOnlyList<AvailableProviderPoiDto>>(ProvisioningErrors.Invalid, "Category is invalid.");
         }
 
-        var catalogCategory = category == CommercialService.CategoryVehicle ? VehicleRentalCategory : category;
+        var aliases = ResolvePoiCategoryAliases(category);
         var rows = await db.PointsOfInterest.AsNoTracking()
             .Where(poi => poi.Status == PointOfInterestStatus.Active
-                && CommercialPoiCategories.Contains(poi.Category.Name)
-                && (catalogCategory == null || poi.Category.Name == catalogCategory)
+                && ((poi.Category != null && aliases.Contains(poi.Category.Name.ToLower()))
+                    || db.CommercialServices.Any(service => service.PoiId == poi.Id
+                        && (category == null || service.ServiceCategory == category)))
                 && !db.ServiceProviders.SelectMany(provider => provider.PoiLinks)
                     .Any(link => link.PointOfInterestId == poi.Id))
             .OrderBy(poi => poi.Name).ThenBy(poi => poi.Id)
@@ -175,7 +184,8 @@ public sealed class AccountProvisioningHandler(
             {
                 pois = await db.PointsOfInterest.Where(poi => selectedIds.Contains(poi.Id)
                     && poi.Status == PointOfInterestStatus.Active
-                    && CommercialPoiCategories.Contains(poi.Category.Name)).ToListAsync(ct);
+                    && ((poi.Category != null && AllCommercialPoiCategoryAliases.Contains(poi.Category.Name.ToLower()))
+                        || db.CommercialServices.Any(service => service.PoiId == poi.Id))).ToListAsync(ct);
                 if (pois.Count != selectedIds.Length)
                 {
                     return Failure(ProvisioningErrors.InvalidPoi, "Select Active commercial points of interest.");
@@ -231,9 +241,18 @@ public sealed class AccountProvisioningHandler(
         db.Users.AsNoTracking().AnyAsync(user => user.Id == currentUser.UserId && user.Role == role
             && user.Status == AccountStatus.Active && !user.MustChangePassword, cancellationToken);
 
+    private static string[] ResolvePoiCategoryAliases(string? normalizedCategory) => normalizedCategory switch
+    {
+        CommercialService.CategoryHotel => HotelPoiCategoryAliases,
+        CommercialService.CategoryVehicle => VehiclePoiCategoryAliases,
+        CommercialService.CategoryRestaurant => RestaurantPoiCategoryAliases,
+        _ => AllCommercialPoiCategoryAliases,
+    };
+
     public static string? NormalizeCategory(string? category) => category?.Trim() switch
     {
         VehicleRentalCategory => CommercialService.CategoryVehicle,
+        "VehicleRental" => CommercialService.CategoryVehicle,
         CommercialService.CategoryVehicle => CommercialService.CategoryVehicle,
         CommercialService.CategoryHotel => CommercialService.CategoryHotel,
         CommercialService.CategoryRestaurant => CommercialService.CategoryRestaurant,
