@@ -154,6 +154,17 @@ public sealed class CreateSchedulingRequestCommandValidatorTests
     }
 
     [Fact]
+    public void Validate_WhenBudgetExceedsSqlPrecision_HasAnError()
+    {
+        var command = CreateValidCommand() with { BudgetVnd = 10_000_000_000m };
+
+        var result = _validator.Validate(command);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error => error.PropertyName == nameof(command.BudgetVnd));
+    }
+
+    [Fact]
     public void Validate_WhenTimezoneIsUnknown_PreservesTimezoneValidationError()
     {
         var command = CreateValidCommand() with { TimeZoneId = "Mars/Olympus_Mons" };

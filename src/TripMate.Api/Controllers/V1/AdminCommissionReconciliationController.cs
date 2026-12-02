@@ -80,8 +80,15 @@ public sealed class AdminCommissionReconciliationController(
         CancellationToken cancellationToken)
     {
         var command = new GenerateMonthlyCommissionStatementsCommand(body?.Period);
-        var summary = await commandHandler.HandleAsync(command, cancellationToken);
-        return Ok(summary);
+        try
+        {
+            var summary = await commandHandler.HandleAsync(command, cancellationToken);
+            return Ok(summary);
+        }
+        catch (ArgumentException ex)
+        {
+            return RequestFailure(Result.Failure(CommissionStatementErrorCodes.InvalidInput, ex.Message));
+        }
     }
 
     [HttpPost("process-overdue")]

@@ -74,28 +74,31 @@ public sealed class ProviderCommissionQueryHandler
         var size = query.PageSize is < 1 or > 100 ? 20 : query.PageSize;
 
         var totalCount = await dbQuery.CountAsync(cancellationToken);
+        long offset = ((long)page - 1) * size;
 
-        var items = await dbQuery
-            .OrderByDescending(s => s.Period)
-            .ThenByDescending(s => s.DueDate)
-            .Skip((page - 1) * size)
-            .Take(size)
-            .Select(s => new ProviderStatementItemDto(
-                s.Id,
-                s.StatementCode,
-                s.Period,
-                s.TotalRequests,
-                s.TotalActualAmount,
-                s.CommissionRate,
-                s.CommissionAmount,
-                s.IssueDate,
-                s.DueDate,
-                s.Status,
-                s.VerifiedBankTransferReference ?? s.BankTransferReference,
-                s.ReportedAtUtc,
-                s.ConfirmedAtUtc,
-                s.ReceiptNumber))
-            .ToListAsync(cancellationToken);
+        var items = offset > int.MaxValue
+            ? []
+            : await dbQuery
+                .OrderByDescending(s => s.Period)
+                .ThenByDescending(s => s.DueDate)
+                .Skip((int)offset)
+                .Take(size)
+                .Select(s => new ProviderStatementItemDto(
+                    s.Id,
+                    s.StatementCode,
+                    s.Period,
+                    s.TotalRequests,
+                    s.TotalActualAmount,
+                    s.CommissionRate,
+                    s.CommissionAmount,
+                    s.IssueDate,
+                    s.DueDate,
+                    s.Status,
+                    s.VerifiedBankTransferReference ?? s.BankTransferReference,
+                    s.ReportedAtUtc,
+                    s.ConfirmedAtUtc,
+                    s.ReceiptNumber))
+                .ToListAsync(cancellationToken);
 
         return Result<PaginatedList<ProviderStatementItemDto>>.Success(
             new PaginatedList<ProviderStatementItemDto>(items, totalCount, page, size));

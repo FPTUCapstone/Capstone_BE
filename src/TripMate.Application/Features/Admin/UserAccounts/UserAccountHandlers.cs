@@ -190,6 +190,8 @@ public sealed class ModerateUserAccountCommandHandler(IApplicationDbContext db, 
         var action = request.Lock ? AuditActionTypes.UserAccountLocked : AuditActionTypes.UserAccountUnlocked;
         var role = await UserAccountAccess.ActorRoleAsync(db, current, ct);
         if (role is null) return await Fail(UserAccountErrors.Forbidden, "Access denied.");
+        if (request.UserId <= 0)
+            return await Fail(UserAccountErrors.InvalidRequest, "A valid user id is required.");
         if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 200)
             return await Fail(UserAccountErrors.InvalidRequest, "A reason of at most 200 characters is required.");
         try
