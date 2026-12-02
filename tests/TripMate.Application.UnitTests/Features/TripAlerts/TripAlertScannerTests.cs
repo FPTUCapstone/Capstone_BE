@@ -49,6 +49,25 @@ public sealed class TripAlertScannerTests
     }
 
     [Fact]
+    public async Task Scan_AfterTheSessionExpires_ResolvesItsOpenAlerts()
+    {
+        // Audit 2026-12-02 bug #6: alerts of a session past ExpiresAtUtc stayed open forever when the
+        // session was never touched again to run its lazy expiry.
+        await using var db = TestDbContext.Create();
+        await SeedAsync(db);
+        var clock = new FakeDateTimeProvider { UtcNow = Now };
+        var scanner = new TripAlertScanner(
+            db, clock, Options.Create(new TripAlertOptions()), new NoWeatherProvider());
+        await scanner.ScanAsync(CancellationToken.None);
+        (await db.Incidents.CountAsync(incident => incident.ResolvedAtUtc == null)).Should().Be(2);
+
+        clock.UtcNow = Now.AddHours(4);
+        await scanner.ScanAsync(CancellationToken.None);
+
+        (await db.Incidents.CountAsync(incident => incident.ResolvedAtUtc == null)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task WeatherAdvisories_ReturnsModerateRainWithoutPersistingAnAlert()
     {
         await using var db = TestDbContext.Create();
