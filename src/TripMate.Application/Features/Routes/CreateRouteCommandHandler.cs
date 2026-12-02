@@ -54,7 +54,7 @@ public sealed class CreateRouteCommandHandler(IApplicationDbContext dbContext,
                 var mode = Enum.Parse<TransportMode>(request.TransportMode!);
                 if (await dbContext.RouteSegments.AnyAsync(route => route.FromPoiId == request.FromPoiId
                     && route.ToPoiId == request.ToPoiId && route.TransportMode == mode, ct))
-                    return Result.Failure<RouteDto>(RouteErrors.DuplicateRoute, "A route with these endpoints and transport mode already exists.");
+                    return Result.Failure<RouteDto>(RouteErrors.DuplicateRoute, RouteErrors.DuplicateRouteMessage);
                 var now = dateTimeProvider.UtcNow;
                 var route = RouteSegment.Create(endpoints.Single(poi => poi.Id == request.FromPoiId),
                     endpoints.Single(poi => poi.Id == request.ToPoiId), request.DistanceKm!.Value,

@@ -39,7 +39,7 @@ public sealed class GetRouteQueryHandler(IApplicationDbContext dbContext, ICurre
             .Include(item => item.FromPoi).Include(item => item.ToPoi)
             .SingleOrDefaultAsync(item => item.Id == request.Id, cancellationToken);
         return route is null
-            ? Result.Failure<RouteDto>(RouteErrors.NotFound, "The route was not found.")
+            ? Result.Failure<RouteDto>(RouteErrors.NotFound, RouteErrors.NotFoundMessage)
             : Result.Success(RouteDto.From(route) with { ConcurrencyToken = RouteConcurrencyToken.Compute(route) });
     }
 }

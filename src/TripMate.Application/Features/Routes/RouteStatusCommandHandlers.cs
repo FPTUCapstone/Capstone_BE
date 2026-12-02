@@ -22,7 +22,7 @@ public sealed class DeactivateRouteCommandHandler(IApplicationDbContext dbContex
         new RouteStatusTransition(dbContext, currentUserService, dateTimeProvider, logger).RunAsync(
             request.Id, request.ConcurrencyToken, AuditActionTypes.RouteDeactivate,
             route => route.Status == RouteStatus.Inactive
-                ? Result.Failure<RouteDto>(RouteErrors.AlreadyInactive, "The route is already Inactive.")
+                ? Result.Failure<RouteDto>(RouteErrors.AlreadyInactive, RouteErrors.AlreadyInactiveMessage)
                 : null,
             route => route.Deactivate(), cancellationToken);
 }
@@ -36,7 +36,7 @@ public sealed class ActivateRouteCommandHandler(IApplicationDbContext dbContext,
         new RouteStatusTransition(dbContext, currentUserService, dateTimeProvider, logger).RunAsync(
             request.Id, request.ConcurrencyToken, AuditActionTypes.RouteActivate,
             route => route.Status == RouteStatus.Active
-                ? Result.Failure<RouteDto>(RouteErrors.AlreadyActive, "The route is already Active.")
+                ? Result.Failure<RouteDto>(RouteErrors.AlreadyActive, RouteErrors.AlreadyActiveMessage)
                 : route.FromPoi.Status != PointOfInterestStatus.Active || route.ToPoi.Status != PointOfInterestStatus.Active
                     ? Result.Failure<RouteDto>(RouteErrors.Msg141, RouteErrors.InvalidEndpoints)
                     : null,
@@ -67,9 +67,9 @@ internal sealed class RouteStatusTransition(IApplicationDbContext dbContext,
                     if (!activeStaff) return Result.Failure<RouteDto>(RouteErrors.Msg126, RouteErrors.Forbidden);
                     var route = await dbContext.RouteSegments.Include(item => item.FromPoi).Include(item => item.ToPoi)
                         .SingleOrDefaultAsync(item => item.Id == id, ct);
-                    if (route is null) return Result.Failure<RouteDto>(RouteErrors.NotFound, "The route was not found.");
+                    if (route is null) return Result.Failure<RouteDto>(RouteErrors.NotFound, RouteErrors.NotFoundMessage);
                     if (!string.Equals(concurrencyToken, RouteConcurrencyToken.Compute(route), StringComparison.Ordinal))
-                        return Result.Failure<RouteDto>(RouteErrors.StaleVersion, "The route was changed by someone else. Reload it and try again.");
+                        return Result.Failure<RouteDto>(RouteErrors.StaleVersion, RouteErrors.StaleVersionMessage);
                     if (precheck(route) is { } rejected) return rejected;
 
                     var statusBefore = route.Status;

@@ -271,6 +271,19 @@ public class UpdateRouteEndpointTests
         properties.TryGetProperty("id", out _).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task OpenApi_MarksConcurrencyTokenRequiredForStatusActions()
+    {
+        await using var factory = new TripMateApiFactory();
+        var provider = factory.Services.GetRequiredService<ISwaggerProvider>();
+        var serialized = await provider.GetSwagger("v1").SerializeAsJsonAsync(OpenApiSpecVersion.OpenApi3_0);
+        using var json = JsonDocument.Parse(serialized);
+        var schema = json.RootElement.GetProperty("components").GetProperty("schemas").GetProperty(nameof(RouteStatusRequest));
+
+        schema.GetProperty("required").EnumerateArray().Select(value => value.GetString()).Should().BeEquivalentTo("concurrencyToken");
+        schema.GetProperty("properties").GetProperty("concurrencyToken").GetProperty("type").GetString().Should().Be("string");
+    }
+
     private static async Task<List<HttpResponseMessage>> SendAll(HttpClient client, SeedResult seed, string token) =>
     [
         await client.GetAsync($"{Path}/{seed.RouteId}"),

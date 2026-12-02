@@ -48,9 +48,9 @@ public sealed class UpdateRouteCommandHandler(IApplicationDbContext dbContext,
                 var route = await dbContext.RouteSegments.Include(item => item.FromPoi).Include(item => item.ToPoi)
                     .SingleOrDefaultAsync(item => item.Id == request.Id, ct);
                 if (route is null)
-                    return Result.Failure<RouteDto>(RouteErrors.NotFound, "The route was not found.");
+                    return Result.Failure<RouteDto>(RouteErrors.NotFound, RouteErrors.NotFoundMessage);
                 if (!string.Equals(request.ConcurrencyToken, RouteConcurrencyToken.Compute(route), StringComparison.Ordinal))
-                    return Result.Failure<RouteDto>(RouteErrors.StaleVersion, "The route was changed by someone else. Reload it and try again.");
+                    return Result.Failure<RouteDto>(RouteErrors.StaleVersion, RouteErrors.StaleVersionMessage);
 
                 var from = await ResolveEndpoint(route.FromPoi, request.FromPoiId!.Value, ct);
                 var to = await ResolveEndpoint(route.ToPoi, request.ToPoiId!.Value, ct);
@@ -66,7 +66,7 @@ public sealed class UpdateRouteCommandHandler(IApplicationDbContext dbContext,
                 var tripleChanged = from.Id != route.FromPoiId || to.Id != route.ToPoiId || mode != route.TransportMode;
                 if (tripleChanged && await dbContext.RouteSegments.AnyAsync(other => other.Id != route.Id
                     && other.FromPoiId == from.Id && other.ToPoiId == to.Id && other.TransportMode == mode, ct))
-                    return Result.Failure<RouteDto>(RouteErrors.DuplicateRoute, "A route with these endpoints and transport mode already exists.");
+                    return Result.Failure<RouteDto>(RouteErrors.DuplicateRoute, RouteErrors.DuplicateRouteMessage);
 
                 var before = Snapshot(route.FromPoiId, route.ToPoiId, route.DistanceKm, route.EstimatedDurationMinutes,
                     route.TransportMode, route.RouteNote, route.RequiresReview);
