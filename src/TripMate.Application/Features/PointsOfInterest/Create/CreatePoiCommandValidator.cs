@@ -9,6 +9,7 @@ public sealed class CreatePoiCommandValidator : AbstractValidator<CreatePoiComma
     public CreatePoiCommandValidator()
     {
         RuleFor(command => command.Name)
+            .Cascade(CascadeMode.Stop)
             .NotEmpty()
             .Must(name => IsWithinTrimmedLength(name, PointOfInterest.NameMaxLength))
             .WithMessage(
@@ -38,11 +39,13 @@ public sealed class CreatePoiCommandValidator : AbstractValidator<CreatePoiComma
             .WithMessage("Indoor/outdoor must be Indoor, Outdoor, or Mixed.");
 
         RuleFor(command => command.AverageVisitDurationMinutes)
-            .GreaterThan(0)
+            .InclusiveBetween(1, 1_440)
             .When(command => command.AverageVisitDurationMinutes.HasValue);
 
         RuleForEach(command => command.TagIds).GreaterThan(0);
         RuleFor(command => command.TagIds)
+            .Must(tagIds => tagIds is null || tagIds.Count <= 20)
+            .WithMessage("At most 20 tags are allowed.")
             .Must(tagIds => tagIds is null || tagIds.Distinct().Count() == tagIds.Count)
             .WithMessage("Tag IDs must be distinct.");
 

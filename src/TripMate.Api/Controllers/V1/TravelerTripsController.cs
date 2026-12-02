@@ -74,7 +74,8 @@ public sealed class TravelerTripsController(
             return HandleFailure(NotSignedIn());
         }
 
-        if (!long.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var recordId))
+        if (!long.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var recordId)
+            || recordId <= 0)
         {
             return HandleFailure(Result.Failure(
                 TripHistoryErrorCodes.InvalidRecord,

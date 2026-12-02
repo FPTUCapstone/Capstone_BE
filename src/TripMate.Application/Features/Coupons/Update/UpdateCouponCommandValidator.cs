@@ -22,6 +22,10 @@ public sealed class UpdateCouponCommandValidator : AbstractValidator<UpdateCoupo
             .WithMessage("The coupon end time must be in the future.");
         RuleFor(command => command.UsageLimit).GreaterThan(0).When(command => command.UsageLimit.HasValue);
         RuleFor(command => command.UsageLimitPerUser).GreaterThan(0).When(command => command.UsageLimitPerUser.HasValue);
+        RuleFor(command => command)
+            .Must(command => !command.UsageLimit.HasValue || !command.UsageLimitPerUser.HasValue
+                || command.UsageLimitPerUser.Value <= command.UsageLimit.Value)
+            .WithMessage("Per-user usage limit cannot exceed the total usage limit.");
         RuleFor(command => command.ApplicableTourIds).NotNull().NotEmpty()
             .Must(ids => ids is not null && ids.Distinct().Count() == ids.Count);
         RuleForEach(command => command.ApplicableTourIds).GreaterThan(0);

@@ -43,13 +43,16 @@ public sealed class GetOperatorRefundsQueryHandler(IApplicationDbContext dbConte
         }
 
         int totalCount = await query.CountAsync(cancellationToken);
-        List<OperatorRefundListItemDto> items = await query
-            .OrderByDescending(refund => refund.RequestedAtUtc).ThenBy(refund => refund.Id)
-            .Skip((pageNumber - 1) * pageSize).Take(pageSize)
-            .Select(refund => new OperatorRefundListItemDto(refund.Id, refund.BookingId, refund.Booking.BookingCode,
-                refund.Amount, refund.Status.ToString(), refund.OperatorReturnShare, refund.ReturnDeadlineAtUtc,
-                refund.RequestedAtUtc))
-            .ToListAsync(cancellationToken);
+        long offset = ((long)pageNumber - 1) * pageSize;
+        List<OperatorRefundListItemDto> items = offset > int.MaxValue
+            ? []
+            : await query
+                .OrderByDescending(refund => refund.RequestedAtUtc).ThenBy(refund => refund.Id)
+                .Skip((int)offset).Take(pageSize)
+                .Select(refund => new OperatorRefundListItemDto(refund.Id, refund.BookingId, refund.Booking.BookingCode,
+                    refund.Amount, refund.Status.ToString(), refund.OperatorReturnShare, refund.ReturnDeadlineAtUtc,
+                    refund.RequestedAtUtc))
+                .ToListAsync(cancellationToken);
 
         return Result.Success(new OperatorRefundsResponseDto(pageNumber, pageSize, totalCount, items));
     }

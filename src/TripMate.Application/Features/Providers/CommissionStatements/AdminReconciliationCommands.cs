@@ -76,6 +76,14 @@ public sealed class AdminReconciliationCommandHandler
                 "A valid staff user is required to confirm receipt.");
         }
 
+        var normalizedNotes = string.IsNullOrWhiteSpace(command.Notes) ? null : command.Notes.Trim();
+        if (normalizedNotes is { Length: > 500 })
+        {
+            return Result<ReconciliationStatementItemDto>.Failure(
+                CommissionStatementErrorCodes.InvalidInput,
+                "Reconciliation notes cannot exceed 500 characters.");
+        }
+
         var statement = await _context.ServiceCommissionStatements
             .Include(s => s.Provider)
             .FirstOrDefaultAsync(s => s.Id == command.StatementId, cancellationToken);
@@ -149,11 +157,10 @@ public sealed class AdminReconciliationCommandHandler
                 ReportedBankTransferReference = statement.BankTransferReference,
                 VerifiedBankTransferReference = verifiedReference,
                 command.ReceivedAmountVnd,
-                command.Notes,
+                Notes = normalizedNotes,
             }));
 
         _context.AuditLogs.Add(audit);
-
         await _context.SaveChangesAsync(cancellationToken);
 
         var dto = new ReconciliationStatementItemDto(
