@@ -13,6 +13,7 @@ public sealed class DirectRefundCase : BaseEntity
     public const string SourcePolicyCancellation = "PolicyCancellation";
     public const string SourceToCancellation = "ToCancellation";
     public const string SourceEmergencyEvent = "EmergencyEvent";
+    public const string SourceLatePayment = "LatePayment";
     public const string SourcePostTripComplaint = "PostTripComplaint";
 
     public const string StatusAwaitingRecipient = "AwaitingRecipient";
