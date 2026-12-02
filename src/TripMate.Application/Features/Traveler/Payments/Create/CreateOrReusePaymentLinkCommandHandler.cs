@@ -52,7 +52,7 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
             {
                 dbContext.ClearTrackedEntities();
             }
-            catch (DbUpdateException)
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
             {
                 dbContext.ClearTrackedEntities();
                 return Result.Failure<CreatePaymentLinkResponse>(
