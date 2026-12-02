@@ -26,6 +26,11 @@ public static class RouteErrors
     public const string Updated = "Route updated successfully.";
     public const string NotFound = "Routes.NotFound";
     public const string StaleVersion = "Routes.StaleVersion";
+    public const string NotFoundMessage = "The route was not found.";
+    public const string StaleVersionMessage = "The route was changed by someone else. Reload it and try again.";
+    public const string DuplicateRouteMessage = "A route with these endpoints and transport mode already exists.";
+    public const string AlreadyActiveMessage = "The route is already Active.";
+    public const string AlreadyInactiveMessage = "The route is already Inactive.";
     public const string AlreadyActive = "Routes.AlreadyActive";
     public const string AlreadyInactive = "Routes.AlreadyInactive";
     public const string InvalidEndpoints = "Select two different Active points of interest.";
