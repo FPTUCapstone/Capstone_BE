@@ -143,6 +143,34 @@ public class PasswordResetEligibilityResolverTests
         rejectedResult.IsSuccess.Should().BeTrue();
     }
 
+    [Theory(DisplayName = "Audit 2026-12-02 bug #10: an onboarding TourOperator who can sign in can also reset the password")]
+    [InlineData(AccountStatus.PendingApproval)]
+    [InlineData(AccountStatus.PendingContractSignature)]
+    [InlineData(AccountStatus.Rejected)]
+    public async Task OnboardingTourOperator_IsEligible(AccountStatus status)
+    {
+        var user = CreateUser("onboarding-op@example.com", status, UserRole.TourOperator);
+
+        var result = await _resolver.ResolveEligibleLocalPasswordAccountAsync(
+            "onboarding-op@example.com", CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(user.Id);
+    }
+
+    [Theory(DisplayName = "Onboarding statuses stay ineligible for roles that cannot sign in with them")]
+    [InlineData(AccountStatus.PendingApproval)]
+    [InlineData(AccountStatus.Rejected)]
+    public async Task OnboardingStatusOnTraveler_IsIneligible(AccountStatus status)
+    {
+        CreateUser("odd-traveler@example.com", status);
+
+        var result = await _resolver.ResolveEligibleLocalPasswordAccountAsync(
+            "odd-traveler@example.com", CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+    }
+
     [Fact(DisplayName = "PLAN-ELIG-08: email matching is case-insensitive and trims input")]
     public async Task EmailNormalization_IsApplied()
     {
