@@ -26,6 +26,8 @@ public sealed class CreateRouteCommandValidator : AbstractValidator<CreateRouteC
             .WithMessage(RouteErrors.InvalidNumbers).WithErrorCode(RouteErrors.Msg143);
         RuleFor(command => command.EstimatedDurationMinutes).GreaterThan(0).When(command => command.EstimatedDurationMinutes.HasValue)
             .WithMessage(RouteErrors.InvalidNumbers).WithErrorCode(RouteErrors.Msg143);
+        RuleFor(command => command.EstimatedDurationMinutes).LessThanOrEqualTo(14_400).When(command => command.EstimatedDurationMinutes > 0)
+            .WithMessage("Estimated duration must be at most 14,400 minutes.").WithErrorCode(RouteErrors.InvalidInput);
         RuleFor(command => command.DistanceKm)
             .Must(value => value <= RouteSegment.MaximumDistanceKm && decimal.Round(value!.Value, 2) == value)
             .When(command => command.DistanceKm > 0)

@@ -28,6 +28,8 @@ public sealed class AmendPostTripComplaintEvidenceCommandHandler(
     {
         if (currentUser.UserId is not long travelerId || currentUser.Role != nameof(UserRole.Traveler))
             return Result.Failure<AmendPostTripComplaintEvidenceResponse>(PostTripComplaintErrorCodes.Unauthorized, "Traveler access is required.");
+        if (request.IdempotencyKey == Guid.Empty)
+            return Result.Failure<AmendPostTripComplaintEvidenceResponse>(PostTripComplaintErrorCodes.InvalidInput, "A valid Idempotency-Key is required.");
         Result validation = ValidateUploads(request.Evidence);
         if (validation.IsFailure)
             return Result.Failure<AmendPostTripComplaintEvidenceResponse>(validation.ErrorCode!, validation.ErrorMessage!);

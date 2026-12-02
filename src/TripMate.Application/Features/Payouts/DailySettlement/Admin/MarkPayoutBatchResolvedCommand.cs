@@ -29,7 +29,7 @@ public sealed class MarkPayoutBatchResolvedCommandHandler(
         if (currentUserService.UserId is null || currentUserService.Role != nameof(UserRole.Administrator))
             return Result.Failure<DailyPayoutBatchActionResponseDto>(DailyPayoutErrorCodes.Forbidden, DailyPayoutErrorCodes.ForbiddenMessage);
 
-        if (string.IsNullOrWhiteSpace(request.Reason))
+        if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 1000)
             return Result.Failure<DailyPayoutBatchActionResponseDto>(
                 DailyPayoutErrorCodes.ResolutionReasonRequired, DailyPayoutErrorCodes.ResolutionReasonRequiredMessage);
 
@@ -51,7 +51,15 @@ public sealed class MarkPayoutBatchResolvedCommandHandler(
             AuditEntityTypes.PayoutBatch, batch.Id, now, AuditOutcome.Success,
             afterData: System.Text.Json.JsonSerializer.Serialize(new { Reason = reason })));
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure<DailyPayoutBatchActionResponseDto>(
+                DailyPayoutErrorCodes.NotFailed, DailyPayoutErrorCodes.NotFailedMessage);
+        }
 
         return Result.Success(new DailyPayoutBatchActionResponseDto(batch.Id, batch.Status, now));
     }

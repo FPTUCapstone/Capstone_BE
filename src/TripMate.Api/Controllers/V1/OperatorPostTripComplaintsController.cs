@@ -58,7 +58,7 @@ public sealed class OperatorPostTripComplaintsController(ISender sender) : ApiCo
     public async Task<IActionResult> Respond(long complaintId, RespondToPostTripComplaintRequest request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(idempotencyKey, out Guid key))
+        if (!Guid.TryParse(idempotencyKey, out Guid key) || key == Guid.Empty)
             return Problem(title: "A valid Idempotency-Key header is required.", statusCode: StatusCodes.Status400BadRequest);
         if (request.Action is null || !Enum.IsDefined(request.Action.Value))
             return Problem(title: "A valid complaint response action is required.", statusCode: StatusCodes.Status400BadRequest);

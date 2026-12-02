@@ -93,7 +93,10 @@ public sealed class GetPayoutSettlementsQueryHandler(
         }
 
         var totalCount = combined.Count;
-        var items = combined.Skip((pageNumber - 1) * pageSize).Take(pageSize).ToList();
+        long offset = ((long)pageNumber - 1) * pageSize;
+        var items = offset > int.MaxValue
+            ? []
+            : combined.Skip((int)offset).Take(pageSize).ToList();
 
         return Result.Success(new PayoutSettlementsResponseDto(pageNumber, pageSize, totalCount, items));
     }

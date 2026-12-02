@@ -37,6 +37,25 @@ public sealed class GetOperatorRevenueReportQueryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_EndDateBeforeStartDate_ReturnsInvalidDateRangeError()
+    {
+        await using var db = TestDbContext.Create();
+        var operatorUser = await SeedApprovedOperatorAsync(db, 7);
+        var handler = new GetOperatorRevenueReportQueryHandler(db, new FakeCurrentUserService
+        {
+            UserId = operatorUser.Id,
+            Role = nameof(UserRole.TourOperator),
+        }, new OperatorRevenueAggregator(db));
+
+        var result = await handler.Handle(
+            new GetOperatorRevenueReportQuery(End, Start, "monthly"),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(OperatorRevenueErrorCodes.InvalidDateRange);
+    }
+
+    [Fact]
     public async Task Handle_WithRefundsAcrossMultipleTours_DistributesRefundedAmountPerTourAndPeriod()
     {
         await using var db = TestDbContext.Create();

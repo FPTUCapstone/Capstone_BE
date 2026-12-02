@@ -50,14 +50,17 @@ public sealed class GetAdminRefundsQueryHandler(IApplicationDbContext dbContext,
         }
 
         int totalCount = await query.CountAsync(cancellationToken);
-        List<AdminRefundListItemDto> items = await query
-            .OrderByDescending(refund => refund.RequestedAtUtc).ThenBy(refund => refund.Id)
-            .Skip((pageNumber - 1) * pageSize).Take(pageSize)
-            .Select(refund => new AdminRefundListItemDto(refund.Id, refund.BookingId, refund.Booking.BookingCode,
-                refund.Booking.TourSchedule.Tour.OperatorUserId, refund.Amount, refund.Status.ToString(),
-                refund.ReturnDeadlineAtUtc, refund.ReturnReference, refund.ReturnReportedAtUtc, refund.AttemptCount,
-                refund.LastErrorCode, refund.RequestedAtUtc))
-            .ToListAsync(cancellationToken);
+        long offset = ((long)pageNumber - 1) * pageSize;
+        List<AdminRefundListItemDto> items = offset > int.MaxValue
+            ? []
+            : await query
+                .OrderByDescending(refund => refund.RequestedAtUtc).ThenBy(refund => refund.Id)
+                .Skip((int)offset).Take(pageSize)
+                .Select(refund => new AdminRefundListItemDto(refund.Id, refund.BookingId, refund.Booking.BookingCode,
+                    refund.Booking.TourSchedule.Tour.OperatorUserId, refund.Amount, refund.Status.ToString(),
+                    refund.ReturnDeadlineAtUtc, refund.ReturnReference, refund.ReturnReportedAtUtc, refund.AttemptCount,
+                    refund.LastErrorCode, refund.RequestedAtUtc))
+                .ToListAsync(cancellationToken);
 
         return Result.Success(new AdminRefundsResponseDto(pageNumber, pageSize, totalCount, items));
     }

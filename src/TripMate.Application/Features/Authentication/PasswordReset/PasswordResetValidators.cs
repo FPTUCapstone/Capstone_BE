@@ -22,8 +22,8 @@ public class ConfirmPasswordResetCommandValidator : AbstractValidator<ConfirmPas
         RuleFor(x => x.Code)
             .Cascade(CascadeMode.Stop)
             .NotEmpty().WithErrorCode(AuthErrorCodes.Msg01).WithMessage("Code is required.")
-            .Length(6).WithErrorCode(AuthErrorCodes.Msg14).WithMessage("Invalid verification code.")
-            .Matches(@"^[0-9]{6}$").WithErrorCode(AuthErrorCodes.Msg14).WithMessage("Invalid verification code.");
+            .Must(code => code is not null && code.Trim().Length == 6 && code.Trim().All(char.IsAsciiDigit))
+            .WithErrorCode(AuthErrorCodes.Msg14).WithMessage("Invalid verification code.");
 
         RuleFor(x => x.NewPassword).ApplyPasswordPolicy();
     }

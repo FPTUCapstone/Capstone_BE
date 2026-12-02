@@ -42,9 +42,15 @@ public sealed class CommissionStatementService : ICommissionStatementService
         if (!string.IsNullOrWhiteSpace(targetPeriod))
         {
             var parts = targetPeriod.Trim().Split('-');
-            if (parts.Length != 2 || !int.TryParse(parts[0], out targetYear) || !int.TryParse(parts[1], out targetMonth) || targetMonth < 1 || targetMonth > 12)
+            if (parts.Length != 2
+                || parts[0].Length != 4
+                || parts[1].Length != 2
+                || !int.TryParse(parts[0], out targetYear)
+                || !int.TryParse(parts[1], out targetMonth)
+                || targetYear is < 2000 or > 2100
+                || targetMonth is < 1 or > 12)
             {
-                throw new ArgumentException("Invalid target period format. Expected YYYY-MM.", nameof(targetPeriod));
+                throw new ArgumentException("Invalid target period format. Expected YYYY-MM with year between 2000 and 2100.", nameof(targetPeriod));
             }
             period = $"{targetYear:D4}-{targetMonth:D2}";
         }
