@@ -17,11 +17,18 @@ public sealed class UpdateTravelerPreferencesCommandValidator
     /// <summary>Longest catalogue name (POI category, NVARCHAR(100)).</summary>
     private const int MaxInterestKeyLength = 100;
 
+    /// <summary>Upper bound on raw list length to reject duplicate-flooded payloads.</summary>
+    private const int MaxRawPreferenceItems = 50;
+
     public UpdateTravelerPreferencesCommandValidator()
     {
         RuleFor(command => command.TravelerUserId).GreaterThan(0);
 
         RuleFor(command => command.Interests)
+            .Cascade(CascadeMode.Stop)
+            .Must(items => items is null || items.Count <= MaxRawPreferenceItems)
+            .WithErrorCode(TravelerPreferenceErrors.TooManyInterests)
+            .WithMessage(TravelerPreferenceErrors.TooManyInterests)
             .Must(BeWellFormedInterestValues)
             .WithErrorCode(TravelerPreferenceErrors.InvalidOption)
             .WithMessage(TravelerPreferenceErrors.InvalidOption)
@@ -46,6 +53,9 @@ public sealed class UpdateTravelerPreferencesCommandValidator
 
         RuleFor(command => command.FoodPreferences)
             .Cascade(CascadeMode.Stop)
+            .Must(items => items is null || items.Count <= MaxRawPreferenceItems)
+            .WithErrorCode(TravelerPreferenceErrors.InvalidOption)
+            .WithMessage(TravelerPreferenceErrors.InvalidOption)
             .Must(BeKnownFoodKeys)
             .WithErrorCode(TravelerPreferenceErrors.InvalidOption)
             .WithMessage(TravelerPreferenceErrors.InvalidOption)

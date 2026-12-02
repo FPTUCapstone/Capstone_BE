@@ -162,4 +162,67 @@ public sealed class CommissionReconciliationTests
         pageOne.Value.Items.Should().ContainSingle().Which.StatementId.Should().Be(second.Id);
         pageTwo.Value.Items.Should().ContainSingle().Which.StatementId.Should().Be(first.Id);
     }
+
+    [Fact]
+    public async Task Reconciling_issued_statement_without_payment_report_is_rejected()
+    {
+        var (context, staff, provider, _) = SetupReconciliationEnvironment();
+        var issuedStatement = ServiceCommissionStatement.Create(
+            "STMT-202611-P0015", provider.Id, "2026-11", 2, 200000m, 20000m,
+            DateOnly.Parse("2026-12-01"), DateOnly.Parse("2026-12-08"));
+        context.ServiceCommissionStatements.Add(issuedStatement);
+        await context.SaveChangesAsync();
+
+        var commandHandler = new AdminReconciliationCommandHandler(context, new CommissionStatementService(context));
+        var result = await commandHandler.HandleAsync(new ConfirmCommissionReceiptCommand(issuedStatement.Id, staff.Id));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(CommissionStatementErrorCodes.InvalidState);
+    }
+
+    [Fact]
+    public async Task Reconciling_with_overlong_notes_returns_invalid_input()
+    {
+        var (context, staff, _, statement) = SetupReconciliationEnvironment();
+        var commandHandler = new AdminReconciliationCommandHandler(context, new CommissionStatementService(context));
+
+        var result = await commandHandler.HandleAsync(
+            new ConfirmCommissionReceiptCommand(statement.Id, staff.Id, new string('n', 501)));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(CommissionStatementErrorCodes.InvalidInput);
+    }
+
+    [Fact]
+    public async Task Reporting_payment_with_overlong_reference_returns_invalid_input_instead_of_throwing()
+    {
+        var (context, _, provider, _) = SetupReconciliationEnvironment();
+        var issuedStatement = ServiceCommissionStatement.Create(
+            "STMT-202611-P0016", provider.Id, "2026-11", 1, 100000m, 10000m,
+            DateOnly.Parse("2026-12-01"), DateOnly.Parse("2026-12-08"));
+        context.ServiceCommissionStatements.Add(issuedStatement);
+        await context.SaveChangesAsync();
+
+        var reportHandler = new ReportCommissionPaymentCommandHandler(context);
+        var result = await reportHandler.HandleAsync(
+            new ReportCommissionPaymentCommand(issuedStatement.Id, 100, new string('R', ServiceCommissionStatement.BankTransferReferenceMaxLength + 1)));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(CommissionStatementErrorCodes.InvalidInput);
+    }
+
+    [Theory]
+    [InlineData("2026/11")]
+    [InlineData("2026-13")]
+    [InlineData("0000-01")]
+    [InlineData("10000-01")]
+    public async Task GenerateStatementsAsync_with_invalid_period_or_year_throws_argument_exception(string period)
+    {
+        var (context, _, _, _) = SetupReconciliationEnvironment();
+        var service = new CommissionStatementService(context);
+
+        var act = () => service.GenerateStatementsAsync(period);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
 }

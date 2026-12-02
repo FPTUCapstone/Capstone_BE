@@ -25,11 +25,11 @@ public sealed class RegisterPushDeviceCommandHandler(
             ct => Register(request, ct),
             cancellationToken);
 
-    /// <summary>Travelers and active, approved Tour Operators; never administration roles.</summary>
+    /// <summary>Active Travelers and active, approved Tour Operators; never administration roles.</summary>
     private async Task<bool> CanReceivePushAsync(User user, CancellationToken cancellationToken) =>
         user.Role switch
         {
-            UserRole.Traveler => true,
+            UserRole.Traveler => user.Status == AccountStatus.Active,
             UserRole.TourOperator => user.Status == AccountStatus.Active
                 && await dbContext.OperatorProfiles.AnyAsync(
                     profile => profile.UserId == user.Id

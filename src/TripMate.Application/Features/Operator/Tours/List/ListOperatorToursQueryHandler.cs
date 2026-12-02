@@ -46,35 +46,38 @@ public sealed class ListOperatorToursQueryHandler(
 
         DateTimeOffset now = clock.UtcNow;
         int totalCount = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderByDescending(tour => tour.UpdatedAtUtc)
-            .ThenByDescending(tour => tour.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(tour => new OperatorTourListItemDto(
-                tour.Id,
-                tour.Title,
-                tour.Status.ToString(),
-                tour.BasePrice,
-                tour.DurationDays,
-                tour.VersionNo,
-                tour.UpdatedAtUtc,
-                tour.Schedules
-                    .Where(schedule => schedule.Status == TourScheduleStatus.Scheduled && schedule.StartAtUtc > now)
-                    .OrderBy(schedule => schedule.StartAtUtc)
-                    .Select(schedule => (DateTimeOffset?)schedule.StartAtUtc)
-                    .FirstOrDefault(),
-                tour.DestinationSummary)
-            {
-                PublishedAtUtc = tour.PublishedAtUtc,
-                UpcomingDepartureCount = tour.Schedules.Count(schedule =>
-                    schedule.Status == TourScheduleStatus.Scheduled && schedule.StartAtUtc > now),
-                CompletedDepartureCount = tour.Schedules.Count(schedule =>
-                    schedule.Status == TourScheduleStatus.Completed
-                    || (schedule.Status == TourScheduleStatus.Scheduled && schedule.EndAtUtc <= now)),
-                TotalDepartureCount = tour.Schedules.Count,
-            })
-            .ToListAsync(cancellationToken);
+        long offset = ((long)page - 1) * pageSize;
+        List<OperatorTourListItemDto> items = offset > int.MaxValue
+            ? []
+            : await query
+                .OrderByDescending(tour => tour.UpdatedAtUtc)
+                .ThenByDescending(tour => tour.Id)
+                .Skip((int)offset)
+                .Take(pageSize)
+                .Select(tour => new OperatorTourListItemDto(
+                    tour.Id,
+                    tour.Title,
+                    tour.Status.ToString(),
+                    tour.BasePrice,
+                    tour.DurationDays,
+                    tour.VersionNo,
+                    tour.UpdatedAtUtc,
+                    tour.Schedules
+                        .Where(schedule => schedule.Status == TourScheduleStatus.Scheduled && schedule.StartAtUtc > now)
+                        .OrderBy(schedule => schedule.StartAtUtc)
+                        .Select(schedule => (DateTimeOffset?)schedule.StartAtUtc)
+                        .FirstOrDefault(),
+                    tour.DestinationSummary)
+                {
+                    PublishedAtUtc = tour.PublishedAtUtc,
+                    UpcomingDepartureCount = tour.Schedules.Count(schedule =>
+                        schedule.Status == TourScheduleStatus.Scheduled && schedule.StartAtUtc > now),
+                    CompletedDepartureCount = tour.Schedules.Count(schedule =>
+                        schedule.Status == TourScheduleStatus.Completed
+                        || (schedule.Status == TourScheduleStatus.Scheduled && schedule.EndAtUtc <= now)),
+                    TotalDepartureCount = tour.Schedules.Count,
+                })
+                .ToListAsync(cancellationToken);
         return Result.Success(new OperatorTourListResponse(items, page, pageSize, totalCount));
     }
 

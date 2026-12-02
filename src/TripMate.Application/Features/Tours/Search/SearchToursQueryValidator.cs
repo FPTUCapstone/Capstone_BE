@@ -97,7 +97,7 @@ public sealed class SearchToursQueryValidator : AbstractValidator<SearchToursQue
             .WithName(query => nameof(query.DepartureDate))
             .WithMessage("Legacy departureDate cannot be combined with startDate or endDate.");
         RuleFor(query => query.DurationDays)
-            .GreaterThanOrEqualTo(1)
+            .InclusiveBetween(1, 365)
             .When(query => query.DurationDays.HasValue);
         RuleFor(query => query.MinimumRating)
             .InclusiveBetween(1, 5)

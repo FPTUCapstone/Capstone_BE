@@ -31,6 +31,13 @@ public sealed class ReportCommissionPaymentCommandHandler
                 "Bank transfer reference is required.");
         }
 
+        if (command.BankTransferReference.Trim().Length > ServiceCommissionStatement.BankTransferReferenceMaxLength)
+        {
+            return Result<ProviderStatementItemDto>.Failure(
+                CommissionStatementErrorCodes.InvalidInput,
+                $"Bank transfer reference cannot exceed {ServiceCommissionStatement.BankTransferReferenceMaxLength} characters.");
+        }
+
         var provider = await _context.ServiceProviders
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.UserId == command.CurrentUserId, cancellationToken);
@@ -78,7 +85,16 @@ public sealed class ReportCommissionPaymentCommandHandler
         var nowUtc = DateTimeOffset.UtcNow;
         statement.ReportPayment(command.BankTransferReference, nowUtc);
 
-        await _context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result<ProviderStatementItemDto>.Failure(
+                CommissionStatementErrorCodes.InvalidState,
+                "The statement was modified concurrently. Please reload and try again.");
+        }
 
         var dto = new ProviderStatementItemDto(
             statement.Id,

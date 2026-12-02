@@ -125,6 +125,11 @@ public sealed class ServiceCommissionStatement : BaseEntity
             throw new InvalidOperationException("Statement is already marked as Paid.");
         }
 
+        if (Status is not (StatusPaymentReported or StatusOverdue))
+        {
+            throw new InvalidOperationException($"Cannot confirm receipt when statement status is {Status}. Statement must be PaymentReported or Overdue.");
+        }
+
         if (!string.IsNullOrWhiteSpace(verifiedBankReference))
         {
             var normalizedReference = verifiedBankReference.Trim();

@@ -326,6 +326,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 StatusCodes.Status503ServiceUnavailable,
             TripMate.Application.Features.Operator.Revenue.Common.OperatorRevenueErrorCodes.InvalidGranularity =>
                 StatusCodes.Status400BadRequest,
+            TripMate.Application.Features.Operator.Revenue.Common.OperatorRevenueErrorCodes.InvalidDateRange =>
+                StatusCodes.Status400BadRequest,
 
             TripMate.Application.Features.Operator.Payouts.Common.OperatorPayoutErrorCodes.OperatorNotApproved =>
                 StatusCodes.Status403Forbidden,

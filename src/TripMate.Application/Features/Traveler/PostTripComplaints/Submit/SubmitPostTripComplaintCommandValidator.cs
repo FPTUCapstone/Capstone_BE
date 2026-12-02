@@ -12,6 +12,6 @@ public sealed class SubmitPostTripComplaintCommandValidator : AbstractValidator<
         RuleFor(command => command.IdempotencyKey).NotEmpty();
         RuleFor(command => command.ReasonDetail).Must(value => !string.IsNullOrWhiteSpace(value))
             .MaximumLength(PostTripComplaint.ReasonDetailMaxLength);
-        RuleFor(command => command.Evidence).NotNull().Must(items => items.Count <= 5);
+        RuleFor(command => command.Evidence).Cascade(CascadeMode.Stop).NotNull().Must(items => items.Count <= 5);
     }
 }
