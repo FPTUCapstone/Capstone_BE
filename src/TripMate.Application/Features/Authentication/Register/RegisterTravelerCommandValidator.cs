@@ -23,7 +23,9 @@ public class RegisterTravelerCommandValidator : AbstractValidator<RegisterTravel
         When(x => !string.IsNullOrWhiteSpace(x.PhoneNumber), () =>
         {
             RuleFor(x => x.PhoneNumber)
-                .Matches(@"^0\d{9}$").WithErrorCode(AuthErrorCodes.Msg04).WithMessage("Invalid phone number. Phone number must be 10 digits starting with 0.");
+                .Must(phone => System.Text.RegularExpressions.Regex.IsMatch(phone!.Trim(), @"\A0\d{9}\z"))
+                .WithErrorCode(AuthErrorCodes.Msg04)
+                .WithMessage("Invalid phone number. Phone number must be 10 digits starting with 0.");
         });
 
         RuleFor(x => x.AcceptedTerms)

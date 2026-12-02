@@ -52,6 +52,68 @@ public sealed class RespondToPartialRefundProposalCommandHandlerTests
     }
 
     [Fact]
+    public async Task Accept_OperatorDirect_CreatesDirectRefundCaseAndApproves()
+    {
+        await using var db = CreateDbContext();
+        SeedOperatorDirectBooking(db);
+        var (store, refunds, handler) = Arrange(db, BeforeDeadline);
+
+        var result = await handler.Handle(Command(PartialRefundDecision.Accept), CancellationToken.None);
+
+        result.Value.Status.Should().Be(nameof(PostTripComplaintStatus.Approved));
+        store.Get(ComplaintId).Status.Should().Be(PostTripComplaintStatus.Approved);
+        var directCase = await db.DirectRefundCases.SingleAsync();
+        directCase.SourceType.Should().Be(DirectRefundCase.SourcePostTripComplaint);
+        directCase.RefundAmountVnd.Should().Be((long)ProposedAmount);
+        refunds.Created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Accept_OperatorDirect_WhenRefundCaseIsRejected_RoutesToStaffReviewInsteadOfApproving()
+    {
+        // Audit 2026-12-02 bug #1: a rejected DirectRefundCase used to leave the complaint Approved with
+        // no refund obligation at all.
+        await using var db = CreateDbContext();
+        SeedOperatorDirectBooking(db);
+        db.DirectRefundCases.Add(DirectRefundCase.Create(BookingId, DirectRefundCase.SourcePostTripComplaint,
+            100_000L, 1_000_000L, BeforeDeadline.AddDays(-1), ComplaintId));
+        await db.SaveChangesAsync();
+        var (store, refunds, handler) = Arrange(db, BeforeDeadline);
+
+        var result = await handler.Handle(Command(PartialRefundDecision.Accept), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(new RespondToPartialRefundProposalResponse(ComplaintId,
+            nameof(PostTripComplaintStatus.AwaitingStaffReview), null, BeforeDeadline));
+        store.Get(ComplaintId).Status.Should().Be(PostTripComplaintStatus.AwaitingStaffReview);
+        (await db.DirectRefundCases.CountAsync()).Should().Be(1);
+        refunds.Created.Should().BeEmpty();
+        var notifications = await db.Notifications.ToListAsync();
+        notifications.Select(n => n.UserId).Should().BeEquivalentTo([TravelerId, OperatorId]);
+        notifications.Should().OnlyContain(n =>
+            n.Type == Notification.PartialRefundAcceptanceUnderStaffReviewType
+            && n.RelatedEntityId == ComplaintId);
+    }
+
+    [Fact]
+    public async Task Accept_WhenChosenAsADeadlockVictim_RetriesAndAnswersThatTheProposalIsClosed()
+    {
+        // Audit 2026-12-02 bug #13: a double-submitted answer lost the serializable race as a SQL deadlock
+        // (1205) and surfaced as a 500. The retry sees the winning answer and returns MSG165 instead.
+        await using var db = CreateDbContext();
+        var (_, refunds, handler) = Arrange(db, BeforeDeadline);
+        int failures = 0;
+        db.SaveChangesFailureFactory = () =>
+            failures++ == 0 ? new DbUpdateException("deadlock", new SimulatedDeadlockException()) : null;
+
+        var result = await handler.Handle(Command(PartialRefundDecision.Accept), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(PartialRefundProposalErrorCodes.ResponseClosed);
+        (await db.Notifications.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task CounterOffer_BeforeDeadline_RequestsOneFinalOperatorProposal()
     {
         await using var db = CreateDbContext();
@@ -180,6 +242,15 @@ public sealed class RespondToPartialRefundProposalCommandHandlerTests
 
     private static RespondToPartialRefundProposalCommand Command(PartialRefundDecision decision) =>
         new(ComplaintId, decision);
+
+    private static void SeedOperatorDirectBooking(TestDbContext db)
+    {
+        var booking = Booking.Restore(BookingId, TravelerId, 1, 1, 1_000_000m, BookingStatus.PendingPayment,
+            PaymentStatus.Unpaid, Booking.DefaultCancellationPolicySnapshot);
+        booking.StampPaymentFlow(PaymentFlow.OperatorDirect);
+        db.Bookings.Add(booking);
+        db.SaveChanges();
+    }
 
     private static (FakePartialRefundProposalStore Store, FakeComplaintRefundRequestCreator Refunds,
         RespondToPartialRefundProposalCommandHandler Handler) Arrange(TestDbContext db, DateTimeOffset now,

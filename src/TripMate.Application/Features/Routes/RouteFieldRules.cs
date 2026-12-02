@@ -8,6 +8,8 @@ namespace TripMate.Application.Features.Routes;
 /// <summary>Field rules shared by Create (UC-54) and Update (UC-55). Rule order is part of the contract: the first error wins.</summary>
 internal static class RouteFieldRules
 {
+    private const int MaximumDurationMinutes = 14_400;
+
     internal static void AddRequiredRules<T>(this AbstractValidator<T> validator) where T : IRouteFields
     {
         validator.RuleFor(command => command.FromPoiId).NotNull().WithMessage(RouteErrors.Required).WithErrorCode(RouteErrors.Msg01);
@@ -30,6 +32,8 @@ internal static class RouteFieldRules
             .WithMessage(RouteErrors.InvalidNumbers).WithErrorCode(RouteErrors.Msg143);
         validator.RuleFor(command => command.EstimatedDurationMinutes).GreaterThan(0).When(command => command.EstimatedDurationMinutes.HasValue)
             .WithMessage(RouteErrors.InvalidNumbers).WithErrorCode(RouteErrors.Msg143);
+        validator.RuleFor(command => command.EstimatedDurationMinutes).LessThanOrEqualTo(MaximumDurationMinutes).When(command => command.EstimatedDurationMinutes > 0)
+            .WithMessage($"Estimated duration must be at most {MaximumDurationMinutes:N0} minutes.").WithErrorCode(RouteErrors.InvalidInput);
         validator.RuleFor(command => command.DistanceKm)
             .Must(value => value <= RouteSegment.MaximumDistanceKm && decimal.Round(value!.Value, 2) == value)
             .When(command => command.DistanceKm > 0)

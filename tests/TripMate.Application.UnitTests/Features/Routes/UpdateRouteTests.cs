@@ -116,6 +116,27 @@ public class UpdateRouteTests
         result.ErrorCode.Should().Be(RouteErrors.Msg141);
     }
 
+    [Fact]
+    public void Validator_RejectsEstimatedDurationAbove14400Minutes_LikeCreate()
+    {
+        var validator = new UpdateRouteCommandValidator();
+        var command = new UpdateRouteCommand
+        {
+            FromPoiId = 1,
+            ToPoiId = 2,
+            DistanceKm = 12.5m,
+            EstimatedDurationMinutes = 14_401,
+            TransportMode = nameof(TransportMode.Car),
+            ConcurrencyToken = "TOKEN",
+        };
+
+        var result = validator.Validate(command);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error => error.PropertyName == nameof(UpdateRouteCommand.EstimatedDurationMinutes) && error.ErrorCode == RouteErrors.InvalidInput);
+        validator.Validate(command with { EstimatedDurationMinutes = 14_400 }).IsValid.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("zeroDistance")]
     [InlineData("negativeDistance")]

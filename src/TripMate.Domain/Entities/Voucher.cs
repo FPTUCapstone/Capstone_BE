@@ -59,7 +59,9 @@ public sealed class Voucher : BaseEntity
             throw new ArgumentException("Applicable tours must be distinct.", nameof(applicableTours));
         if (validToUtc <= validFromUtc || validToUtc <= createdAtUtc || !IsSupportedMoneyAmount(discountValue) || minOrderAmount < 0
             || !IsSupportedMoneyAmount(minOrderAmount) || (maxDiscountAmount.HasValue && !IsSupportedMoneyAmount(maxDiscountAmount.Value))
-            || usageLimit is <= 0 || usageLimitPerUser is <= 0 || applicableTours.Count == 0)
+            || usageLimit is <= 0 || usageLimitPerUser is <= 0
+            || (usageLimit.HasValue && usageLimitPerUser.HasValue && usageLimitPerUser.Value > usageLimit.Value)
+            || applicableTours.Count == 0)
             throw new ArgumentOutOfRangeException(nameof(validToUtc));
         if (discountType == VoucherDiscountType.Percentage && (discountValue > 100 || maxDiscountAmount is null or <= 0))
             throw new ArgumentOutOfRangeException(nameof(maxDiscountAmount));

@@ -97,6 +97,26 @@ public sealed class CreateCouponCommandValidatorTests
         result.IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public void Validate_RejectsUsageLimitPerUserGreaterThanTotalUsageLimit()
+    {
+        var command = ValidCommand() with { UsageLimit = 5, UsageLimitPerUser = 10 };
+
+        var result = validator.Validate(command);
+
+        result.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Validate_HandlesNullNameAndCodeWithoutThrowing()
+    {
+        var command = ValidCommand() with { Name = null!, Code = null! };
+
+        var result = validator.Validate(command);
+
+        result.IsValid.Should().BeFalse();
+    }
+
     private static CreateCouponCommand ValidCommand(string code = "SUMMER10", decimal? maxDiscountAmount = 200_000m,
         IReadOnlyCollection<long>? tourIds = null, VoucherDiscountType discountType = VoucherDiscountType.Percentage,
         decimal discountValue = 10m, decimal minOrderAmount = 1_000_000m,

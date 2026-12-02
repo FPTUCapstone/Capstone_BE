@@ -52,6 +52,13 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
             {
                 dbContext.ClearTrackedEntities();
             }
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+            {
+                dbContext.ClearTrackedEntities();
+                return Result.Failure<CreatePaymentLinkResponse>(
+                    PaymentErrorCodes.PaymentGatewayUnavailable,
+                    "Unable to prepare payment link due to concurrent updates. Please try again.");
+            }
         }
     }
 

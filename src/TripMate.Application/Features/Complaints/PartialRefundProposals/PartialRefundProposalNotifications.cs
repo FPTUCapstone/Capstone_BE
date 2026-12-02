@@ -24,6 +24,16 @@ internal static class PartialRefundProposalNotifications
             string.Create(CultureInfo.InvariantCulture,
                 $"The traveler requested {requestedAmount:N0} VND for booking {proposal.BookingCode}. Review and submit your final revised proposal within 3 days."));
 
+    public static IEnumerable<Notification> AcceptedUnderStaffReview(PartialRefundProposal proposal,
+        DateTimeOffset nowUtc)
+    {
+        string body = $"The traveler accepted the partial refund proposal for booking {proposal.BookingCode}, but the refund could not be created automatically. TripMate Staff will review the complaint and decide the refund.";
+        yield return Create(proposal.TravelerUserId, Notification.PartialRefundAcceptanceUnderStaffReviewType,
+            proposal, nowUtc, body);
+        yield return Create(proposal.TourOperatorUserId, Notification.PartialRefundAcceptanceUnderStaffReviewType,
+            proposal, nowUtc, body);
+    }
+
     public static IEnumerable<Notification> Expired(PartialRefundProposal proposal, DateTimeOffset nowUtc)
     {
         string body = $"The partial refund proposal for booking {proposal.BookingCode} received no response within 3 days and has been closed as declined. The complaint will be handled under the partnership contract.";

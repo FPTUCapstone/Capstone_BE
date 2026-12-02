@@ -25,9 +25,10 @@ public sealed class UpdateTravelerProfileCommandValidator : AbstractValidator<Up
             .WithErrorCode(TravelerProfileErrorCodes.InvalidPhone)
             .WithMessage("Invalid phone number. Phone number must be 10 digits starting with 0.");
 
-        DateOnly maximumDateOfBirth = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime.Date).AddYears(-16);
+        var minimumDateOfBirth = new DateOnly(1900, 1, 1);
+        DateOnly maximumDateOfBirth = DateOnly.FromDateTime(clock.UtcNow.ToOffset(TimeSpan.FromHours(7)).Date).AddYears(-16);
         RuleFor(command => command.DateOfBirth)
-            .Must(value => !value.HasValue || value.Value <= maximumDateOfBirth)
+            .Must(value => !value.HasValue || (value.Value >= minimumDateOfBirth && value.Value <= maximumDateOfBirth))
             .WithErrorCode(TravelerProfileErrorCodes.Invalid)
             .WithMessage("Date of birth is invalid.");
 

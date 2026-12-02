@@ -205,6 +205,48 @@ public sealed class AccountProvisioningTests
     }
 
     [Fact]
+    public async Task VietnameseCommercialPoiCategoriesAndLinkedServicePoisAreAvailableAndCanBeProvisioned()
+    {
+        await using var db = ProvisioningDbContext.CreateProvisioning();
+        await SeedActor(db, UserRole.Staff);
+        var now = new FakeDateTimeProvider().UtcNow;
+        var stayPoi = PointOfInterest.Create(PoiCategory.Create("Lưu trú", null), "Khách sạn Biển Xanh", 16.058m, 108.247m, 1, now);
+        var restaurantPoi = PointOfInterest.Create(PoiCategory.Create("Ẩm thực", null), "Nhà hàng Đèn Lồng", 15.879m, 108.334m, 1, now);
+        var linkedFoodPoi = PointOfInterest.Create(PoiCategory.Create("Food & Drink", null), "Quán Có Dịch Vụ", 16.06m, 108.22m, 1, now);
+        var unlinkedFoodPoi = PointOfInterest.Create(PoiCategory.Create("Food & Drink", null), "Quán Không Dịch Vụ", 16.07m, 108.21m, 1, now);
+        db.PointsOfInterest.AddRange(stayPoi, restaurantPoi, linkedFoodPoi, unlinkedFoodPoi);
+        await db.SaveChangesAsync();
+
+        var legacyProvider = ServiceProvider.Create("Legacy Dining", CommercialService.CategoryRestaurant, ServiceProvider.StatusActive);
+        db.ServiceProviders.Add(legacyProvider);
+        db.CommercialServices.Add(CommercialService.Create(
+            legacyProvider, CommercialService.CategoryRestaurant, "Set menu", 250_000m,
+            CommercialService.PriceUnitPerPerson, CommercialService.AvailabilityAvailable,
+            "VND", true, null, null, null, now, poiId: linkedFoodPoi.Id));
+        await db.SaveChangesAsync();
+
+        var handler = Handler(db, new CapturingEmailSender());
+        var allAvailable = await handler.Handle(new GetAvailableProviderPoisQuery(), default);
+        allAvailable.IsSuccess.Should().BeTrue();
+        allAvailable.Value.Select(x => x.Id).Should().BeEquivalentTo([stayPoi.Id, restaurantPoi.Id, linkedFoodPoi.Id]);
+
+        var hotelsOnly = await handler.Handle(new GetAvailableProviderPoisQuery("Hotel"), default);
+        hotelsOnly.Value.Should().ContainSingle(x => x.Id == stayPoi.Id);
+
+        var restaurantsOnly = await handler.Handle(new GetAvailableProviderPoisQuery("Restaurant"), default);
+        restaurantsOnly.Value.Select(x => x.Id).Should().BeEquivalentTo([restaurantPoi.Id, linkedFoodPoi.Id]);
+
+        var unlinkedResult = await handler.Handle(new CreateServiceProviderAccountCommand(
+            "Owner", "unlinked@example.test", "0901234566", "Cafe", "Restaurant", [unlinkedFoodPoi.Id]), default);
+        unlinkedResult.ErrorCode.Should().Be(ProvisioningErrors.InvalidPoi);
+
+        var created = await handler.Handle(new CreateServiceProviderAccountCommand(
+            "Hotel Owner", "hotel-owner@example.test", "0901234567", "Bien Xanh", "Hotel", [stayPoi.Id]), default);
+        created.IsSuccess.Should().BeTrue();
+        created.Value.LinkedPoiIds.Should().ContainSingle(id => id == stayPoi.Id);
+    }
+
+    [Fact]
     public async Task AdministratorCreatesActiveStaffWithHashAndSecretFreeAuditAndResponse()
     {
         await using var db = ProvisioningDbContext.CreateProvisioning();

@@ -40,16 +40,19 @@ public sealed class ListOperatorPostTripComplaintsQueryHandler(
                 booking.TourSchedule != null && booking.TourSchedule.Tour.OperatorUserId == operatorUserId));
         if (request.Status is not null) query = query.Where(item => item.Status == request.Status);
         int total = await query.CountAsync(cancellationToken);
-        var items = await query.OrderByDescending(item => item.SubmittedAtUtc).ThenByDescending(item => item.Id)
-            .Skip((request.Page - 1) * request.PageSize).Take(request.PageSize)
-            .Join(dbContext.Bookings.AsNoTracking(), complaint => complaint.BookingId, booking => booking.Id,
-                (complaint, booking) => new { complaint, booking })
-            .Select(item => new OperatorPostTripComplaintListItemResponse(item.complaint.Id, item.booking.Id,
-                item.booking.BookingCode, item.booking.TourSchedule!.Tour.Title, item.complaint.Status.ToString(),
-                item.complaint.ReasonCategory.ToString(), item.complaint.SubmittedAtUtc,
-                item.complaint.ResponseDeadlineUtc, item.complaint.RefundableAmount,
-                dbContext.ComplaintEvidence.Count(evidence => evidence.ComplaintId == item.complaint.Id)))
-            .ToListAsync(cancellationToken);
+        long offset = ((long)request.Page - 1) * request.PageSize;
+        List<OperatorPostTripComplaintListItemResponse> items = offset > int.MaxValue
+            ? []
+            : await query.OrderByDescending(item => item.SubmittedAtUtc).ThenByDescending(item => item.Id)
+                .Skip((int)offset).Take(request.PageSize)
+                .Join(dbContext.Bookings.AsNoTracking(), complaint => complaint.BookingId, booking => booking.Id,
+                    (complaint, booking) => new { complaint, booking })
+                .Select(item => new OperatorPostTripComplaintListItemResponse(item.complaint.Id, item.booking.Id,
+                    item.booking.BookingCode, item.booking.TourSchedule!.Tour.Title, item.complaint.Status.ToString(),
+                    item.complaint.ReasonCategory.ToString(), item.complaint.SubmittedAtUtc,
+                    item.complaint.ResponseDeadlineUtc, item.complaint.RefundableAmount,
+                    dbContext.ComplaintEvidence.Count(evidence => evidence.ComplaintId == item.complaint.Id)))
+                .ToListAsync(cancellationToken);
         return Result.Success(new OperatorPostTripComplaintPageResponse(items, request.Page, request.PageSize, total));
     }
 }
