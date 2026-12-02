@@ -45,6 +45,8 @@ public sealed class RespondToPartialRefundProposalCommandHandler(
     {
         if (!PartialRefundProposalAccess.TryGetTraveler(currentUser, out long travelerId))
             return PartialRefundProposalAccess.Unauthorized<RespondToPartialRefundProposalResponse>();
+        if (request.ComplaintId <= 0)
+            return PartialRefundProposalAccess.NotFound<RespondToPartialRefundProposalResponse>();
 
         return await dbContext.ExecuteInSerializableTransactionAsync(async transactionCancellationToken =>
         {
@@ -64,23 +66,25 @@ public sealed class RespondToPartialRefundProposalCommandHandler(
             if (!accepted && !counterOffer && !finalDecline)
                 return Result.Failure<RespondToPartialRefundProposalResponse>(PartialRefundProposalErrorCodes.ResponseClosed,
                     "The response decision is invalid.");
-            if ((counterOffer || finalDecline) && (string.IsNullOrWhiteSpace(request.Reason) ||
-                request.Reason.Trim().Length > TripMate.Domain.Entities.PostTripComplaint.RejectionReasonMaxLength))
+            var trimmedReason = request.Reason?.Trim();
+            if ((counterOffer || finalDecline) && (string.IsNullOrWhiteSpace(trimmedReason) ||
+                trimmedReason.Length > TripMate.Domain.Entities.PostTripComplaint.RejectionReasonMaxLength))
                 return Result.Failure<RespondToPartialRefundProposalResponse>(PartialRefundProposalErrorCodes.ReasonRequired,
                     "A reason is required when declining a partial-refund proposal.");
 
             if (counterOffer)
             {
                 if (proposal.Round != 1 || request.RequestedAmount is not > 0m ||
-                    request.RequestedAmount > proposal.RefundableAmount)
+                    request.RequestedAmount > proposal.RefundableAmount ||
+                    request.RequestedAmount.Value != decimal.Round(request.RequestedAmount.Value, 2))
                     return Result.Failure<RespondToPartialRefundProposalResponse>(PartialRefundProposalErrorCodes.CounterAmountInvalid,
-                        "The requested amount must be greater than zero and no greater than the refundable amount.");
+                        "The requested amount must be greater than zero, have at most two decimal places, and be no greater than the refundable amount.");
                 if (!await store.TryCounterAsync(proposal.ComplaintId, travelerId, request.RequestedAmount.Value,
-                    request.Reason!, nowUtc, nowUtc.AddDays(3), transactionCancellationToken))
+                    trimmedReason!, nowUtc, nowUtc.AddDays(3), transactionCancellationToken))
                     return PartialRefundProposalAccess.ResponseClosed<RespondToPartialRefundProposalResponse>();
                 dbContext.PostTripComplaintNegotiationEvents.Add(TripMate.Domain.Entities.PostTripComplaintNegotiationEvent.Create(
                     proposal.ComplaintId, proposal.Round, travelerId, TripMate.Domain.Enums.PostTripComplaintNegotiationActor.Traveler,
-                    TripMate.Domain.Enums.PostTripComplaintNegotiationEventType.CounterOffer, request.RequestedAmount, request.Reason, nowUtc));
+                    TripMate.Domain.Enums.PostTripComplaintNegotiationEventType.CounterOffer, request.RequestedAmount, trimmedReason, nowUtc));
                 dbContext.Notifications.Add(PartialRefundProposalNotifications.CounterOffered(proposal, request.RequestedAmount.Value, nowUtc));
                 await dbContext.SaveChangesAsync(transactionCancellationToken);
                 return Result.Success(new RespondToPartialRefundProposalResponse(proposal.ComplaintId,
@@ -93,7 +97,7 @@ public sealed class RespondToPartialRefundProposalCommandHandler(
             var outcome = accepted ? PostTripComplaintStatus.Approved : PostTripComplaintStatus.AwaitingStaffReview;
             bool transitioned = accepted
                 ? await store.TryCloseAsync(proposal.ComplaintId, outcome, nowUtc, transactionCancellationToken)
-                : await store.TryDeclineFinallyAsync(proposal.ComplaintId, travelerId, request.Reason!, nowUtc, transactionCancellationToken);
+                : await store.TryDeclineFinallyAsync(proposal.ComplaintId, travelerId, trimmedReason!, nowUtc, transactionCancellationToken);
             if (!transitioned) return PartialRefundProposalAccess.ResponseClosed<RespondToPartialRefundProposalResponse>();
 
             if (accepted)

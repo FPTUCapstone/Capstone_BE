@@ -53,6 +53,16 @@ public sealed class UpdateTravelerProfileCommandValidatorTests
     }
 
     [Fact]
+    public void Validate_DateOfBirthBefore1900_ReturnsMsg02()
+    {
+        var result = validator.Validate(new UpdateTravelerProfileCommand(
+            "Traveler", null, new DateOnly(1899, 12, 31)));
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error => error.ErrorCode == TravelerProfileErrorCodes.Invalid);
+    }
+
+    [Fact]
     public void Validate_AvatarLargerThanFiveMegabytes_ReturnsMsg19()
     {
         var bytes = new byte[UpdateTravelerProfileCommandValidator.MaxAvatarBytes + 1];

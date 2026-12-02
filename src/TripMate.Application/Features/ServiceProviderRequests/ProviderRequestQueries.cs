@@ -68,9 +68,12 @@ public sealed class ListServiceProviderRequestsHandler(IApplicationDbContext db,
         }
 
         var total = await rows.CountAsync(token);
-        var page = await rows.OrderBy(row => row.Booking.Status == ServiceBooking.PendingConfirmation ? 0 : 1)
-            .ThenBy(row => row.Booking.StartAtUtc).ThenBy(row => row.Booking.Id)
-            .Skip((request.PageNumber - 1) * request.PageSize).Take(request.PageSize).ToListAsync(token);
+        long offset = ((long)request.PageNumber - 1) * request.PageSize;
+        var page = offset > int.MaxValue
+            ? []
+            : await rows.OrderBy(row => row.Booking.Status == ServiceBooking.PendingConfirmation ? 0 : 1)
+                .ThenBy(row => row.Booking.StartAtUtc).ThenBy(row => row.Booking.Id)
+                .Skip((int)offset).Take(request.PageSize).ToListAsync(token);
         return Result.Success(new ProviderRequestPage(page.Select(row =>
             ProviderRequestDetail.From(row.Booking, row.Traveler).ToSummary()).ToArray(), total,
             request.PageNumber, request.PageSize));

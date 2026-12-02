@@ -16,7 +16,7 @@ public sealed class UpdateTourDraftCommandValidator : AbstractValidator<UpdateTo
         RuleFor(command => command.CategoryId).GreaterThan(0).When(command => command.CategoryId.HasValue);
         RuleFor(command => command.BasePrice).GreaterThan(0m).LessThanOrEqualTo(9_999_999_999.99m)
             .Must(OperatorTourValidation.IsWholeVnd).WithMessage("The price must be a whole VND amount.");
-        RuleFor(command => command.DurationDays).GreaterThan(0);
+        RuleFor(command => command.DurationDays).InclusiveBetween(1, 365);
         RuleFor(command => command.DestinationIds).NotNull().NotEmpty()
             .Must(OperatorTourValidation.AreValidDestinationIds)
             .WithMessage($"Between 1 and {Tour.MaxDestinations} unique destinations are required.");
@@ -53,7 +53,7 @@ public sealed class UpdateTourDraftCommandValidator : AbstractValidator<UpdateTo
             item.RuleFor(value => value.DayNo).GreaterThan(0);
             item.RuleFor(value => value.SequenceNo).GreaterThan(0);
             item.RuleFor(value => value.PoiId).GreaterThan(0);
-            item.RuleFor(value => value.StayDurationMinutes).GreaterThan(0);
+            item.RuleFor(value => value.StayDurationMinutes).InclusiveBetween(1, 1_440);
             item.RuleFor(value => value.Notes).Must(value => value is null || value.Trim().Length <= TourItineraryItem.NotesMaxLength)
                 .WithMessage($"Activity notes must not exceed {TourItineraryItem.NotesMaxLength} characters.");
             item.RuleFor(value => value.TransportModeToNext).IsInEnum()
@@ -70,7 +70,7 @@ public sealed class UpdateTourDraftCommandValidator : AbstractValidator<UpdateTo
         {
             schedule.RuleFor(value => value.StartAtUtc).GreaterThan(_ => clock.UtcNow);
             schedule.RuleFor(value => value.EndAtUtc).GreaterThan(value => value.StartAtUtc);
-            schedule.RuleFor(value => value.TotalCapacity).GreaterThan(0);
+            schedule.RuleFor(value => value.TotalCapacity).InclusiveBetween(1, 10_000);
             schedule.RuleFor(value => value.MinimumCapacity).GreaterThan(0)
                 .LessThanOrEqualTo(value => value.TotalCapacity);
             schedule.RuleFor(value => value.RegistrationDeadlineAtUtc)
@@ -101,5 +101,22 @@ public sealed class UpdateTourDraftCommandValidator : AbstractValidator<UpdateTo
             .Must(schedules => schedules is null
                 || schedules.Select(s => s.StartAtUtc.ToUniversalTime()).Distinct().Count() == schedules.Count)
             .WithMessage("Departure start dates and times must be unique.");
+        RuleFor(command => command)
+            .Must(command => command.Schedules is null
+                || command.DurationDays < 1
+                || command.Schedules.All(schedule => CoversDurationDays(schedule, command.DurationDays, command.TimeZoneId)))
+            .WithMessage("Each departure schedule duration must cover the tour's DurationDays.");
+    }
+
+    private static bool CoversDurationDays(Create.CreateTourScheduleRequest schedule, int durationDays, string? timeZoneId)
+    {
+        if (schedule.EndAtUtc <= schedule.StartAtUtc) return true;
+        var tzId = !string.IsNullOrWhiteSpace(timeZoneId) && Tour.IsKnownTimeZone(timeZoneId)
+            ? timeZoneId.Trim()
+            : Tour.DefaultTimeZoneId;
+        var tz = TimeZoneInfo.TryFindSystemTimeZoneById(tzId, out var resolved) ? resolved : TimeZoneInfo.Utc;
+        var localStart = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(schedule.StartAtUtc, tz).DateTime);
+        var localEnd = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(schedule.EndAtUtc, tz).DateTime);
+        return localEnd >= localStart.AddDays(durationDays - 1);
     }
 }

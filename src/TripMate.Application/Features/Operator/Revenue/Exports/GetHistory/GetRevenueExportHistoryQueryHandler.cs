@@ -33,7 +33,10 @@ public sealed class GetRevenueExportHistoryQueryHandler(
             .OrderByDescending(x => x.RequestedAtUtc);
 
         var totalCount = await query.CountAsync(ct);
-        var pageRows = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        long offset = ((long)page - 1) * pageSize;
+        var pageRows = offset > int.MaxValue
+            ? []
+            : await query.Skip((int)offset).Take(pageSize).ToListAsync(ct);
 
         var items = pageRows.Select(x => ToDto(x, now, storage)).ToList();
 

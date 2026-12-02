@@ -54,7 +54,7 @@ public sealed class BookingsController(ISender sender) : ApiControllerBase(sende
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(idempotencyKey, out var parsedKey))
+        if (!Guid.TryParse(idempotencyKey, out var parsedKey) || parsedKey == Guid.Empty)
         {
             return Problem(title: "A valid Idempotency-Key header is required.",
                 statusCode: StatusCodes.Status400BadRequest);
