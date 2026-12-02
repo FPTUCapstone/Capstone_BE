@@ -112,7 +112,8 @@ public sealed class TripAlertScanner(
         foreach (var incident in incidents)
         {
             var sessionEnded = incident.Session.EndedAtUtc.HasValue
-                || incident.Session.FsmState == TripSession.CompletedState;
+                || incident.Session.FsmState == TripSession.CompletedState
+                || incident.Session.ExpiresAtUtc <= now;
             var isOverstay = incident.SourceKey!.StartsWith(
                 TripAlertResponse.OverstaySourcePrefix,
                 StringComparison.Ordinal);
