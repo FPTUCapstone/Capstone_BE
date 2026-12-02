@@ -20,5 +20,5 @@ public interface IPaymentCompletionProcessor
         string? rawResponse,
         decimal? verifiedAmount,
         string? verifiedCurrency,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken, DateTimeOffset? verifiedPaidAtUtc = null);
 }
