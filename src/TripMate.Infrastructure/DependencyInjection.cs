@@ -451,8 +451,6 @@ public static class DependencyInjection
         services.AddScoped<DailyPayoutRunProcessor>();
         services.AddScoped<DailyPayoutRetrySweepProcessor>();
         services.AddSingleton(new DailyPayoutOptions());
-        services.AddHostedService<DailyPayoutRunBackgroundService>();
-        services.AddHostedService<DailyPayoutRetrySweepBackgroundService>();
 
         services.AddOptions<PaymentOptions>()
             .Bind(configuration.GetSection(PaymentOptions.SectionName));
