@@ -41,8 +41,36 @@ public static class PoiCategoryNames
         "Coffee",
     ];
 
+    public static readonly string[] AccommodationAliases =
+    [
+        "Hotel",
+        "Khách sạn",
+        "Lưu trú",
+        "Accommodation",
+        "Resort",
+        "Homestay",
+    ];
+
+    public static readonly string[] VehicleRentalAliases =
+    [
+        "Vehicle",
+        "Vehicle Rental",
+        "VehicleRental",
+        "Thuê xe",
+        "Thuê phương tiện",
+    ];
+
     /// <summary>Recognizes restaurant and café category aliases used by planning and cost rules.</summary>
-    public static bool IsFoodAndDrink(string? categoryName)
+    public static bool IsFoodAndDrink(string? categoryName) =>
+        MatchesAnyAlias(categoryName, FoodAndDrinkAliases);
+
+    /// <summary>Recognizes commercial POI categories (food &amp; drink, accommodation, vehicle rental).</summary>
+    public static bool IsCommercialCategory(string? categoryName) =>
+        IsFoodAndDrink(categoryName)
+        || MatchesAnyAlias(categoryName, AccommodationAliases)
+        || MatchesAnyAlias(categoryName, VehicleRentalAliases);
+
+    private static bool MatchesAnyAlias(string? categoryName, string[] aliases)
     {
         if (string.IsNullOrWhiteSpace(categoryName))
         {
@@ -50,7 +78,7 @@ public static class PoiCategoryNames
         }
 
         var trimmed = categoryName.Trim();
-        foreach (var alias in FoodAndDrinkAliases)
+        foreach (var alias in aliases)
         {
             if (string.Equals(trimmed, alias, StringComparison.OrdinalIgnoreCase)) return true;
         }
