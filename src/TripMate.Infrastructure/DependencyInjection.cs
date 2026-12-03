@@ -262,6 +262,8 @@ public static class DependencyInjection
         services.AddHostedService<UserAdministrationNotificationDeliveryBackgroundService>();
         services.AddScoped<TourApprovalNoticeDeliveryProcessor>();
         services.AddHostedService<TourApprovalNoticeDeliveryBackgroundService>();
+        services.AddScoped<TourRejectionNoticeDeliveryProcessor>();
+        services.AddHostedService<TourRejectionNoticeDeliveryBackgroundService>();
 
         services.AddOptions<CloudinaryOptions>()
             .Bind(configuration.GetSection(CloudinaryOptions.SectionName))

@@ -168,6 +168,7 @@ public sealed class TripMateApiFactory(
                             or "TripMate.Infrastructure.Services.VoucherExpirationTrackerBackgroundService"
                             or "TripMate.Infrastructure.Services.UserAdministrationNotificationDeliveryBackgroundService"
                             or "TripMate.Infrastructure.Services.TourApprovalNoticeDeliveryBackgroundService"
+                            or "TripMate.Infrastructure.Services.TourRejectionNoticeDeliveryBackgroundService"
                             or "TripMate.Infrastructure.Services.RefundProcessingBackgroundService"
                             or "TripMate.Infrastructure.Services.RevenueExportWorkerBackgroundService"
                             or "TripMate.Infrastructure.Services.RevenueExportExpiryBackgroundService"
@@ -191,6 +192,7 @@ public sealed class TripMateApiFactory(
             {
                 services.RemoveAll<ApplicationDbContext>();
                 services.RemoveAll<TripMate.Infrastructure.Services.TourApprovalNoticeDeliveryProcessor>();
+                services.RemoveAll<TripMate.Infrastructure.Services.TourRejectionNoticeDeliveryProcessor>();
                 services.RemoveAll<TripMate.Application.Features.TripReviews.Common.ITripReviewContextReader>();
                 services.AddScoped<TripMate.Application.Features.TripReviews.Common.ITripReviewContextReader, UnsupportedInMemoryTripReviewContextReader>();
                 services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
@@ -557,6 +559,7 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<TourApprovalNotice> TourApprovalNotices => Set<TourApprovalNotice>();
+    public DbSet<TourRejectionNotice> TourRejectionNotices => Set<TourRejectionNotice>();
     public DbSet<PoiPhoto> PoiPhotos => Set<PoiPhoto>();
     public DbSet<Review> Reviews => Set<Review>();
 
