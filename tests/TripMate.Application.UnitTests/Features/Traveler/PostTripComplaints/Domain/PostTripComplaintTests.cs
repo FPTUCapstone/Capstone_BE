@@ -92,6 +92,20 @@ public sealed class PostTripComplaintTests
     }
 
     [Fact]
+    public void TryCloseFromTravelerResponse_AcceptedWithoutRefundCase_RoutesToStaffReview()
+    {
+        DateTimeOffset now = new(2026, 11, 20, 3, 0, 0, TimeSpan.Zero);
+        PostTripComplaint complaint = PostTripComplaint.Create(100, 200,
+            PostTripComplaintReasonCategory.Other, "Details", now.AddDays(-1), now.AddDays(6), 7000m);
+        complaint.ProposePartialRefund(300, 2500m, "Service evidence supports this amount.", now, now.AddDays(3));
+
+        bool closed = complaint.TryCloseFromTravelerResponse(PostTripComplaintStatus.AwaitingStaffReview);
+
+        closed.Should().BeTrue();
+        complaint.Status.Should().Be(PostTripComplaintStatus.AwaitingStaffReview);
+    }
+
+    [Fact]
     public void Reject_BlankReason_IsRejectedWithoutClosingComplaint()
     {
         DateTimeOffset now = new(2026, 11, 20, 3, 0, 0, TimeSpan.Zero);

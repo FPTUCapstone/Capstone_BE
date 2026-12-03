@@ -123,6 +123,7 @@ public interface IApplicationDbContext
 
     DbSet<Notification> Notifications { get; }
     DbSet<TourApprovalNotice> TourApprovalNotices { get; }
+    DbSet<TourRejectionNotice> TourRejectionNotices { get; }
 
     DbSet<PushDeviceToken> PushDeviceTokens =>
         throw new NotSupportedException("Push device tokens are unavailable in this context.");

@@ -42,7 +42,8 @@ public sealed record TourBookingEmergencyStatusResponse(
     string? EmergencyContact,
     DateTimeOffset CommittedAtUtc,
     DateTimeOffset? AcknowledgedAtUtc = null,
-    string RefundHandling = EmergencyRefundHandling.NotApplicable);
+    string RefundHandling = EmergencyRefundHandling.NotApplicable,
+    bool DirectRefund = false);
 
 public sealed class GetTourBookingEmergencyStatusQueryHandler(
     IApplicationDbContext dbContext,
@@ -78,6 +79,7 @@ public sealed class GetTourBookingEmergencyStatusQueryHandler(
                 UsedTicketCount = booking.Tickets.Count(ticket => ticket.Status == TicketStatus.Used),
                 booking.EmergencyNoticeAcknowledgedAtUtc,
                 booking.PaymentStatus,
+                booking.PaymentFlow,
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (result is null)
@@ -116,7 +118,9 @@ public sealed class GetTourBookingEmergencyStatusQueryHandler(
             operation.EmergencyContact,
             operation.CommittedAtUtc,
             result.EmergencyNoticeAcknowledgedAtUtc,
-            refundHandling));
+            refundHandling,
+            // The Tour Operator refunds an OperatorDirect booking itself, outside GET /bookings/{id}/refund.
+            result.PaymentFlow == PaymentFlow.OperatorDirect));
     }
 
     private static Result<TourBookingEmergencyStatusResponse> Failure(string code, string message) =>

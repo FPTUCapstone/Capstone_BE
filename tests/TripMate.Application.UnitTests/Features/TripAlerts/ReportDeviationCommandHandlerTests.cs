@@ -42,6 +42,24 @@ public sealed class ReportDeviationCommandHandlerTests
     }
 
     [Fact]
+    public async Task ExpiredSession_IsEndedAndRejectsTheDeviationWithoutAnAlert()
+    {
+        // Audit 2026-12-02 bug #6: a session past ExpiresAtUtc still raised deviation alerts.
+        await using var db = TestDbContext.Create();
+        var seed = await SeedAsync(db);
+        var handler = Handler(db, new FakeDateTimeProvider { UtcNow = Now.AddHours(9) });
+
+        var result = await handler.Handle(new ReportDeviationCommand(
+            seed.SessionId, TravelerId, Guid.NewGuid(), Now.AddHours(9), seed.FirstItemId), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(TripAlertErrorCodes.SessionCompleted);
+        (await db.Incidents.CountAsync()).Should().Be(0);
+        (await db.TripSessions.AsNoTracking().SingleAsync(item => item.Id == seed.SessionId))
+            .EndedAtUtc.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task DifferentTargetWithinCooldown_Returns429MetadataAndCreatesNothingElse()
     {
         await using var db = TestDbContext.Create();

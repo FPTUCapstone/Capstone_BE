@@ -262,6 +262,8 @@ public static class DependencyInjection
         services.AddHostedService<UserAdministrationNotificationDeliveryBackgroundService>();
         services.AddScoped<TourApprovalNoticeDeliveryProcessor>();
         services.AddHostedService<TourApprovalNoticeDeliveryBackgroundService>();
+        services.AddScoped<TourRejectionNoticeDeliveryProcessor>();
+        services.AddHostedService<TourRejectionNoticeDeliveryBackgroundService>();
 
         services.AddOptions<CloudinaryOptions>()
             .Bind(configuration.GetSection(CloudinaryOptions.SectionName))
@@ -449,8 +451,6 @@ public static class DependencyInjection
         services.AddScoped<DailyPayoutRunProcessor>();
         services.AddScoped<DailyPayoutRetrySweepProcessor>();
         services.AddSingleton(new DailyPayoutOptions());
-        services.AddHostedService<DailyPayoutRunBackgroundService>();
-        services.AddHostedService<DailyPayoutRetrySweepBackgroundService>();
 
         services.AddOptions<PaymentOptions>()
             .Bind(configuration.GetSection(PaymentOptions.SectionName));

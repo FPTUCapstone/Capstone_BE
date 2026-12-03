@@ -48,6 +48,24 @@ public sealed class RespondToPartialRefundProposalCommandHandler(
         if (request.ComplaintId <= 0)
             return PartialRefundProposalAccess.NotFound<RespondToPartialRefundProposalResponse>();
 
+        // A double-submitted answer can lose the serializable race as a deadlock victim. The retry reads the
+        // winner's committed answer and returns MSG165 instead of surfacing a 500.
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await RespondAsync(request, travelerId, cancellationToken);
+            }
+            catch (Exception exception) when (attempt < 3 && dbContext.IsDeadlock(exception))
+            {
+                dbContext.ClearTrackedEntities();
+            }
+        }
+    }
+
+    private async Task<Result<RespondToPartialRefundProposalResponse>> RespondAsync(
+        RespondToPartialRefundProposalCommand request, long travelerId, CancellationToken cancellationToken)
+    {
         return await dbContext.ExecuteInSerializableTransactionAsync(async transactionCancellationToken =>
         {
             var proposal = await store.FindAsync(request.ComplaintId, transactionCancellationToken);
@@ -94,53 +112,60 @@ public sealed class RespondToPartialRefundProposalCommandHandler(
             if (finalDecline && proposal.Round != 2)
                 return PartialRefundProposalAccess.ResponseClosed<RespondToPartialRefundProposalResponse>();
 
-            var outcome = accepted ? PostTripComplaintStatus.Approved : PostTripComplaintStatus.AwaitingStaffReview;
+            // BR-143: for OperatorDirect bookings, the TO handles refund directly via the DirectRefundCase
+            // lifecycle. The obligation is created before the complaint closes: when it is rejected (cap or
+            // duplicate source) the acceptance goes to Staff review instead of closing Approved with no refund.
+            bool operatorDirect = accepted && await dbContext.Bookings.AsNoTracking()
+                .AnyAsync(b => b.Id == proposal.BookingId && b.PaymentFlow == PaymentFlow.OperatorDirect,
+                    transactionCancellationToken);
+            bool routedToStaff = operatorDirect
+                && !await TryCreateDirectRefundCaseAsync(proposal, nowUtc, transactionCancellationToken);
+
+            var outcome = accepted && !routedToStaff
+                ? PostTripComplaintStatus.Approved
+                : PostTripComplaintStatus.AwaitingStaffReview;
             bool transitioned = accepted
                 ? await store.TryCloseAsync(proposal.ComplaintId, outcome, nowUtc, transactionCancellationToken)
                 : await store.TryDeclineFinallyAsync(proposal.ComplaintId, travelerId, trimmedReason!, nowUtc, transactionCancellationToken);
             if (!transitioned) return PartialRefundProposalAccess.ResponseClosed<RespondToPartialRefundProposalResponse>();
 
-            if (accepted)
+            if (accepted && !operatorDirect)
             {
-                // BR-143: for OperatorDirect bookings, the TO handles refund directly via
-                // DirectRefundCase lifecycle. For legacy, the existing UC-42 path applies.
-                var bookingFlow = await dbContext.Bookings.AsNoTracking()
-                    .Where(b => b.Id == proposal.BookingId)
-                    .Select(b => (PaymentFlow?)b.PaymentFlow)
-                    .SingleOrDefaultAsync(transactionCancellationToken);
-                if (bookingFlow == PaymentFlow.OperatorDirect)
-                {
-                    var payment = await BookingCancellationPaymentVerifier
-                        .FindSuccessfulPaymentAsync(dbContext,
-                            await dbContext.Bookings
-                                .AsNoTracking()
-                                .SingleAsync(b => b.Id == proposal.BookingId, transactionCancellationToken),
-                            transactionCancellationToken);
-                    long paidAmountVnd = payment is not null
-                        ? (long)payment.Amount
-                        : (long)Math.Round(proposal.RefundableAmount > 0 ? proposal.RefundableAmount : proposal.ProposedAmount);
-                    await DirectRefundCaseCreator.CreateAsync(
-                        dbContext, proposal.BookingId, DirectRefundCase.SourcePostTripComplaint,
-                        (long)Math.Round(proposal.ProposedAmount), paidAmountVnd,
-                        nowUtc, proposal.ComplaintId, transactionCancellationToken, piiProtector);
-                }
-                else
-                {
-                    await refundRequests.CreateForAcceptedComplaintAsync(proposal.ComplaintId, proposal.BookingId,
-                        proposal.ProposedAmount, nowUtc, transactionCancellationToken);
-                }
+                // Legacy platform-collected bookings keep the existing UC-42 path.
+                await refundRequests.CreateForAcceptedComplaintAsync(proposal.ComplaintId, proposal.BookingId,
+                    proposal.ProposedAmount, nowUtc, transactionCancellationToken);
             }
 
             dbContext.PostTripComplaintNegotiationEvents.Add(TripMate.Domain.Entities.PostTripComplaintNegotiationEvent.Create(
                 proposal.ComplaintId, proposal.Round, travelerId, TripMate.Domain.Enums.PostTripComplaintNegotiationActor.Traveler,
                 accepted ? TripMate.Domain.Enums.PostTripComplaintNegotiationEventType.Accepted : TripMate.Domain.Enums.PostTripComplaintNegotiationEventType.Declined,
                 accepted ? proposal.ProposedAmount : null, request.Reason, nowUtc));
-            dbContext.Notifications.Add(accepted ? PartialRefundProposalNotifications.Accepted(proposal, nowUtc)
-                : PartialRefundProposalNotifications.Declined(proposal, nowUtc));
+            if (routedToStaff)
+                dbContext.Notifications.AddRange(PartialRefundProposalNotifications.AcceptedUnderStaffReview(proposal, nowUtc));
+            else
+                dbContext.Notifications.Add(accepted ? PartialRefundProposalNotifications.Accepted(proposal, nowUtc)
+                    : PartialRefundProposalNotifications.Declined(proposal, nowUtc));
             await dbContext.SaveChangesAsync(transactionCancellationToken);
 
             return Result.Success(new RespondToPartialRefundProposalResponse(proposal.ComplaintId, outcome.ToString(),
-                accepted ? proposal.ProposedAmount : null, nowUtc));
+                outcome == PostTripComplaintStatus.Approved ? proposal.ProposedAmount : null, nowUtc));
         }, cancellationToken);
+    }
+
+    private async Task<bool> TryCreateDirectRefundCaseAsync(PartialRefundProposal proposal, DateTimeOffset nowUtc,
+        CancellationToken cancellationToken)
+    {
+        var booking = await dbContext.Bookings.AsNoTracking()
+            .SingleAsync(b => b.Id == proposal.BookingId, cancellationToken);
+        var payment = await BookingCancellationPaymentVerifier.FindSuccessfulPaymentAsync(dbContext, booking,
+            cancellationToken);
+        long paidAmountVnd = payment is not null
+            ? (long)payment.Amount
+            : (long)Math.Round(proposal.RefundableAmount > 0 ? proposal.RefundableAmount : proposal.ProposedAmount);
+        var created = await DirectRefundCaseCreator.CreateAsync(
+            dbContext, proposal.BookingId, DirectRefundCase.SourcePostTripComplaint,
+            (long)Math.Round(proposal.ProposedAmount), paidAmountVnd,
+            nowUtc, proposal.ComplaintId, cancellationToken, piiProtector);
+        return created.IsSuccess;
     }
 }
