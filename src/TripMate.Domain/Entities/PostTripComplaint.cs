@@ -123,14 +123,28 @@ public sealed class PostTripComplaint : BaseEntity
 
     public void AcceptFullRefund(long operatorUserId, long refundId, DateTimeOffset respondedAtUtc)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(refundId);
+        RecordFullRefundAcceptance(operatorUserId, respondedAtUtc);
+        RefundId = refundId;
+    }
+
+    public void AcceptFullDirectRefund(long operatorUserId, decimal approvedAmount, DateTimeOffset respondedAtUtc)
+    {
+        if (approvedAmount <= 0m || approvedAmount > RefundableAmount)
+            throw new ArgumentOutOfRangeException(nameof(approvedAmount));
+
+        RecordFullRefundAcceptance(operatorUserId, respondedAtUtc);
+        ProposedRefundAmount = approvedAmount;
+    }
+
+    private void RecordFullRefundAcceptance(long operatorUserId, DateTimeOffset respondedAtUtc)
+    {
         EnsureOpenForOperatorResponse(respondedAtUtc);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(operatorUserId);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(refundId);
         Status = PostTripComplaintStatus.Approved;
         ResponseAction = PostTripComplaintResponseAction.AcceptFullRefund;
         RespondedByOperatorUserId = operatorUserId;
         RespondedAtUtc = respondedAtUtc.ToUniversalTime();
-        RefundId = refundId;
     }
 
     public void ProposePartialRefund(long operatorUserId, decimal amount, string proposalReason,

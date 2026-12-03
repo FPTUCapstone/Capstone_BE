@@ -8,6 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Bookings.DirectRefunds.Create;
+using TripMate.Application.Features.Complaints;
 using TripMate.Application.Features.Operator.PostTripComplaints.Common;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
@@ -24,7 +26,8 @@ public sealed record RespondToPostTripComplaintResponse(long ComplaintId, string
     DateTimeOffset? TravelerResponseDeadlineUtc, long? RefundId, bool IsReplay);
 
 public sealed class RespondToPostTripComplaintCommandHandler(
-    IApplicationDbContext dbContext, ICurrentUserService currentUser, IDateTimeProvider clock)
+    IApplicationDbContext dbContext, ICurrentUserService currentUser, IDateTimeProvider clock,
+    IPiiProtector? piiProtector = null)
     : IRequestHandler<RespondToPostTripComplaintCommand, Result<RespondToPostTripComplaintResponse>>
 {
     private const int TravelerResponseDays = 3;
@@ -108,24 +111,15 @@ public sealed class RespondToPostTripComplaintCommandHandler(
             int negotiationRound = complaint.PartialRefundProposalRound;
             if (request.Action == PostTripComplaintResponseAction.AcceptFullRefund)
             {
-                PaymentTransaction? payment = await dbContext.PaymentTransactions.AsNoTracking()
-                    .Where(item => item.BookingId == booking.Id && item.TransactionType == PaymentTransaction.TypePayment &&
-                        item.Status == PaymentTransactionStatus.Success && item.Amount >= complaint.RefundableAmount)
-                    .OrderByDescending(item => item.SucceededAtUtc).FirstOrDefaultAsync(token);
-                if (payment is null || complaint.RefundableAmount <= 0m)
-                    return Result.Failure<RespondToPostTripComplaintResponse>(OperatorPostTripComplaintErrorCodes.RefundUnavailable,
-                        "A verified refundable payment is required.");
+                Result<decimal> accepted = await AcceptFullRefundAsync(booking, complaint, operatorUserId, now, token);
+                if (accepted.IsFailure)
+                    return Result.Failure<RespondToPostTripComplaintResponse>(accepted.ErrorCode!, accepted.ErrorMessage!);
 
-                var refund = Refund.CreateForPostTripComplaint(booking.Id, payment.Id, complaint.Id,
-                    complaint.RefundableAmount, now);
-                dbContext.Refunds.Add(refund);
-                await dbContext.SaveChangesAsync(token);
-                complaint.AcceptFullRefund(operatorUserId, refund.Id, now);
                 if (isReconsideration)
                 {
                     dbContext.PostTripComplaintNegotiationEvents.Add(PostTripComplaintNegotiationEvent.Create(complaint.Id,
                         negotiationRound, operatorUserId, PostTripComplaintNegotiationActor.TourOperator,
-                        PostTripComplaintNegotiationEventType.Accepted, complaint.RefundableAmount, null, now));
+                        PostTripComplaintNegotiationEventType.Accepted, accepted.Value, null, now));
                 }
             }
             else if (request.Action == PostTripComplaintResponseAction.ProposePartialRefund)
@@ -175,6 +169,49 @@ public sealed class RespondToPostTripComplaintCommandHandler(
             return Result.Success(ToResponse(complaint, false));
         }, cancellationToken);
     }
+
+    private async Task<Result<decimal>> AcceptFullRefundAsync(
+        Booking booking, PostTripComplaint complaint, long operatorUserId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (booking.PaymentFlow == PaymentFlow.OperatorDirect)
+        {
+            var (paid, available) = await ComplaintRefundBalance.ReadAsync(dbContext, booking.Id, cancellationToken);
+            decimal approved = Math.Min(complaint.RefundableAmount, available);
+            if (approved <= 0m || approved != decimal.Truncate(approved) || approved > long.MaxValue ||
+                paid != decimal.Truncate(paid) || paid > long.MaxValue)
+                return RefundUnavailable();
+
+            var created = await DirectRefundCaseCreator.CreateAsync(dbContext, booking.Id,
+                DirectRefundCase.SourcePostTripComplaint, (long)approved, (long)paid, now, complaint.Id,
+                cancellationToken, piiProtector);
+            if (created.IsFailure)
+                return Result.Failure<decimal>(OperatorPostTripComplaintErrorCodes.RefundUnavailable, created.ErrorMessage!);
+
+            complaint.AcceptFullDirectRefund(operatorUserId, approved, now);
+            return Result.Success(approved);
+        }
+
+        decimal amount = complaint.RefundableAmount;
+        if (amount <= 0m)
+            return RefundUnavailable();
+
+        PaymentTransaction? payment = await dbContext.PaymentTransactions.AsNoTracking()
+            .Where(item => item.BookingId == booking.Id && item.TransactionType == PaymentTransaction.TypePayment &&
+                item.Status == PaymentTransactionStatus.Success && item.Amount >= amount)
+            .OrderByDescending(item => item.SucceededAtUtc).FirstOrDefaultAsync(cancellationToken);
+        if (payment is null)
+            return RefundUnavailable();
+
+        var refund = Refund.CreateForPostTripComplaint(booking.Id, payment.Id, complaint.Id, amount, now);
+        dbContext.Refunds.Add(refund);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        complaint.AcceptFullRefund(operatorUserId, refund.Id, now);
+        return Result.Success(amount);
+    }
+
+    private static Result<decimal> RefundUnavailable() =>
+        Result.Failure<decimal>(OperatorPostTripComplaintErrorCodes.RefundUnavailable,
+            "A verified refundable payment is required.");
 
     private static Result Validate(RespondToPostTripComplaintCommand request, PostTripComplaint complaint) =>
         request.Action switch
