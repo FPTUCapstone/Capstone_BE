@@ -7,6 +7,7 @@ using FluentAssertions;
 using TripMate.Application.Features.Traveler.Payments.Common;
 using TripMate.Application.Features.Traveler.Payments.Webhook;
 using TripMate.Application.UnitTests.TestUtilities;
+using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -26,6 +27,43 @@ public sealed class OperatorWebhookBindingTests
         result.IsSuccess.Should().BeTrue();
         completion.CompleteCallCount.Should().Be(0);
         db.PaymentTransactions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task VerifiedUnmatchedCallbackOnReadyChannel_RecordsAuditWithoutCompletingAnOrder()
+    {
+        await using var db = TestDbContext.Create();
+        var channel = Channel(db);
+        channel.MarkReady("123", "TO", "970422", "https://example.test/webhook", Now);
+        await db.SaveChangesAsync();
+        var completion = new FakePaymentCompletionProcessor();
+        var handler = Handler(db, completion);
+
+        var result = await handler.Handle(new(channel.Id, Payload()), default);
+
+        result.IsSuccess.Should().BeTrue();
+        completion.CompleteCallCount.Should().Be(0);
+        db.PaymentTransactions.Should().BeEmpty();
+        var audit = db.AuditLogs.Should().ContainSingle().Subject;
+        audit.ActionType.Should().Be(AuditActionTypes.PaymentCallbackUnmatched);
+        audit.AffectedEntityId.Should().Be(channel.Id);
+        using var detail = JsonDocument.Parse(audit.AfterData!);
+        detail.RootElement.GetProperty("orderCode").GetInt64().Should().Be(7001);
+        detail.RootElement.GetProperty("channelStatus").GetString().Should().Be(OperatorPaymentChannel.StatusReady);
+    }
+
+    [Fact]
+    public async Task UnknownOrderWithInvalidSignature_RecordsRejectionOnly()
+    {
+        await using var db = TestDbContext.Create();
+        var channel = Channel(db);
+        var completion = new FakePaymentCompletionProcessor();
+
+        var result = await Handler(db, completion).Handle(new(channel.Id, Payload(key: "wrong")), default);
+
+        result.IsFailure.Should().BeTrue();
+        completion.CompleteCallCount.Should().Be(0);
+        db.AuditLogs.Should().ContainSingle().Which.ActionType.Should().Be(AuditActionTypes.PaymentCallbackRejected);
     }
 
     [Fact]
