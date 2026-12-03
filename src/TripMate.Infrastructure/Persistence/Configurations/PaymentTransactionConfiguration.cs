@@ -136,7 +136,7 @@ public sealed class PaymentTransactionConfiguration : IEntityTypeConfiguration<P
 
         builder.HasIndex(t => new { t.BookingId, t.InstallmentType })
             .IsUnique()
-            .HasFilter("[transaction_type] = 'Payment' AND [status] = 'Success'")
+            .HasFilter("[transaction_type] = 'Payment' AND [status] = 'Success' AND [installment_type] IN ('Deposit', 'Balance')")
             .HasDatabaseName("UX_PaymentTransactions_Booking_Installment_Success");
     }
 }
