@@ -1,6 +1,9 @@
 using FluentAssertions;
 
+using Microsoft.EntityFrameworkCore;
+
 using TripMate.Application.Features.Operator.Tours.Emergency;
+using TripMate.Application.Features.Operator.Tours.Emergency.Common;
 using TripMate.Application.Features.Traveler.Bookings.Emergency;
 using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
@@ -148,6 +151,78 @@ public sealed class TravelerEmergencyStatusTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.RefundHandling.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Status_AfterCancellingAnOperatorDirectBooking_SaysTheRefundWasSubmitted()
+    {
+        // Audit 2026-12-02 bug #2: the OperatorDirect DirectRefundCase was invisible to the status query.
+        await using var db = TestDbContext.Create();
+        var (schedule, booking) = SeedPaidOperatorDirectBooking(db);
+        await db.SaveChangesAsync();
+
+        var action = await CancelBeforeDepartureAsync(db, schedule);
+        var status = await StatusAsTravelerAsync(db, booking);
+
+        action.Value.RefundsSubmitted.Should().Be(1);
+        (await db.DirectRefundCases.CountAsync()).Should().Be(1);
+        status.Value.RefundHandling.Should().Be(EmergencyRefundHandling.RefundSubmitted);
+        status.Value.DirectRefund.Should().BeTrue("the Tour Operator refunds it, not the platform refund flow");
+    }
+
+    [Fact]
+    public async Task CancelBeforeDeparture_WhenTheOperatorDirectBookingWasAlreadyRefunded_SendsItToReviewUncounted()
+    {
+        // An earlier direct refund already reserves the whole payment, so no emergency case can be created.
+        await using var db = TestDbContext.Create();
+        var (schedule, booking) = SeedPaidOperatorDirectBooking(db);
+        db.DirectRefundCases.Add(DirectRefundCase.Create(booking.Id, DirectRefundCase.SourceToCancellation,
+            100_000L, 100_000L, Now.AddDays(-1), null));
+        await db.SaveChangesAsync();
+
+        var action = await CancelBeforeDepartureAsync(db, schedule);
+        var status = await StatusAsTravelerAsync(db, booking);
+
+        action.Value.RefundsSubmitted.Should().Be(0);
+        (await db.DirectRefundCases.CountAsync()).Should().Be(1);
+        status.Value.RefundHandling.Should().Be(EmergencyRefundHandling.UnderReview);
+    }
+
+    private static (TourSchedule Schedule, Booking Booking) SeedPaidOperatorDirectBooking(TestDbContext db)
+    {
+        var schedule = SeedSchedule(db, Now.AddDays(4));
+        var booking = SeedBooking(db, schedule);
+        typeof(Booking).GetProperty(nameof(Booking.PaymentFlow))!.SetValue(booking, PaymentFlow.OperatorDirect);
+        SeedTraveler(db, booking.TravelerUserId);
+        schedule.ReserveCapacity(1);
+        SeedSuccessfulPayment(db, booking);
+        return (schedule, booking);
+    }
+
+    private static async Task<TripMate.Application.Common.Models.Result<EmergencyTourActionResponse>>
+        CancelBeforeDepartureAsync(TestDbContext db, TourSchedule schedule)
+    {
+        var currentUser = new FakeCurrentUserService { UserId = 2, Role = nameof(UserRole.TourOperator) };
+        var clock = new FakeDateTimeProvider { UtcNow = Now };
+        var preview = await new GetEmergencyTourImpactQueryHandler(db, currentUser, clock)
+            .Handle(new GetEmergencyTourImpactQuery(1, schedule.Id), CancellationToken.None);
+        return await new EmergencyTourCommandHandler(db, currentUser, clock, PasswordHasher,
+                new NoOpWeatherSafetyReviewNotifier())
+            .Handle(new CancelBeforeDepartureCommand(1, schedule.Id, Guid.NewGuid(),
+                preview.Value.ImpactVersion, EmergencyTourReason.TransportFailure,
+                "The coach broke down before departure."), CancellationToken.None);
+    }
+
+    private static async Task<TripMate.Application.Common.Models.Result<TourBookingEmergencyStatusResponse>>
+        StatusAsTravelerAsync(TestDbContext db, Booking booking)
+    {
+        var traveler = new FakeCurrentUserService
+        {
+            UserId = booking.TravelerUserId,
+            Role = nameof(UserRole.Traveler),
+        };
+        return await new GetTourBookingEmergencyStatusQueryHandler(db, traveler)
+            .Handle(new GetTourBookingEmergencyStatusQuery(booking.Id), CancellationToken.None);
     }
 
     private static async Task StopScheduleAsync(

@@ -114,8 +114,12 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TripMate.Application.Features.PointsOfInterest.Deactivate.PoiDeactivationErrors.Msg123 or
             TripMate.Application.Features.PointsOfInterest.Deactivate.PoiDeactivationErrors.InvalidInput =>
                 StatusCodes.Status400BadRequest,
+            TripMate.Application.Features.Routes.RouteErrors.NotFound => StatusCodes.Status404NotFound,
             TripMate.Application.Features.Routes.RouteErrors.DuplicateSubmission
-                or TripMate.Application.Features.Routes.RouteErrors.DuplicateRoute => StatusCodes.Status409Conflict,
+                or TripMate.Application.Features.Routes.RouteErrors.DuplicateRoute
+                or TripMate.Application.Features.Routes.RouteErrors.StaleVersion
+                or TripMate.Application.Features.Routes.RouteErrors.AlreadyActive
+                or TripMate.Application.Features.Routes.RouteErrors.AlreadyInactive => StatusCodes.Status409Conflict,
             AuthErrorCodes.InvalidCredentials =>
                 StatusCodes.Status401Unauthorized,
 
@@ -700,7 +704,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 or NavigationErrorCodes.IdempotencyKeyPayloadMismatch
                 or NavigationErrorCodes.ItemAlreadyReached
                 or NavigationErrorCodes.TripAlreadyFinished
-                or NavigationErrorCodes.SessionCompleted => StatusCodes.Status409Conflict,
+                or NavigationErrorCodes.SessionCompleted
+                or NavigationErrorCodes.SessionInterrupted => StatusCodes.Status409Conflict,
             NavigationErrorCodes.NoNavigableItems
                 or NavigationErrorCodes.ItineraryScheduleIncomplete
                 or NavigationErrorCodes.ItemNotNavigable => StatusCodes.Status422UnprocessableEntity,

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 using MediatR;
@@ -113,7 +114,8 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
             rawResponse: rawResponse,
             verifiedAmount: payload.Data.Amount,
             verifiedCurrency: payload.Data.Currency,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            verifiedPaidAtUtc: ParsePaymentTime(payload.Data.TransactionDateTime));
 
         if (!completionResult.IsSuccess)
         {
@@ -126,4 +128,12 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
     }
 
     private static Result<bool> Invalid(string message) => Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, message);
+    private static DateTimeOffset? ParsePaymentTime(string? value)
+    {
+        if (!DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var localTime))
+            return null;
+
+        return new DateTimeOffset(localTime, TimeSpan.FromHours(7)).ToUniversalTime();
+    }
 }
