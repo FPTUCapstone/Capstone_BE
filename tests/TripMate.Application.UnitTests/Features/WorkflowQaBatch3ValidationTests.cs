@@ -61,7 +61,7 @@ public sealed class WorkflowQaBatch3ValidationTests
         public Task<TripMate.Application.Common.Models.Result<PaymentCompletionResult>> CompleteAsync(
             long? transactionId, long? orderCode, PaymentTransactionStatus outcome,
             string? gatewayRef, string? rawResponse, decimal? verifiedAmount, string? verifiedCurrency,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default, DateTimeOffset? verifiedPaidAtUtc = null) =>
             throw new NotImplementedException();
     }
 

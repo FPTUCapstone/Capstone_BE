@@ -1028,6 +1028,44 @@ public sealed class PaymentTests
         (await db.Tickets.AnyAsync()).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VerifiedOperatorPayment_UsesPaymentTimeAndDeduplicatesLateRefund(bool late)
+    {
+        await using var db = CreateDbContext();
+        var deadline = Now.AddMinutes(-1);
+        var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment,
+            PaymentStatus.Unpaid, paymentExpiresAtUtc: deadline);
+        booking.StampPaymentFlow(PaymentFlow.OperatorDirect);
+        SeedBookableTourWithStops(db, booking.TourScheduleId, Now.AddDays(7));
+        db.TourSchedules.Local.Single().ReserveCapacity(booking.Quantity);
+        var transaction = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS,
+            booking.TotalAmount, 88889, Now.AddMinutes(-10));
+        db.PaymentTransactions.Add(transaction);
+        await db.SaveChangesAsync();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        var paidAt = deadline.AddSeconds(late ? 10 : -10);
+        for (var delivery = 0; delivery < 2; delivery++)
+        {
+            var result = await processor.CompleteAsync(transaction.Id, null,
+                PaymentTransactionStatus.Success, "REF", "raw", booking.TotalAmount, "VND",
+                CancellationToken.None, paidAt);
+            result.IsSuccess.Should().BeTrue();
+        }
+
+        booking.Status.Should().Be(late ? BookingStatus.Expired : BookingStatus.Confirmed);
+        var refunds = await db.DirectRefundCases.ToListAsync();
+        refunds.Should().HaveCount(late ? 1 : 0);
+        if (late)
+        {
+            refunds[0].SourceType.Should().Be(DirectRefundCase.SourceLatePayment);
+            refunds[0].SourceRefId.Should().Be(transaction.Id);
+            refunds[0].RefundAmountVnd.Should().Be((long)booking.TotalAmount);
+        }
+    }
+
     private static Task<Result<PaymentCompletionResult>> CompleteAsync(PaymentCompletionProcessor processor,
         long transactionId, PaymentTransactionStatus outcome, decimal amount) =>
         processor.CompleteAsync(transactionId, orderCode: null, outcome, gatewayRef: "REF", rawResponse: "raw",
