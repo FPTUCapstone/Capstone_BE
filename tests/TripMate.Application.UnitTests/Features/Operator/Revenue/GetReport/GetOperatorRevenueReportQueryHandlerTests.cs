@@ -4,6 +4,7 @@ using FluentAssertions;
 
 using TripMate.Application.Features.Operator.Revenue.Common;
 using TripMate.Application.Features.Operator.Revenue.GetReport;
+using TripMate.Application.Features.Operator.Tours.Common;
 using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -16,6 +17,28 @@ public sealed class GetOperatorRevenueReportQueryHandlerTests
 {
     private static readonly DateOnly Start = new(2026, 9, 1);
     private static readonly DateOnly End = new(2026, 9, 30);
+
+    [Theory]
+    [InlineData(101L)]
+    [InlineData(999L)]
+    public async Task Handle_UnavailableTour_ReturnsAccessRequired(long tourId)
+    {
+        await using var db = TestDbContext.Create();
+        var operatorUser = await SeedApprovedOperatorAsync(db, 7);
+        var otherOperator = await SeedApprovedOperatorAsync(db, 8);
+        db.Tours.Add(CreateTour(101, otherOperator.Id, "Other operator tour"));
+        await db.SaveChangesAsync();
+        var handler = new GetOperatorRevenueReportQueryHandler(db, new FakeCurrentUserService
+        {
+            UserId = operatorUser.Id,
+            Role = nameof(UserRole.TourOperator),
+        }, new OperatorRevenueAggregator(db));
+
+        var result = await handler.Handle(new(Start, End, TourId: tourId), default);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(OperatorTourErrorCodes.AccessRequired);
+    }
 
     [Fact]
     public async Task Handle_InvalidGranularity_ReturnsInvalidGranularityError()
@@ -108,6 +131,11 @@ public sealed class GetOperatorRevenueReportQueryHandlerTests
         detailA.NetAmount.Should().Be(0m);
         detailB.RefundedAmount.Should().Be(0m);
         detailB.NetAmount.Should().Be(0m);
+
+        var filtered = await handler.Handle(new(Start, End, TourId: tourA.Id), default);
+        filtered.IsSuccess.Should().BeTrue();
+        filtered.Value.TourDetails.Should().ContainSingle().Which.TourId.Should().Be(tourA.Id);
+        filtered.Value.Summary.PaymentsReceived.Should().Be(1_000_000m);
 
         // P1: chart bucket for September must also reflect the refund, not zero.
         var septemberBucket = result.Value.ChartData.Single(c => c.PeriodKey == "2026-09");

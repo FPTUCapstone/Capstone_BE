@@ -17,8 +17,10 @@ public sealed class CreateRevenueExportCommandHandlerTests
     private static readonly DateOnly End = new(2026, 9, 30);
     private static readonly DateTimeOffset Now = new(2026, 10, 20, 3, 0, 0, TimeSpan.Zero);
 
-    [Fact]
-    public async Task Handle_ValidRequestUnderThreshold_GeneratesSynchronouslyAndReturnsReady()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_ValidRequestUnderThreshold_GeneratesSynchronouslyAndReturnsReady(bool sameDay)
     {
         await using var db = TestDbContext.Create();
         var operatorUser = await SeedApprovedOperatorAsync(db, 7);
@@ -34,8 +36,9 @@ public sealed class CreateRevenueExportCommandHandlerTests
         var storage = new RecordingRevenueExportStorage();
         var handler = CreateHandler(db, operatorUser.Id, storage);
 
+        var dayOfPayment = new DateOnly(2026, 9, 10);
         var result = await handler.Handle(
-            new CreateRevenueExportCommand(Start, End, "monthly", null, "xlsx", "summary"),
+            new CreateRevenueExportCommand(sameDay ? dayOfPayment : Start, sameDay ? dayOfPayment : End, "monthly", null, "xlsx", "summary"),
             CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -49,6 +52,28 @@ public sealed class CreateRevenueExportCommandHandlerTests
         persisted.StorageKey.Should().NotBeNullOrEmpty();
 
         db.AuditLogs.Should().ContainSingle(a => a.ActionType == "REVENUE_EXPORT_REQUESTED");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_ReversedDates_ValidatesOnlyForEligibleOperatorAndCreatesNoExport(bool eligible)
+    {
+        await using var db = TestDbContext.Create();
+        const long operatorId = 7;
+        if (eligible)
+            await SeedApprovedOperatorAsync(db, operatorId);
+        var storage = new RecordingRevenueExportStorage();
+        var renderer = new FakeXlsxRenderer();
+        var handler = CreateHandler(db, operatorId, storage, renderer);
+
+        var result = await handler.Handle(new(End, Start, "monthly", null, "xlsx", "summary"), default);
+
+        result.ErrorCode.Should().Be(eligible ? RevenueExportErrorCodes.ValidationFailed : RevenueExportErrorCodes.AccessRequired);
+        db.RevenueExports.Should().BeEmpty();
+        db.AuditLogs.Should().BeEmpty();
+        renderer.RenderCallCount.Should().Be(0);
+        storage.UploadCallCount.Should().Be(0);
     }
 
     [Fact]
@@ -68,7 +93,7 @@ public sealed class CreateRevenueExportCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_UnsupportedFormat_ReturnsMsg01WithoutTouchingTheDatabase()
+    public async Task Handle_UnsupportedFormat_ReturnsMsg01WithoutCreatingExport()
     {
         await using var db = TestDbContext.Create();
         var operatorUser = await SeedApprovedOperatorAsync(db, 7);
@@ -148,21 +173,26 @@ public sealed class CreateRevenueExportCommandHandlerTests
     }
 
     private static CreateRevenueExportCommandHandler CreateHandler(
-        TestDbContext db, long operatorUserId, IRevenueExportStorage storage) =>
+        TestDbContext db, long operatorUserId, IRevenueExportStorage storage, FakeXlsxRenderer? renderer = null) =>
         new(
             db,
             new FakeCurrentUserService { UserId = operatorUserId, Role = nameof(UserRole.TourOperator) },
             new FakeDateTimeProvider { UtcNow = Now },
             new OperatorRevenueAggregator(db),
-            new FakeXlsxRenderer(),
+            renderer ?? new FakeXlsxRenderer(),
             storage,
             new RevenueExportOptions());
 
     private sealed class FakeXlsxRenderer : IRevenueExportRenderer
     {
+        public int RenderCallCount { get; private set; }
         public string ContentType => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
         public string FileExtension => "xlsx";
-        public byte[] Render(RevenueExportDocument document) => [0x50, 0x4b, 0x03, 0x04];
+        public byte[] Render(RevenueExportDocument document)
+        {
+            RenderCallCount++;
+            return [0x50, 0x4b, 0x03, 0x04];
+        }
     }
 
     private sealed class RecordingRevenueExportStorage : IRevenueExportStorage
