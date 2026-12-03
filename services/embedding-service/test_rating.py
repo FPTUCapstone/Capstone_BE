@@ -22,7 +22,8 @@ class RatingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'sheet.csv'
             self.assertEqual(rating.main(['x', 'sheet', str(path)]), 0)
-            rows = list(csv.DictReader(path.open(encoding='utf-8-sig', newline='')))
+            with path.open(encoding='utf-8-sig', newline='') as handle:
+                rows = list(csv.DictReader(handle))
             self.assertEqual(set(rows[0]), set(rating.FIELDS))
             self.assertEqual(len(rows), 47 * 12)
             self.assertTrue(all(r['grade'] == '' for r in rows))
