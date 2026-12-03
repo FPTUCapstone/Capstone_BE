@@ -1,0 +1,489 @@
+{
+ "version": 2,
+ "author": "AI",
+ "independentlyValidated": false,
+ "note": "Nháp do AI soạn, chưa có hai người gán nhãn độc lập. Chỉ dùng làm điểm tham chiếu.",
+ "queries": [
+  {
+   "id": "q01",
+   "group": "g1-no-accent-typo",
+   "query": "sapa",
+   "relevance": {
+    "91003": 3
+   },
+   "reason": "Sapa là cách viết không dấu của Sa Pa trong Title/Destinations.",
+   "author": "AI"
+  },
+  {
+   "id": "q02",
+   "group": "g1-no-accent-typo",
+   "query": "ha long",
+   "relevance": {
+    "91006": 3
+   },
+   "reason": "Không dấu của Hạ Long, khớp Title và Destinations.",
+   "author": "AI"
+  },
+  {
+   "id": "q03",
+   "group": "g1-no-accent-typo",
+   "query": "da lat",
+   "relevance": {
+    "91007": 3
+   },
+   "reason": "Không dấu của Đà Lạt, khớp Title và Destinations.",
+   "author": "AI"
+  },
+  {
+   "id": "q04",
+   "group": "g1-no-accent-typo",
+   "query": "phu quoc nghi duong",
+   "relevance": {
+    "91002": 3
+   },
+   "reason": "Không dấu, khớp điểm đến và loại hình nghỉ dưỡng.",
+   "author": "AI"
+  },
+  {
+   "id": "q05",
+   "group": "g1-no-accent-typo",
+   "query": "nha trang lan bien",
+   "relevance": {
+    "91009": 3
+   },
+   "reason": "Không dấu, khớp điểm đến và hoạt động lặn biển.",
+   "author": "AI"
+  },
+  {
+   "id": "q06",
+   "group": "g1-no-accent-typo",
+   "query": "can tho cho noi",
+   "relevance": {
+    "91008": 3
+   },
+   "reason": "Không dấu, khớp Cần Thơ và chợ nổi.",
+   "author": "AI"
+  },
+  {
+   "id": "q07",
+   "group": "g2-place-variant",
+   "query": "Sài Gòn về đêm",
+   "relevance": {
+    "91012": 3
+   },
+   "reason": "Sài Gòn là tên gọi khác của Thành phố Hồ Chí Minh; \"về đêm\" khớp Title.",
+   "author": "AI"
+  },
+  {
+   "id": "q08",
+   "group": "g2-place-variant",
+   "query": "TPHCM",
+   "relevance": {
+    "91012": 3
+   },
+   "reason": "Viết tắt của Thành phố Hồ Chí Minh.",
+   "author": "AI"
+  },
+  {
+   "id": "q09",
+   "group": "g2-place-variant",
+   "query": "thành phố Hồ Chí Minh",
+   "relevance": {
+    "91012": 3
+   },
+   "reason": "Khớp chính xác Destinations.",
+   "author": "AI"
+  },
+  {
+   "id": "q10",
+   "group": "g2-place-variant",
+   "query": "Sa Pa",
+   "relevance": {
+    "91003": 3
+   },
+   "reason": "Khớp Destinations/Title; đối chứng cho biến thể Sapa.",
+   "author": "AI"
+  },
+  {
+   "id": "q11",
+   "group": "g2-place-variant",
+   "query": "Bà Nà",
+   "relevance": {
+    "91001": 1
+   },
+   "reason": "Bà Nà thuộc Đà Nẵng nhưng không xuất hiện trong nội dung index; chỉ mức 1. Cần người gán nhãn xác nhận.",
+   "author": "AI"
+  },
+  {
+   "id": "q12",
+   "group": "g2-place-variant",
+   "query": "Đà Nẵng",
+   "relevance": {
+    "91001": 3
+   },
+   "reason": "Khớp Destinations và Title.",
+   "author": "AI"
+  },
+  {
+   "id": "q13",
+   "group": "g2-place-variant",
+   "query": "Hội An",
+   "relevance": {
+    "91001": 3
+   },
+   "reason": "Khớp Destinations và Title.",
+   "author": "AI"
+  },
+  {
+   "id": "q14",
+   "group": "g3-destination-field",
+   "query": "Lào Cai",
+   "relevance": {
+    "91003": 3
+   },
+   "reason": "Chỉ có trong Destinations của tour Sa Pa.",
+   "author": "AI"
+  },
+  {
+   "id": "q15",
+   "group": "g3-destination-field",
+   "query": "Quảng Ninh",
+   "relevance": {
+    "91006": 3
+   },
+   "reason": "Chỉ có trong Destinations của tour Hạ Long.",
+   "author": "AI"
+  },
+  {
+   "id": "q16",
+   "group": "g3-destination-field",
+   "query": "Quảng Bình",
+   "relevance": {
+    "91011": 3
+   },
+   "reason": "Chỉ có trong Destinations của tour Phong Nha.",
+   "author": "AI"
+  },
+  {
+   "id": "q17",
+   "group": "g4-travel-style",
+   "query": "nghỉ dưỡng thư giãn",
+   "relevance": {
+    "91002": 3,
+    "91006": 1
+   },
+   "reason": "Phú Quốc là nghỉ dưỡng biển; du thuyền Hạ Long liên quan một phần.",
+   "author": "AI"
+  },
+  {
+   "id": "q18",
+   "group": "g4-travel-style",
+   "query": "du lịch mạo hiểm",
+   "relevance": {
+    "91011": 3,
+    "91003": 2,
+    "91009": 1
+   },
+   "reason": "Phiêu lưu hang động khớp trọn; trekking khớp lệch; lặn biển liên quan một phần.",
+   "author": "AI"
+  },
+  {
+   "id": "q19",
+   "group": "g4-travel-style",
+   "query": "tìm hiểu văn hóa lịch sử",
+   "relevance": {
+    "91004": 3,
+    "91010": 1
+   },
+   "reason": "Di sản văn hóa cố đô khớp trọn; hành hương liên quan một phần.",
+   "author": "AI"
+  },
+  {
+   "id": "q20",
+   "group": "g4-travel-style",
+   "query": "tour ẩm thực địa phương",
+   "relevance": {
+    "91005": 3
+   },
+   "reason": "Ẩm thực phố cổ Hà Nội.",
+   "author": "AI"
+  },
+  {
+   "id": "q21",
+   "group": "g4-travel-style",
+   "query": "du lịch tâm linh",
+   "relevance": {
+    "91010": 3
+   },
+   "reason": "Hành hương tâm linh Ninh Bình.",
+   "author": "AI"
+  },
+  {
+   "id": "q22",
+   "group": "g4-travel-style",
+   "query": "đi chơi cùng gia đình có trẻ nhỏ",
+   "relevance": {
+    "91007": 3
+   },
+   "reason": "Gia đình vui chơi Đà Lạt.",
+   "author": "AI"
+  },
+  {
+   "id": "q23",
+   "group": "g4-travel-style",
+   "query": "nghỉ ngơi bên bãi biển",
+   "relevance": {
+    "91002": 3,
+    "91009": 1
+   },
+   "reason": "Nghỉ dưỡng biển khớp; lặn biển là hoạt động, không phải nghỉ ngơi (giữ nhãn v1).",
+   "author": "AI"
+  },
+  {
+   "id": "q24",
+   "group": "g4-travel-style",
+   "query": "ngồi thuyền tham quan chợ trên sông",
+   "relevance": {
+    "91008": 3
+   },
+   "reason": "Chợ nổi sông nước Cần Thơ. Hạ Long = 0 (vịnh, không phải sông, không có chợ).",
+   "author": "AI"
+  },
+  {
+   "id": "q25",
+   "group": "g5-long-multi-intent",
+   "query": "Tôi muốn đi leo núi ngắm rừng ở miền Bắc trong vài ngày",
+   "relevance": {
+    "91003": 3
+   },
+   "reason": "Trekking núi rừng Sa Pa.",
+   "author": "AI"
+  },
+  {
+   "id": "q26",
+   "group": "g5-long-multi-intent",
+   "query": "gia đình tôi muốn nghỉ dưỡng bên biển, ở nơi yên tĩnh và ăn hải sản",
+   "relevance": {
+    "91002": 3,
+    "91009": 1
+   },
+   "reason": "Nghỉ dưỡng biển Phú Quốc khớp; Nha Trang liên quan một phần.",
+   "author": "AI"
+  },
+  {
+   "id": "q27",
+   "group": "g5-long-multi-intent",
+   "query": "muốn khám phá hang động và thiên nhiên hoang sơ, thích phiêu lưu",
+   "relevance": {
+    "91011": 3
+   },
+   "reason": "Phiêu lưu hang động Phong Nha.",
+   "author": "AI"
+  },
+  {
+   "id": "q28",
+   "group": "g5-long-multi-intent",
+   "query": "chuyến đi văn hóa lịch sử đến cố đô kết hợp dạo phố cổ",
+   "relevance": {
+    "91004": 3,
+    "91005": 1
+   },
+   "reason": "Cố đô Huế khớp trọn; phố cổ Hà Nội chỉ trùng \"phố cổ\".",
+   "author": "AI"
+  },
+  {
+   "id": "q29",
+   "group": "g5-long-multi-intent",
+   "query": "thích ăn uống đường phố và khám phá phố cổ ở thủ đô",
+   "relevance": {
+    "91005": 3
+   },
+   "reason": "Ẩm thực phố cổ Hà Nội.",
+   "author": "AI"
+  },
+  {
+   "id": "q30",
+   "group": "g5-long-multi-intent",
+   "query": "trải nghiệm sông nước miền Tây, đi chợ nổi sáng sớm",
+   "relevance": {
+    "91008": 3
+   },
+   "reason": "Miền Tây chợ nổi Cần Thơ.",
+   "author": "AI"
+  },
+  {
+   "id": "q31",
+   "group": "g5-long-multi-intent",
+   "query": "lặn ngắm san hô và cá ở vùng biển miền Trung",
+   "relevance": {
+    "91009": 3
+   },
+   "reason": "Lặn biển ngắm san hô Nha Trang.",
+   "author": "AI"
+  },
+  {
+   "id": "q32",
+   "group": "g7-no-inference",
+   "query": "tour biển nhưng không phải Phú Quốc",
+   "relevance": {
+    "91009": 2,
+    "91006": 1,
+    "91002": 0
+   },
+   "reason": "Người dùng loại Phú Quốc nhưng hệ thống không được suy filter loại trừ; kỳ vọng không áp filter, báo cáo vị trí của Phú Quốc.",
+   "author": "AI",
+   "expectNoFilter": true
+  },
+  {
+   "id": "q33",
+   "group": "g7-no-inference",
+   "query": "tour giá rẻ dưới 2 triệu",
+   "relevance": {},
+   "reason": "Ràng buộc giá không được suy từ ngôn ngữ tự nhiên; kỳ vọng không áp filter giá. Không tính vào metric.",
+   "author": "AI",
+   "expectNoFilter": true,
+   "excludeFromMetrics": true
+  },
+  {
+   "id": "q34",
+   "group": "g7-no-inference",
+   "query": "đi Đà Lạt vào tháng 12",
+   "relevance": {
+    "91007": 3
+   },
+   "reason": "Tháng 12 không được suy thành filter ngày; vẫn khớp Đà Lạt.",
+   "author": "AI",
+   "expectNoFilter": true
+  },
+  {
+   "id": "q35",
+   "group": "g8-irrelevant",
+   "query": "sửa máy tính xách tay",
+   "relevance": {},
+   "reason": "Ngoài miền du lịch.",
+   "author": "AI",
+   "expectEmpty": true
+  },
+  {
+   "id": "q36",
+   "group": "g8-irrelevant",
+   "query": "visa Mỹ",
+   "relevance": {},
+   "reason": "Gần miền du lịch nhưng không có tour nào liên quan.",
+   "author": "AI",
+   "expectEmpty": true
+  },
+  {
+   "id": "q37",
+   "group": "g8-irrelevant",
+   "query": "mua vé máy bay",
+   "relevance": {},
+   "reason": "Gần miền du lịch nhưng không phải tìm tour.",
+   "author": "AI",
+   "expectEmpty": true
+  },
+  {
+   "id": "q38",
+   "group": "g8-irrelevant",
+   "query": "công thức nấu phở bò",
+   "relevance": {},
+   "reason": "Ẩm thực nhưng không phải tour; chỉ trùng miền ẩm thực bề mặt.",
+   "author": "AI",
+   "expectEmpty": true
+  },
+  {
+   "id": "q39",
+   "group": "g8-irrelevant",
+   "query": "bảo hiểm xe máy",
+   "relevance": {},
+   "reason": "Ngoài miền du lịch.",
+   "author": "AI",
+   "expectEmpty": true
+  },
+  {
+   "id": "q40",
+   "group": "g8-irrelevant",
+   "query": "đổi tiền ngoại tệ",
+   "relevance": {},
+   "reason": "Gần miền du lịch nhưng không có tour liên quan.",
+   "author": "AI",
+   "expectEmpty": true
+  },
+  {
+   "id": "q41",
+   "group": "g8-irrelevant",
+   "query": "lập trình web bằng React",
+   "relevance": {},
+   "reason": "Ngoài miền du lịch.",
+   "author": "AI",
+   "expectEmpty": true
+  },
+  {
+   "id": "q42",
+   "group": "g9-operator-exact",
+   "query": "Biển Xanh Travel",
+   "relevance": {
+    "91002": 3,
+    "91006": 3,
+    "91009": 3
+   },
+   "reason": "Tra cứu operator là khớp nhị phân.",
+   "author": "AI"
+  },
+  {
+   "id": "q43",
+   "group": "g9-operator-exact",
+   "query": "Khám Phá Việt",
+   "relevance": {
+    "91003": 3,
+    "91007": 3,
+    "91011": 3
+   },
+   "reason": "Tra cứu operator là khớp nhị phân.",
+   "author": "AI"
+  },
+  {
+   "id": "q44",
+   "group": "g9-operator-exact",
+   "query": "Du lịch Miền Trung",
+   "relevance": {
+    "91001": 3,
+    "91004": 3
+   },
+   "reason": "Tra cứu operator là khớp nhị phân.",
+   "author": "AI"
+  },
+  {
+   "id": "q45",
+   "group": "g9-operator-exact",
+   "query": "Sông Nước Việt",
+   "relevance": {
+    "91008": 3,
+    "91012": 3
+   },
+   "reason": "Tra cứu operator là khớp nhị phân.",
+   "author": "AI"
+  },
+  {
+   "id": "q46",
+   "group": "g9-operator-exact",
+   "query": "Việt Hương",
+   "relevance": {
+    "91005": 3,
+    "91010": 3
+   },
+   "reason": "Tra cứu operator là khớp nhị phân.",
+   "author": "AI"
+  },
+  {
+   "id": "q47",
+   "group": "g9-operator-exact",
+   "query": "Nghỉ dưỡng biển Phú Quốc",
+   "relevance": {
+    "91002": 3
+   },
+   "reason": "Tra cứu tên tour chính xác.",
+   "author": "AI"
+  }
+ ]
+}
