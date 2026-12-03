@@ -167,6 +167,15 @@ BEGIN TRY
             );';
     END;
 
+    IF EXISTS (
+        SELECT 1 FROM sys.indexes
+        WHERE object_id = OBJECT_ID(N'payment.PaymentTransactions')
+          AND name = N'UX_PaymentTransactions_Booking_Installment_Success'
+          AND (filter_definition IS NULL OR filter_definition NOT LIKE N'%Deposit%'))
+    BEGIN
+        EXEC sys.sp_executesql N'DROP INDEX UX_PaymentTransactions_Booking_Installment_Success ON payment.PaymentTransactions;';
+    END;
+
     IF NOT EXISTS (
         SELECT 1 FROM sys.indexes
         WHERE object_id = OBJECT_ID(N'payment.PaymentTransactions')
@@ -175,7 +184,7 @@ BEGIN TRY
         EXEC sys.sp_executesql N'
             CREATE UNIQUE INDEX UX_PaymentTransactions_Booking_Installment_Success
             ON payment.PaymentTransactions(booking_id, installment_type)
-            WHERE transaction_type = ''Payment'' AND status = ''Success'';';
+            WHERE transaction_type = ''Payment'' AND status = ''Success'' AND installment_type IN (''Deposit'', ''Balance'');';
     END;
 
     COMMIT TRANSACTION;
