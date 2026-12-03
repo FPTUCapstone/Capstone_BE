@@ -27,11 +27,6 @@ public sealed class CreatePoiCommandHandler(
     public const int MaxPhotos = 4;
     public const long MaxPhotoBytes = 5 * 1024 * 1024;
 
-    private static bool IsCommercialCategory(string name) =>
-        PoiCategoryNames.IsFoodAndDrink(name) ||
-        name.Trim().ToUpperInvariant() is "HOTEL" or "KHÁCH SẠN" or "LƯU TRÚ" or "ACCOMMODATION"
-            or "RESORT" or "HOMESTAY" or "VEHICLE" or "VEHICLE RENTAL" or "THUÊ XE";
-
     private static readonly JsonSerializerOptions AuditJsonOptions =
         new(JsonSerializerDefaults.Web);
 
@@ -69,12 +64,19 @@ public sealed class CreatePoiCommandHandler(
                 "The selected POI category does not exist.");
         }
 
-        if (request.EstimatedVisitCost.HasValue || request.CommercialSourceUrl is not null)
+        var normalizedCommercialSourceUrl = string.IsNullOrWhiteSpace(request.CommercialSourceUrl)
+            ? null
+            : request.CommercialSourceUrl.Trim();
+        var isCommercialCategory = PoiCategoryNames.IsCommercialCategory(category.Name);
+        var hasCommercialMetadata = normalizedCommercialSourceUrl is not null
+            || (request.EstimatedVisitCost.HasValue && (isCommercialCategory || request.EstimatedVisitCost.Value != 0m));
+
+        if (hasCommercialMetadata)
         {
-            if (!IsCommercialCategory(category.Name) || request.EstimatedVisitCost is not (>= 0 and <= 9_999_999_999)
+            if (!isCommercialCategory || request.EstimatedVisitCost is not (>= 0 and <= 9_999_999_999)
                 || decimal.Truncate(request.EstimatedVisitCost.Value) != request.EstimatedVisitCost.Value
-                || request.CommercialSourceUrl is not { Length: <= PointOfInterest.SourceUrlMaxLength } source
-                || !Uri.TryCreate(source.Trim(), UriKind.Absolute, out var sourceUri)
+                || normalizedCommercialSourceUrl is not { Length: <= PointOfInterest.SourceUrlMaxLength } source
+                || !Uri.TryCreate(source, UriKind.Absolute, out var sourceUri)
                 || sourceUri.Scheme is not ("https" or "http"))
             {
                 return Result.Failure<PoiResponseDto>(PoiErrorCodes.InvalidCommercialMetadata,
@@ -140,9 +142,9 @@ public sealed class CreatePoiCommandHandler(
         {
             pointOfInterest.ReviewIndoorOutdoor(request.IndoorOutdoor.Value, now);
         }
-        if (request.EstimatedVisitCost.HasValue)
+        if (hasCommercialMetadata)
         {
-            pointOfInterest.ConfigurePlanningMetadata(request.EstimatedVisitCost, request.CommercialSourceUrl!, now);
+            pointOfInterest.ConfigurePlanningMetadata(request.EstimatedVisitCost, normalizedCommercialSourceUrl!, now);
         }
 
         foreach (var hours in request.OpeningHours ?? [])
