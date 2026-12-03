@@ -259,6 +259,8 @@ public class ConfirmPasswordResetFlowTests
         DbSet<Domain.Entities.Notification> IApplicationDbContext.Notifications => throw new NotSupportedException();
         DbSet<Domain.Entities.TourApprovalNotice> IApplicationDbContext.TourApprovalNotices =>
             throw new NotSupportedException();
+        DbSet<Domain.Entities.TourRejectionNotice> IApplicationDbContext.TourRejectionNotices =>
+            throw new NotSupportedException();
 
         DbSet<Domain.Entities.PoiPhoto> IApplicationDbContext.PoiPhotos => throw new NotSupportedException();
 
@@ -448,6 +450,7 @@ public class ConfirmPasswordResetFlowTests
             modelBuilder.Ignore<Domain.Entities.Notification>();
             modelBuilder.Ignore<Domain.Entities.ServiceAvailability>();
             modelBuilder.Ignore<Domain.Entities.TourApprovalNotice>();
+            modelBuilder.Ignore<Domain.Entities.TourRejectionNotice>();
             modelBuilder.Ignore<Domain.Entities.PoiPhoto>();
             modelBuilder.Ignore<Domain.Entities.Review>();
             modelBuilder.Ignore<Domain.Entities.Message>();
