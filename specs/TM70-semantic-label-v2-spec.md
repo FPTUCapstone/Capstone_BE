@@ -1,6 +1,6 @@
-# TM-70 Semantic search — bộ nhãn query v2 (NHÁP, chờ duyệt)
+# TM-70 Semantic search — bộ nhãn query v2 (đã duyệt 2026-12-03; gán nhãn người thật hoãn)
 
-Trạng thái: **nháp, chưa duyệt**. Quyết định của developer 2026-12-02: (1) chưa mở rộng corpus, giữ 12 tour để kiểm tra semantic chạy đúng; (2) làm query tiếng Việt trước, query trộn ngôn ngữ để sau; (3) query operator tính vào bộ semantic; (4) người gán nhãn độc lập chưa xác định. Không sửa `tools/semantic-poc/queries.json` và `tours.json` cho tới khi được duyệt, vì test C#/Python và `demo.py` đang phụ thuộc vào chúng. Bộ v2 là file riêng.
+Trạng thái: **đã duyệt 2026-12-03**. Bước 6.2–6.4 (hai người gán nhãn độc lập) **hoãn theo quyết định của developer** để có sản phẩm trước; nhãn v2 giữ trạng thái "AI soạn, chưa độc lập", công cụ gán nhãn đã sẵn sàng. Quyết định của developer 2026-12-02: (1) chưa mở rộng corpus, giữ 12 tour để kiểm tra semantic chạy đúng; (2) làm query tiếng Việt trước, query trộn ngôn ngữ để sau; (3) query operator tính vào bộ semantic; (4) người gán nhãn độc lập chưa xác định. Không sửa `tools/semantic-poc/queries.json` và `tours.json` cho tới khi được duyệt, vì test C#/Python và `demo.py` đang phụ thuộc vào chúng. Bộ v2 là file riêng.
 
 Nguồn: kết quả thẩm định ngày 2026-12-02 trên `develop@3fc2f8d3`, model E5 pinned `fd1525a9…`, brute-force cosine trên 12 tour × 12 query. Bộ nhãn v1 do AI tạo, chưa có người thật thẩm định.
 

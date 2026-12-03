@@ -1,4 +1,4 @@
-# TM70 — Kế hoạch bộ nhãn semantic v2 (NHÁP, chờ duyệt)
+# TM70 — Kế hoạch bộ nhãn semantic v2 (đã duyệt 2026-12-03; gán nhãn người thật hoãn)
 
 Spec: `specs/TM70-semantic-label-v2-spec.md` (developer đã duyệt 2026-12-03).
 Branch: `tm70-semantic-label-v2` (từ `develop@3fc2f8d3`).
