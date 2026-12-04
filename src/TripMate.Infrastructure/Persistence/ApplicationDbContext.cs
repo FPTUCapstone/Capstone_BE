@@ -23,6 +23,10 @@ public class ApplicationDbContext(
 
     public DbSet<ItineraryShare> ItineraryShares => Set<ItineraryShare>();
 
+    public DbSet<ConversationLocationSession> ConversationLocationSessions => Set<ConversationLocationSession>();
+
+    public DbSet<LocationShare> LocationShares => Set<LocationShare>();
+
     public async Task<TripMate.Application.Common.Models.Result<T>> ExecuteInSerializableResultTransactionAsync<T>(
         Func<CancellationToken, Task<TripMate.Application.Common.Models.Result<T>>> operation,
         CancellationToken cancellationToken)

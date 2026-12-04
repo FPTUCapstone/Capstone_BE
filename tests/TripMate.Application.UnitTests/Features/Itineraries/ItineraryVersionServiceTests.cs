@@ -652,12 +652,38 @@ public sealed class ItineraryVersionServiceTests
         var island = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Far Island", 16.0480m, 108.2070m);
         var request = await AddRequestAsync(dbContext, travelerUserId: 42);
         var original = await AddItineraryAsync(dbContext, request, museum.Id);
-        // Reaching the island and coming back takes 2 x 2200 minutes, beyond the 72-hour maximum.
+        // Reaching the island and coming back takes 2 x 2200 minutes, beyond any trip length.
         var routing = new SlowLegProvider(island.Id, 2200);
 
         var result = await new ItineraryVersionService(dbContext, routing)
             .CreateAdjustedVersionAsync(original, request, [museum.Id, island.Id], CancellationToken.None);
 
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(ItineraryErrorCodes.StopInfeasible);
+        dbContext.ChangeTracker.Entries<Itinerary>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CreateAdjustedVersion_WhenTheExtensionWouldPassSixteenHours_IsRejectedWithoutAnOffer()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Cham Museum");
+        var island = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Far Island", 16.0480m, 108.2070m);
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42);
+        var original = await AddItineraryAsync(dbContext, request, museum.Id);
+        // Reaching the island and coming back takes 2 x 500 minutes: a single day of 16 hours cannot hold it.
+        var routing = new SlowLegProvider(island.Id, 500);
+        var service = new ItineraryVersionService(dbContext, routing);
+
+        var evaluation = await service.EvaluateStopVariantsAsync(
+            request,
+            [[new ItineraryStop(museum.Id), new ItineraryStop(island.Id)]],
+            CancellationToken.None);
+        var result = await service.CreateAdjustedVersionAsync(
+            original, request, [museum.Id, island.Id], CancellationToken.None);
+
+        evaluation.Value[0].Infeasibility!.Reason.Should().Be(StopInfeasibilityReasons.ExceedsEndTime);
+        evaluation.Value[0].Infeasibility!.OverflowMinutes.Should().BeNull();
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(ItineraryErrorCodes.StopInfeasible);
         dbContext.ChangeTracker.Entries<Itinerary>().Should().ContainSingle();

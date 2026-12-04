@@ -11,7 +11,13 @@ public class SchedulingRequest : BaseEntity
     /// <summary>Shortest trip a Traveler can request: one hour.</summary>
     public const int MinAvailableMinutes = 60;
 
-    /// <summary>Longest trip a Traveler can request: one continuous window of 72 hours, which may cross midnight.</summary>
+    /// <summary>Longest new trip a Traveler can request: a single day of at most 16 hours.</summary>
+    public const int MaxNewTripMinutes = 16 * 60;
+
+    /// <summary>
+    /// Longest stored trip. Trips of up to 72 hours were accepted before the single-day rule, so editing,
+    /// regenerating and rerouting them keep working.
+    /// </summary>
     public const int MaxAvailableMinutes = 72 * 60;
 
     /// <summary>Smallest "explore around" radius, in kilometres.</summary>
@@ -125,7 +131,7 @@ public class SchedulingRequest : BaseEntity
                 nameof(endPointOfInterestId));
         }
 
-        if (availableMinutes is < MinAvailableMinutes or > MaxAvailableMinutes)
+        if (availableMinutes is < MinAvailableMinutes or > MaxNewTripMinutes)
         {
             throw new ArgumentOutOfRangeException(nameof(availableMinutes));
         }
