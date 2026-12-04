@@ -15,9 +15,9 @@
   "EliteModelObjectives": [
     -9449,
     -10546,
-    -10591,
     -10649,
-    -10649
+    -10649,
+    -11051
   ],
   "EliteVisitIds": [
     [
@@ -41,16 +41,6 @@
       5,
       6,
       3,
-      2,
-      1,
-      10,
-      11,
-      4
-    ],
-    [
-      5,
-      6,
-      3,
       1,
       2,
       4
@@ -62,6 +52,15 @@
       4,
       2,
       1
+    ],
+    [
+      5,
+      6,
+      3,
+      9,
+      2,
+      1,
+      4
     ]
   ],
   "BestTravelMinutes": 92,
@@ -69,10 +68,10 @@
   "BestEstimatedCost": 90000,
   "EndAtUtc": "2026-10-20T06:47:00+00:00",
   "NodesExpanded": 200000,
-  "PrunedByConstraints": 36257,
-  "PrunedByForwardChecking": 290289,
-  "PrunedByBound": 119461,
-  "SolutionsFound": 65181,
+  "PrunedByConstraints": 7973,
+  "PrunedByForwardChecking": 188740,
+  "PrunedByBound": 147495,
+  "SolutionsFound": 48888,
   "NodesToFirstSolution": 7,
   "SearchCompleted": false,
   "NodeLimitReached": true,

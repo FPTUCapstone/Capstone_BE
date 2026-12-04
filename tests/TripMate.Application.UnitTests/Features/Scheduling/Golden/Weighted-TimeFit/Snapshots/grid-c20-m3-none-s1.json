@@ -14,9 +14,9 @@
   "EliteModelObjectives": [
     -732,
     -1417,
-    -2700,
-    -2705,
-    -2847
+    -2002,
+    -2414,
+    -2582
   ],
   "EliteVisitIds": [
     [
@@ -36,20 +36,21 @@
       3,
       2,
       1,
-      10,
-      5
-    ],
-    [
-      3,
-      2,
-      1
+      11
     ],
     [
       3,
       2,
       1,
-      10,
-      16
+      9,
+      11
+    ],
+    [
+      3,
+      2,
+      1,
+      9,
+      5
     ]
   ],
   "BestTravelMinutes": 98,
@@ -57,9 +58,9 @@
   "BestEstimatedCost": 75000,
   "EndAtUtc": "2026-10-20T06:13:00+00:00",
   "NodesExpanded": 200000,
-  "PrunedByConstraints": 4308,
+  "PrunedByConstraints": 149,
   "PrunedByForwardChecking": 0,
-  "PrunedByBound": 132161,
+  "PrunedByBound": 170440,
   "SolutionsFound": 199997,
   "NodesToFirstSolution": 4,
   "SearchCompleted": false,

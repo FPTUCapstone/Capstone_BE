@@ -14,8 +14,8 @@
     16968,
     15641,
     15081,
-    14378,
-    14156
+    14797,
+    14378
   ],
   "EliteVisitIds": [
     [
@@ -41,15 +41,15 @@
       5,
       20,
       16,
-      18,
-      11
+      14,
+      15
     ],
     [
       5,
       20,
       16,
       18,
-      4
+      11
     ]
   ],
   "BestTravelMinutes": 63,
@@ -57,9 +57,9 @@
   "BestEstimatedCost": 60000,
   "EndAtUtc": "2026-10-20T04:58:00+00:00",
   "NodesExpanded": 200000,
-  "PrunedByConstraints": 50,
+  "PrunedByConstraints": 0,
   "PrunedByForwardChecking": 0,
-  "PrunedByBound": 181000,
+  "PrunedByBound": 184047,
   "SolutionsFound": 199999,
   "NodesToFirstSolution": 2,
   "SearchCompleted": false,
