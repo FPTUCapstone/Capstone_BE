@@ -49,8 +49,12 @@ public sealed class PayoutBatchConcurrencySqlServerTests
 
         var operatorUser = new User
         {
-            Role = UserRole.TourOperator, Email = $"op-{suffix}@tripmate.test", FullName = "Operator",
-            Status = AccountStatus.Active, CreatedAtUtc = now, UpdatedAtUtc = now,
+            Role = UserRole.TourOperator,
+            Email = $"op-{suffix}@tripmate.test",
+            FullName = "Operator",
+            Status = AccountStatus.Active,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
         };
         context.Users.Add(operatorUser);
         await context.SaveChangesAsync();

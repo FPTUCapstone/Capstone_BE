@@ -96,13 +96,21 @@ public sealed class RetryVersusResolvePayoutBatchConcurrencySqlServerTests
 
         var operatorUser = new User
         {
-            Role = UserRole.TourOperator, Email = $"op-{suffix}@tripmate.test", FullName = "Operator",
-            Status = AccountStatus.Active, CreatedAtUtc = NowUtc, UpdatedAtUtc = NowUtc,
+            Role = UserRole.TourOperator,
+            Email = $"op-{suffix}@tripmate.test",
+            FullName = "Operator",
+            Status = AccountStatus.Active,
+            CreatedAtUtc = NowUtc,
+            UpdatedAtUtc = NowUtc,
         };
         var adminUser = new User
         {
-            Role = UserRole.Administrator, Email = $"admin-{suffix}@tripmate.test", FullName = "Administrator",
-            Status = AccountStatus.Active, CreatedAtUtc = NowUtc, UpdatedAtUtc = NowUtc,
+            Role = UserRole.Administrator,
+            Email = $"admin-{suffix}@tripmate.test",
+            FullName = "Administrator",
+            Status = AccountStatus.Active,
+            CreatedAtUtc = NowUtc,
+            UpdatedAtUtc = NowUtc,
         };
         context.Users.AddRange(operatorUser, adminUser);
         await context.SaveChangesAsync();
