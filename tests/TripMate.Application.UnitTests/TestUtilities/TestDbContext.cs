@@ -562,6 +562,14 @@ public class TestDbContext(
             .WithMany()
             .HasForeignKey(tour => tour.OperatorUserId);
 
+        // Mirrors TourConfiguration: a removed schedule is never deleted by cascade/orphan rules, so a
+        // handler must Remove it explicitly (TM-82 amendment 1 — the production approve 500).
+        modelBuilder.Entity<Tour>()
+            .HasMany(tour => tour.Schedules)
+            .WithOne(schedule => schedule.Tour)
+            .HasForeignKey(schedule => schedule.TourId)
+            .OnDelete(DeleteBehavior.NoAction);
+
         modelBuilder.Entity<OperatorProfile>()
             .HasOne(profile => profile.Reviewer)
             .WithMany()

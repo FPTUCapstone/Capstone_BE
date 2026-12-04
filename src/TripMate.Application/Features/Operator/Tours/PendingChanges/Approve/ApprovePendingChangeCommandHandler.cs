@@ -36,7 +36,9 @@ public sealed class ApprovePendingChangeCommandHandler(
         long adminUserId = currentUser.UserId.Value;
 
         long submittedByUserId = 0;
-        Result<PendingChangeDecisionResponse> decision = await dbContext.ExecuteInSerializableTransactionAsync(
+        // The Result variant rolls the transaction back on a returned failure, so a failure found
+        // after Phase 1 below never leaves the old children deleted.
+        Result<PendingChangeDecisionResponse> decision = await dbContext.ExecuteInSerializableResultTransactionAsync(
             async transactionCancellationToken =>
         {
             TourPendingChangeSet? changeSet = await dbContext.TourPendingChangeSets
@@ -89,6 +91,16 @@ public sealed class ApprovePendingChangeCommandHandler(
                     OperatorTourErrorCodes.CancellationPolicyUnavailable, "The selected cancellation policy is unavailable.");
             }
 
+            // Cheap pre-check mirroring Tour.ApplyPendingChange, so an unusable stored draft is
+            // rejected before Phase 1 deletes anything.
+            if (proposedSchedules.Count == 0 || PendingChangePayload
+                    .DeserializeItineraryItems(changeSet.ItineraryItemsJson).Count == 0)
+            {
+                return Result.Failure<PendingChangeDecisionResponse>(
+                    OperatorTourErrorCodes.PendingChangeReviewPrerequisitesMissing,
+                    "The draft version is missing required itinerary days or departures.");
+            }
+
             DateTimeOffset now = clock.UtcNow;
             var proposedScheduleEntities = proposedSchedules.Select(proposed =>
             {
@@ -119,19 +131,65 @@ public sealed class ApprovePendingChangeCommandHandler(
             dbContext.TourCancellationPolicyRules.RemoveRange(tour.CancellationPolicyRules.ToList());
             await dbContext.SaveChangesAsync(transactionCancellationToken);
 
+            // Schedules the draft omits are pruned only when nothing references them (TM-82
+            // amendment 1, D1/D2): bookings, emergency cancellations, weather reviews and
+            // add-departure receipts all hold NO ACTION foreign keys to the schedule row.
+            var proposedIds = proposedSchedules.Where(item => item.ScheduleId.HasValue)
+                .Select(item => item.ScheduleId!.Value).ToHashSet();
+            long[] omittedIds = tour.Schedules.Where(schedule => !proposedIds.Contains(schedule.Id))
+                .Select(schedule => schedule.Id).ToArray();
+            IReadOnlyCollection<long> referencedIds = await LoadReferencedScheduleIdsAsync(
+                omittedIds, transactionCancellationToken);
+            var scheduleSnapshot = tour.Schedules.ToList();
+
             // Phase 2: write the replacement children together with the scalar/schedule changes.
-            tour.ApplyPendingChange(
-                changeSet.CategoryId == 0 ? null : changeSet.CategoryId, changeSet.Title, changeSet.Description,
-                changeSet.BasePrice, changeSet.DurationDays, changeSet.Inclusions, changeSet.Exclusions,
-                changeSet.Highlights, changeSet.TravellerRequirements, changeSet.TimeZoneId, destinationIds,
-                changeSet.DestinationSummary, policy, proposedItineraryItems, proposedScheduleEntities, now,
-                changeSet.TransportMode);
+            try
+            {
+                tour.ApplyPendingChange(
+                    changeSet.CategoryId == 0 ? null : changeSet.CategoryId, changeSet.Title, changeSet.Description,
+                    changeSet.BasePrice, changeSet.DurationDays, changeSet.Inclusions, changeSet.Exclusions,
+                    changeSet.Highlights, changeSet.TravellerRequirements, changeSet.TimeZoneId, destinationIds,
+                    changeSet.DestinationSummary, policy, proposedItineraryItems, proposedScheduleEntities, now,
+                    changeSet.TransportMode, referencedIds);
+            }
+            catch (ArgumentException exception)
+            {
+                logger.LogWarning(exception,
+                    "Draft version {PendingChangeId} of tour {TourId} failed domain validation on approval.",
+                    changeSet.Id, tour.Id);
+                return Result.Failure<PendingChangeDecisionResponse>(
+                    OperatorTourErrorCodes.PendingChangeReviewPrerequisitesMissing,
+                    "The draft version no longer satisfies the required fields.");
+            }
+
+            // Tour -> TourSchedules is NO ACTION with a required tour_id: a schedule dropped from the
+            // collection must be deleted explicitly or EF reports a severed association (HTTP 500).
+            var prunedSchedules = scheduleSnapshot.Where(schedule => !tour.Schedules.Contains(schedule)).ToList();
+            dbContext.TourSchedules.RemoveRange(prunedSchedules);
+            if (prunedSchedules.Count > 0 || referencedIds.Count > 0)
+            {
+                logger.LogInformation(
+                    "Approving draft version {PendingChangeId} of tour {TourId}: pruned schedules [{Pruned}], kept referenced omitted schedules [{Kept}].",
+                    changeSet.Id, tour.Id, string.Join(",", prunedSchedules.Select(schedule => schedule.Id)),
+                    string.Join(",", referencedIds));
+            }
 
             changeSet.MarkApplied(adminUserId, now);
             dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(adminUserId,
                 AuditActionTypes.TourPendingChangeApproved, AuditEntityTypes.Tour, tour.Id, now,
                 AuditOutcome.Success));
-            await dbContext.SaveChangesAsync(transactionCancellationToken);
+            try
+            {
+                await dbContext.SaveChangesAsync(transactionCancellationToken);
+            }
+            catch (DbUpdateException exception)
+            {
+                logger.LogError(exception,
+                    "Approving draft version {PendingChangeId} of tour {TourId} failed to persist.",
+                    changeSet.Id, tour.Id);
+                return Result.Failure<PendingChangeDecisionResponse>(
+                    OperatorTourErrorCodes.ServiceUnavailable, "MSG127: the system is temporarily unavailable.");
+            }
 
             submittedByUserId = changeSet.SubmittedByUserId;
             return Result.Success(new PendingChangeDecisionResponse(
@@ -148,5 +206,29 @@ public sealed class ApprovePendingChangeCommandHandler(
         }
 
         return decision;
+    }
+
+    private async Task<IReadOnlyCollection<long>> LoadReferencedScheduleIdsAsync(
+        long[] candidateIds, CancellationToken cancellationToken)
+    {
+        if (candidateIds.Length == 0)
+        {
+            return [];
+        }
+
+        var referenced = new HashSet<long>();
+        referenced.UnionWith(await dbContext.Bookings
+            .Where(booking => candidateIds.Contains(booking.TourScheduleId))
+            .Select(booking => booking.TourScheduleId).Distinct().ToListAsync(cancellationToken));
+        referenced.UnionWith(await dbContext.EmergencyTourCancellationOperations
+            .Where(operation => candidateIds.Contains(operation.TourScheduleId))
+            .Select(operation => operation.TourScheduleId).Distinct().ToListAsync(cancellationToken));
+        referenced.UnionWith(await dbContext.WeatherSafetyReviews
+            .Where(review => candidateIds.Contains(review.TourScheduleId))
+            .Select(review => review.TourScheduleId).Distinct().ToListAsync(cancellationToken));
+        referenced.UnionWith(await dbContext.TourDepartureCreateOperations
+            .Where(operation => operation.ScheduleId != null && candidateIds.Contains(operation.ScheduleId.Value))
+            .Select(operation => operation.ScheduleId!.Value).Distinct().ToListAsync(cancellationToken));
+        return referenced;
     }
 }
