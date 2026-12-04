@@ -1,4 +1,6 @@
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Application.Features.Scheduling.Csp;
+using TripMate.Domain.Constants;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Scheduling.Routing;
@@ -68,6 +70,48 @@ public sealed class RoutingContext
             .ThenBy(i => nodes[i].Candidate.Id)
             .ToArray();
         TotalOptionalPenalty = OptionalNodes.Sum(i => nodes[i].SkipPenalty);
+
+        var groupMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var groupNames = new List<string>();
+        var diversityGroupIndex = new int[nodes.Length];
+        var isDiversityCappedNode = new bool[nodes.Length];
+        var hasAnyCapped = false;
+
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            var candidate = nodes[i].Candidate;
+            var groupName = PoiCategoryNames.GetDiversityGroup(candidate.CategoryName);
+            if (!groupMap.TryGetValue(groupName, out var groupIndex))
+            {
+                groupIndex = groupMap.Count;
+                groupMap[groupName] = groupIndex;
+                groupNames.Add(groupName);
+            }
+
+            diversityGroupIndex[i] = groupIndex;
+
+            var canonical = PoiCategoryNames.NormalizeToCanonical(candidate.CategoryName);
+            var capped = !nodes[i].IsMandatory
+                && !PoiCategoryNames.IsFoodAndDrink(candidate.CategoryName)
+                && !ItineraryScheduleEvaluator.IsRestOnlyCandidate(candidate)
+                && !string.Equals(canonical, PoiCategoryNames.General, StringComparison.OrdinalIgnoreCase);
+            isDiversityCappedNode[i] = capped;
+            if (capped)
+            {
+                hasAnyCapped = true;
+            }
+        }
+
+        if (groupNames.Count == 0)
+        {
+            groupNames.Add(PoiCategoryNames.General);
+        }
+
+        DiversityGroupIndex = diversityGroupIndex;
+        DiversityGroupCount = groupNames.Count;
+        DiversityGroupNames = groupNames.ToArray();
+        IsDiversityCappedNode = isDiversityCappedNode;
+        HasAnyDiversityCappedNode = hasAnyCapped;
     }
 
     public GenerationInput Input { get; }
@@ -82,6 +126,111 @@ public sealed class RoutingContext
     public IReadOnlyList<int> OptionalNodes { get; }
 
     public int TotalOptionalPenalty { get; }
+
+    /// <summary>Chỉ số nhóm đa dạng dày đặc (0..DiversityGroupCount-1) theo từng node, dùng chung cho C7 và γ.</summary>
+    public int[] DiversityGroupIndex { get; }
+
+    /// <summary>Tổng số nhóm đa dạng khác nhau trong context (tối thiểu 1).</summary>
+    public int DiversityGroupCount { get; }
+
+    /// <summary>Tên nhóm đa dạng theo chỉ số nhóm.</summary>
+    public string[] DiversityGroupNames { get; }
+
+    /// <summary>True với các node tùy chọn, không phải ăn uống/nghỉ ngơi và có danh mục chuẩn (áp dụng C7).</summary>
+    public bool[] IsDiversityCappedNode { get; }
+
+    /// <summary>True khi có ít nhất một node trong context chịu ràng buộc C7.</summary>
+    public bool HasAnyDiversityCappedNode { get; }
+
+    /// <summary>
+    /// Tính mảng trần C7 theo từng nhóm đa dạng cho mức <paramref name="level"/>. Trả về null khi C7 tắt hoặc
+    /// không có node nào thuộc phạm vi C7.
+    /// </summary>
+    public int[]? BuildDiversityGroupCaps(IReadOnlySet<string>? lovedCategories, DiversityCapLevel level)
+    {
+        if (level == DiversityCapLevel.Off || !HasAnyDiversityCappedNode)
+        {
+            return null;
+        }
+
+        var bonus = level == DiversityCapLevel.Relaxed ? 1 : 0;
+        var caps = new int[DiversityGroupCount];
+        for (var g = 0; g < DiversityGroupCount; g++)
+        {
+            var baseCap = PoiCategoryNames.IsDiversityGroupLoved(DiversityGroupNames[g], lovedCategories) ? 2 : 1;
+            caps[g] = baseCap + bonus;
+        }
+
+        return caps;
+    }
+
+    /// <summary>Kiểm tra một dãy chỉ số node có thỏa ràng buộc C7 với <paramref name="groupCaps"/> hay không.</summary>
+    public bool SatisfiesDiversityCaps(int[]? groupCaps, IReadOnlyList<int> nodeSequence)
+    {
+        if (groupCaps is null)
+        {
+            return true;
+        }
+
+        Span<int> counts = DiversityGroupCount <= 64
+            ? stackalloc int[DiversityGroupCount]
+            : new int[DiversityGroupCount];
+        for (var i = 0; i < nodeSequence.Count; i++)
+        {
+            var node = nodeSequence[i];
+            if ((uint)node >= (uint)IsDiversityCappedNode.Length || !IsDiversityCappedNode[node])
+            {
+                continue;
+            }
+
+            var group = DiversityGroupIndex[node];
+            if (++counts[group] > groupCaps[group])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Kiểm tra một dãy POI ID (ví dụ incumbent ban đầu) có thỏa ràng buộc C7 hay không.</summary>
+    public bool SatisfiesDiversityCaps(int[]? groupCaps, IReadOnlyList<long> visitPoiIds)
+    {
+        if (groupCaps is null)
+        {
+            return true;
+        }
+
+        Span<int> counts = DiversityGroupCount <= 64
+            ? stackalloc int[DiversityGroupCount]
+            : new int[DiversityGroupCount];
+        for (var i = 0; i < visitPoiIds.Count; i++)
+        {
+            var poiId = visitPoiIds[i];
+            var nodeIndex = -1;
+            for (var n = 0; n < Nodes.Count; n++)
+            {
+                if (Nodes[n].Candidate.Id == poiId)
+                {
+                    nodeIndex = n;
+                    break;
+                }
+            }
+
+            if (nodeIndex < 0 || !IsDiversityCappedNode[nodeIndex])
+            {
+                continue;
+            }
+
+            var group = DiversityGroupIndex[nodeIndex];
+            if (++counts[group] > groupCaps[group])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Mốc phút phải về tới điểm kết thúc, đã trừ thời gian dự phòng cho điểm nghỉ.</summary>
     public int Horizon { get; }

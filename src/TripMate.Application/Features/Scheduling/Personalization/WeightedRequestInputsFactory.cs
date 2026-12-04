@@ -23,6 +23,10 @@ public sealed class WeightedRequestInputsFactory(
     private readonly IOptions<TimeFitOptions>? _timeFitOptions = timeFitOptions;
     private readonly ILogger<WeightedRequestInputsFactory>? _logger = logger;
 
+    /// <summary>Derives canonical loved categories for C7 diversity caps in both WeightedUtility and Lexicographic modes.</summary>
+    public IReadOnlySet<string> DeriveLovedCategories(TravelerProfile? profile) =>
+        _paramsFactory.Create(profile).LovedCategories;
+
     public WeightedRequestInputs Create(
         IReadOnlyCollection<GenerationCandidate> candidates,
         TravelerProfile? profile,

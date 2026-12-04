@@ -1,3 +1,4 @@
+using TripMate.Application.Features.Scheduling.Csp;
 using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.Scheduling.Common;
@@ -10,11 +11,13 @@ namespace TripMate.Application.Features.Scheduling.Common;
 /// <param name="ObjectiveMode">The CSP objective mode; null when the CSP did not run.</param>
 /// <param name="SearchCompleted">True when the CSP explored its whole search tree; null when the CSP did not run.</param>
 /// <param name="TimeOfDayRefined">True when the time-of-day step reordered the solver's schedule.</param>
+/// <param name="DiversityCapLevel">C7 diversity cap level applied by the CSP solver (ADR-003); null when the CSP did not run.</param>
 public sealed record SchedulingProvenance(
     string SolverOutcome,
     string? ObjectiveMode,
     bool? SearchCompleted,
-    bool TimeOfDayRefined = false)
+    bool TimeOfDayRefined = false,
+    DiversityCapLevel? DiversityCapLevel = null)
 {
     /// <summary>A version saved from the traveler's own visit order: no solver chose it.</summary>
     public const string ManualOrder = "manual_order";

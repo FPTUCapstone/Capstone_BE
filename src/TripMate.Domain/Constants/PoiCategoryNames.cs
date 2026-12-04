@@ -175,4 +175,31 @@ public static class PoiCategoryNames
 
         return canonical;
     }
+
+    /// <summary>
+    /// Returns true when any canonical category belonging to <paramref name="diversityGroupName"/>
+    /// is present in <paramref name="lovedCategories"/> (case-insensitive).
+    /// </summary>
+    public static bool IsDiversityGroupLoved(string diversityGroupName, IReadOnlySet<string>? lovedCategories)
+    {
+        if (string.IsNullOrWhiteSpace(diversityGroupName) || lovedCategories is null || lovedCategories.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var raw in lovedCategories)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            if (string.Equals(GetDiversityGroup(raw), diversityGroupName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

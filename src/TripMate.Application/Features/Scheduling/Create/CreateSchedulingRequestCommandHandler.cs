@@ -550,6 +550,8 @@ public sealed class CreateSchedulingRequestCommandHandler(
         var end = endPoi is null
             ? new RoutePoint(canonical.StartLatitude, canonical.StartLongitude)
             : new RoutePoint(endPoi.Latitude, endPoi.Longitude, endPoi.Id);
+        var inputsFactory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
+        var lovedCategories = inputsFactory.DeriveLovedCategories(travelerProfile);
         var input = new GenerationInput(
             canonical.StartAtUtc,
             timeZone,
@@ -563,7 +565,8 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 poi,
                 preferenceTokens,
                 mandatoryIds.Contains(poi.Id) ? null : optionalRankingEntries[poi.Id])).ToArray(),
-            canonical.MandatoryPoiIds);
+            canonical.MandatoryPoiIds,
+            lovedCategories);
         long generationStartedAt = Stopwatch.GetTimestamp();
         var measuredRouteProvider = new MemoizingRouteDurationProvider(new FunnelMeasuringRouteDurationProvider(
             routeDurationProvider,
@@ -572,8 +575,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
         WeightedRequestInputs? weightedInputs = null;
         if (_generationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
         {
-            var factory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
-            weightedInputs = factory.Create(input.Candidates, travelerProfile, input, ranking.OutcomeCategory);
+            weightedInputs = inputsFactory.Create(input.Candidates, travelerProfile, input, ranking.OutcomeCategory);
         }
 
         Result<GeneratedItineraryPlan> plan;

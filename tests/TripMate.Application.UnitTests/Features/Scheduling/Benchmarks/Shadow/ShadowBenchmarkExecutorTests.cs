@@ -42,8 +42,10 @@ public class ShadowBenchmarkExecutorTests
             + $"{result.MiddayOutdoorVisitCount}:{result.ModelObjective?.ToString() ?? "-"}:"
             + string.Join(',', result.VisitedPoiIds)));
 
+        // Updated under ADR-003 (C7 diversity cap + MiddayEnd=16:00): CultureEnthusiast now spans 2 groups in
+        // Lexicographic (1 mandatory + 2 optional Culture/Museum + 1 Beach) and 3 groups in WeightedUtility (+ Nature).
         fingerprint.Should().Be(
-            "Lexicographic:5:58:1:0:-:1,5,11,2,3;WeightedUtility:6:31:1:0:26841:5,7,1,3,2,6");
+            "Lexicographic:4:57:2:1:-:1,9,11,3;WeightedUtility:5:37:3:1:21931:8,5,9,3,1");
     }
 
     [Fact]

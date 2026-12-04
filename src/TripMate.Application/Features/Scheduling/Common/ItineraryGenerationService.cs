@@ -192,11 +192,26 @@ public sealed class ItineraryGenerationService(
         OnOptimizationCompleted?.Invoke(optimizationResult);
 
         _validator.Validate(input, matrix, matrixCandidates, optimizationResult.Schedule.Plan);
+        if (cspStatistics is not null && outcome != SchedulingSolverOutcomes.Csp && outcome != SchedulingSolverOutcomes.WeightedGreedyFallbackCspTimeLimit)
+        {
+            cspStatistics.DiversityCapLevel = ResolveEffectiveDiversityCapLevel(
+                input,
+                matrix,
+                matrixCandidates,
+                candidateMatrixIndices,
+                weighted,
+                optimizationResult.Schedule.VisitPoiIds);
+        }
+
         SchedulingSolverDiagnostics.RecordOutcome(solverMode, outcome, cspStatistics, objectiveMode);
 
         var finalPlan = optimizationResult.Schedule.Plan with
         {
-            Provenance = new SchedulingProvenance(outcome, objectiveMode, cspStatistics?.SearchCompleted),
+            Provenance = new SchedulingProvenance(
+                outcome,
+                objectiveMode,
+                cspStatistics?.SearchCompleted,
+                DiversityCapLevel: cspStatistics?.DiversityCapLevel),
         };
         if (_options.Csp.Mode == ObjectiveMode.WeightedUtility && weighted is not null)
         {
@@ -340,6 +355,29 @@ public sealed class ItineraryGenerationService(
                 + moves.GetValueOrDefault(RoutingMoveKind.Exchange),
             BudgetExhausted: result.Statistics.TimeLimitReached,
             ElapsedOptimization: result.Statistics.Elapsed);
+    }
+
+    private DiversityCapLevel ResolveEffectiveDiversityCapLevel(
+        GenerationInput input,
+        RouteDurationMatrix matrix,
+        IReadOnlyList<GenerationCandidate> matrixCandidates,
+        IReadOnlyDictionary<long, int> candidateMatrixIndices,
+        WeightedRequestInputs? weighted,
+        IReadOnlyList<long> visitPoiIds)
+    {
+        var ctx = RoutingContext.Create(input, matrix, matrixCandidates, candidateMatrixIndices, _options, _options.MiniRouting);
+        var lovedCategories = weighted?.Params.LovedCategories ?? input.LovedCategories;
+        if (ctx.SatisfiesDiversityCaps(ctx.BuildDiversityGroupCaps(lovedCategories, DiversityCapLevel.Personalized), visitPoiIds))
+        {
+            return DiversityCapLevel.Personalized;
+        }
+
+        if (ctx.SatisfiesDiversityCaps(ctx.BuildDiversityGroupCaps(lovedCategories, DiversityCapLevel.Relaxed), visitPoiIds))
+        {
+            return DiversityCapLevel.Relaxed;
+        }
+
+        return DiversityCapLevel.Off;
     }
 
     private static OptimizationResult ToOptimizationResult(CspResult result, OptimizationResult? heuristic)

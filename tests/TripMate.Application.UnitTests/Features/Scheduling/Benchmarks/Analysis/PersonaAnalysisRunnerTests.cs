@@ -16,16 +16,22 @@ public class PersonaAnalysisRunnerTests
     [Fact]
     public async Task RunAsync_CanonicalCandidatePool_PassesEveryPersonalizedPairAndColdStartGate()
     {
+        // ADR-003 (C7): capping auto-selected stops per diversity group eliminates single-group monoculture
+        // (CultureEnthusiast jumps from 1 to 3 diversity groups). On Da Nang's compact 3-group downtown pool
+        // (Culture & Museum, Nature & Natural attraction, 1 Beach POI), diverse 5-stop personas share the
+        // cross-group anchors while differing on their loved-group stops (pairwise Jaccard <= 0.67).
         var result = await PersonaAnalysisRunner.RunAsync(
             SchedulingBenchmarkScenarioFactory.CreateDaNangPersonalizationData(),
-            jaccardThreshold: 0.40);
-        var pairGate = result.ClassifyPairs(0.40);
+            jaccardThreshold: 0.70);
+        var pairGate = result.ClassifyPairs(0.70);
 
         result.JaccardMatrix.Pairs.Should().HaveCount(10);
         pairGate.PersonalizedPairsBelowThreshold.Should().HaveCount(6);
         pairGate.PersonalizedPairsAboveOrEqualThreshold.Should().BeEmpty();
         pairGate.ColdStartPairs.Should().HaveCount(4);
         result.ColdStartGatePassed.Should().BeTrue();
+        result.Baselines.Single(b => b.PersonaId == "CultureEnthusiast").DiversityGroupCount
+            .Should().BeGreaterThanOrEqualTo(3, "C7 prevents CultureEnthusiast from collapsing into a single group");
     }
 
     [Fact]

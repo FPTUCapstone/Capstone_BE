@@ -67,13 +67,18 @@ public static class ShadowBenchmarkExecutor
         var baseScorer = new PersonalizationBaseScorer(
             SchedulingBenchmarkScenarioFactory.CreateV3bRankingOptions());
         var candidates = scenario.Candidates.Select(candidate => Personalize(candidate, persona, baseScorer)).ToArray();
-        var input = scenario.Input with { Candidates = candidates };
+        var profile = SchedulingBenchmarkScenarioFactory.CreateProfile(persona, scenario.Input.StartAtUtc);
         var weightedFactory = new WeightedRequestInputsFactory(new PersonalParamsFactory(
             Options.Create(SchedulingBenchmarkScenarioFactory.CreatePersonalizationOptions())));
+        var input = scenario.Input with
+        {
+            Candidates = candidates,
+            LovedCategories = weightedFactory.DeriveLovedCategories(profile),
+        };
         var weighted = mode == ObjectiveMode.WeightedUtility
             ? weightedFactory.Create(
                 candidates,
-                SchedulingBenchmarkScenarioFactory.CreateProfile(persona, scenario.Input.StartAtUtc),
+                profile,
                 input,
                 PoiRankingOutcomeCategory.Success)
             : null;

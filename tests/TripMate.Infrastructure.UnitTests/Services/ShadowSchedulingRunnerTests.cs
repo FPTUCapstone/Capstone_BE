@@ -140,7 +140,8 @@ public class ShadowSchedulingRunnerTests
         metrics.Success.Should().BeTrue();
         metrics.TimedOut.Should().BeFalse();
         metrics.ElapsedMs.Should().BeGreaterThan(0);
-        metrics.ModelObjective.Should().Be(9900L);
+        // ADR-003 (C7): cold-start traveler (null profile) has Culture capped at 1 optional stop (8800 - 3000 = 5800).
+        metrics.ModelObjective.Should().Be(5800L);
         metrics.JaccardSimilarity.Should().BeInRange(0.0, 1.0);
     }
 

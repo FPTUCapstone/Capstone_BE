@@ -39,14 +39,16 @@ public sealed class WeightedPersonalizationEndpointTests
         new("Theme park", "Themepark-A", IndoorOutdoorType.Outdoor),
     ];
 
+    // Spans 5 canonical non-food diversity groups so C7 (1 auto-selected stop per non-loved group, ADR-003)
+    // does not cap the high-risk fast traveler before the consecutive-outdoor penalty separates low vs high risk.
     private static readonly PoiDefinition[] OutdoorPois =
     [
         new("Nature", "Nature-A", IndoorOutdoorType.Outdoor),
-        new("Nature", "Nature-B", IndoorOutdoorType.Outdoor),
-        new("Nature", "Nature-C", IndoorOutdoorType.Outdoor),
         new("Beach", "Beach-A", IndoorOutdoorType.Outdoor),
-        new("Beach", "Beach-B", IndoorOutdoorType.Outdoor),
-        new("Beach", "Beach-C", IndoorOutdoorType.Outdoor),
+        new("Culture", "Culture-A", IndoorOutdoorType.Outdoor),
+        new("Theme park", "Themepark-A", IndoorOutdoorType.Outdoor),
+        new("Water park", "Waterpark-A", IndoorOutdoorType.Outdoor),
+        new("Nature", "Nature-B", IndoorOutdoorType.Outdoor),
     ];
 
     [Fact]

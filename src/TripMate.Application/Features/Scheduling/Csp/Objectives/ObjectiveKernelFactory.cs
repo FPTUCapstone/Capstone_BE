@@ -103,21 +103,13 @@ internal static class ObjectiveKernelFactory
             gammaDefault[k] = (long)Math.Round(Math.Pow(p.GammaDefault, k) * WeightedObjectiveInputs.Scale);
         }
 
-        var groupMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var diversityGroupIndex = new int[n];
+        var diversityGroupIndex = ctx.DiversityGroupIndex;
+        var groupCount = ctx.DiversityGroupCount;
         var gammaScaledByNode = new long[n][];
 
         for (var i = 0; i < n; i++)
         {
             var rawCategory = ctx.Nodes[i].Candidate.CategoryName;
-            var groupName = PoiCategoryNames.GetDiversityGroup(rawCategory);
-            if (!groupMap.TryGetValue(groupName, out var groupIndex))
-            {
-                groupIndex = groupMap.Count;
-                groupMap[groupName] = groupIndex;
-            }
-            diversityGroupIndex[i] = groupIndex;
-
             var canonicalCat = PoiCategoryNames.NormalizeToCanonical(rawCategory);
             if (string.Equals(canonicalCat, PoiCategoryNames.General, StringComparison.OrdinalIgnoreCase))
             {
@@ -132,8 +124,6 @@ internal static class ObjectiveKernelFactory
                 gammaScaledByNode[i] = gammaDefault;
             }
         }
-
-        var groupCount = Math.Max(1, groupMap.Count);
 
         var isExposedOutdoor = new bool[n];
         var isFood = new bool[n];

@@ -14,7 +14,7 @@ public sealed class CspStatistics
 {
     public int NodesExpanded { get; internal set; }
 
-    /// <summary>Số lần gán Si = v bị loại vì vi phạm ràng buộc C1–C5.</summary>
+    /// <summary>Số lần gán Si = v bị loại vì vi phạm ràng buộc C1–C5, C7.</summary>
     public int PrunedByConstraints { get; internal set; }
 
     /// <summary>Số nhánh bị cắt vì forward checking làm mất điểm bắt buộc (C6).</summary>
@@ -77,6 +77,9 @@ public sealed class CspStatistics
     /// <summary>True khi lịch được trả về đến từ mô hình nới lỏng.</summary>
     public bool ChoseRelaxedRestModel { get; internal set; }
 
+    /// <summary>Mức áp dụng ràng buộc C7 (giới hạn số điểm tự chọn theo nhóm đa dạng, ADR-003).</summary>
+    public DiversityCapLevel DiversityCapLevel { get; internal set; } = DiversityCapLevel.Personalized;
+
     internal void AddEarlierRun(CspStatistics earlier)
     {
         NodesExpanded += earlier.NodesExpanded;
@@ -91,6 +94,23 @@ public sealed class CspStatistics
         InSearchEvaluationLimitReached |= earlier.InSearchEvaluationLimitReached;
         TieEvaluationLimitReached |= earlier.TieEvaluationLimitReached;
         UsedRelaxedRestModel = true;
+    }
+
+    internal void AddEarlierDiversityRun(CspStatistics earlier)
+    {
+        NodesExpanded += earlier.NodesExpanded;
+        PrunedByConstraints += earlier.PrunedByConstraints;
+        PrunedByForwardChecking += earlier.PrunedByForwardChecking;
+        PrunedByBound += earlier.PrunedByBound;
+        SolutionsFound += earlier.SolutionsFound;
+        NodesToFirstSolution = earlier.NodesToFirstSolution ?? (NodesToFirstSolution + earlier.NodesExpanded);
+        NodeLimitReached |= earlier.NodeLimitReached;
+        TimeLimitReached |= earlier.TimeLimitReached;
+        InitialIncumbentAccepted |= earlier.InitialIncumbentAccepted;
+        InSearchEvaluationLimitReached |= earlier.InSearchEvaluationLimitReached;
+        TieEvaluationLimitReached |= earlier.TieEvaluationLimitReached;
+        UsedRelaxedRestModel |= earlier.UsedRelaxedRestModel;
+        EvaluatorCalls += earlier.EvaluatorCalls;
     }
 }
 
@@ -123,12 +143,12 @@ public sealed record CspResult(
 /// <para><b>Miền giá trị:</b> điểm bắt buộc cộng N điểm tùy chọn có thứ hạng chuẩn cao nhất (mặc định mọi điểm); dừng ở
 /// bất kỳ vị trí nào cũng là kết thúc lộ trình (giá trị END).</para>
 /// <para><b>Ràng buộc:</b> C1 mỗi POI một lần, C2 giờ mở cửa, C3 thời gian di chuyển, C4 ngân sách,
-/// C5 kịp về đích, C6 đủ điểm bắt buộc.</para>
+/// C5 kịp về đích, C6 đủ điểm bắt buộc, C7 giới hạn số điểm tự chọn cùng nhóm đa dạng.</para>
 /// <para><b>Mục tiêu (R1):</b> product rule của <see cref="ScheduleGlobalComparator"/> (<see cref="CspProductRule"/>):
 /// điểm tùy chọn xếp hạng cao hơn luôn thắng phút di chuyển.</para>
-/// <para><b>Tìm kiếm:</b> backtracking trên một lộ trình đang xét dùng chung (không cấp phát ở mỗi nút): C1–C4 kiểm tra
+/// <para><b>Tìm kiếm:</b> backtracking trên một lộ trình đang xét dùng chung (không cấp phát ở mỗi nút): C1–C4 và C7 kiểm tra
 /// khi gán, C5 chỉ theo cận dưới của đường về (có thể về qua điểm khác) và được kiểm tra đầy đủ khi gán END;
-/// forward checking loại khỏi miền mọi POI không còn khả năng xếp và quay lui ngay khi mất một điểm
+/// forward checking loại khỏi miền mọi POI không còn khả năng xếp (kể cả khi nhóm đa dạng chạm trần C7) và quay lui ngay khi mất một điểm
 /// bắt buộc; heuristic chọn giá trị ưu tiên điểm bắt buộc sắp đóng cửa (kiểu MRV) rồi điểm có lợi nhất
 /// (kiểu LCV); branch and bound với cận lạc quan theo product rule, bắt đầu từ lịch heuristic (R1a).</para>
 /// </summary>
@@ -269,13 +289,133 @@ public sealed class CspItinerarySolver(
             return schedule;
         };
 
+        var lovedCategories = weighted?.Params.LovedCategories ?? input.LovedCategories;
+        var mandatorySet = input.MandatoryPoiIds.Count > 0 ? input.MandatoryPoiIds.ToHashSet() : null;
+
+        var (personalized, personalizedConstrained) = SolveAtDiversityLevel(
+            input, matrix, matrixCandidates, candidateMatrixIndices, initialIncumbent, weighted,
+            ctx, weightedInputs, rule, restApplies, evaluate, clock, deadline, budget,
+            lovedCategories, DiversityCapLevel.Personalized, cancellationToken);
+
+        if (personalized.Statistics.TimeLimitReached
+            || (personalized.Schedule is not null && (HasOptionalStop(personalized.Schedule, mandatorySet) || ctx.OptionalNodes.Count == 0))
+            || !personalizedConstrained)
+        {
+            return personalized;
+        }
+
+        // ADR-003 (D2): khi C7 làm lịch rỗng hoặc không có điểm tùy chọn dù có ứng viên tùy chọn bị C7 chặn,
+        // nới trần +1 cho mọi nhóm (Relaxed) rồi tắt C7 (Off), dùng chung phần budget nút và thời gian còn lại.
+        var (relaxedCap, relaxedConstrained) = SolveAtDiversityLevel(
+            input, matrix, matrixCandidates, candidateMatrixIndices, initialIncumbent, weighted,
+            ctx, weightedInputs, rule, restApplies, evaluate, clock, deadline, budget,
+            lovedCategories, DiversityCapLevel.Relaxed, cancellationToken);
+        relaxedCap.Statistics.AddEarlierDiversityRun(personalized.Statistics);
+        relaxedCap.Statistics.Elapsed = clock.Elapsed;
+
+        if (relaxedCap.Statistics.TimeLimitReached)
+        {
+            if (relaxedCap.TimeLimitFallback is null && (personalized.Schedule ?? personalized.TimeLimitFallback) is { } earlierFallback)
+            {
+                relaxedCap.Statistics.DiversityCapLevel = DiversityCapLevel.Personalized;
+                return relaxedCap with { TimeLimitFallback = earlierFallback };
+            }
+
+            return relaxedCap;
+        }
+
+        if (relaxedCap.Schedule is not null && HasOptionalStop(relaxedCap.Schedule, mandatorySet))
+        {
+            return relaxedCap;
+        }
+
+        if (!relaxedConstrained && personalized.Schedule is not null)
+        {
+            relaxedCap.Statistics.DiversityCapLevel = DiversityCapLevel.Personalized;
+            return personalized with { Statistics = relaxedCap.Statistics };
+        }
+
+        var (offCap, _) = SolveAtDiversityLevel(
+            input, matrix, matrixCandidates, candidateMatrixIndices, initialIncumbent, weighted,
+            ctx, weightedInputs, rule, restApplies, evaluate, clock, deadline, budget,
+            lovedCategories, DiversityCapLevel.Off, cancellationToken);
+        offCap.Statistics.AddEarlierDiversityRun(relaxedCap.Statistics);
+        offCap.Statistics.Elapsed = clock.Elapsed;
+
+        if (offCap.Statistics.TimeLimitReached)
+        {
+            if (offCap.TimeLimitFallback is null)
+            {
+                if ((relaxedCap.Schedule ?? relaxedCap.TimeLimitFallback) is { } relaxedFallback)
+                {
+                    offCap.Statistics.DiversityCapLevel = DiversityCapLevel.Relaxed;
+                    return offCap with { TimeLimitFallback = relaxedFallback };
+                }
+
+                if ((personalized.Schedule ?? personalized.TimeLimitFallback) is { } personalizedFallback)
+                {
+                    offCap.Statistics.DiversityCapLevel = DiversityCapLevel.Personalized;
+                    return offCap with { TimeLimitFallback = personalizedFallback };
+                }
+            }
+
+            return offCap;
+        }
+
+        if (offCap.Schedule is not null && HasOptionalStop(offCap.Schedule, mandatorySet))
+        {
+            return offCap;
+        }
+
+        if (personalized.Schedule is not null)
+        {
+            offCap.Statistics.DiversityCapLevel = DiversityCapLevel.Personalized;
+            return personalized with { Statistics = offCap.Statistics };
+        }
+
+        if (relaxedCap.Schedule is not null)
+        {
+            offCap.Statistics.DiversityCapLevel = DiversityCapLevel.Relaxed;
+            return relaxedCap with { Statistics = offCap.Statistics };
+        }
+
+        return offCap;
+    }
+
+    private static bool HasOptionalStop(EvaluatedItinerarySchedule? schedule, HashSet<long>? mandatorySet) =>
+        schedule is not null
+        && (mandatorySet is null
+            ? schedule.VisitPoiIds.Count > 0
+            : schedule.VisitPoiIds.Any(id => !mandatorySet.Contains(id)));
+
+    private (CspResult Result, bool DiversityCapConstrained) SolveAtDiversityLevel(
+        GenerationInput input,
+        RouteDurationMatrix matrix,
+        IReadOnlyList<GenerationCandidate> matrixCandidates,
+        IReadOnlyDictionary<long, int> candidateMatrixIndices,
+        EvaluatedItinerarySchedule? initialIncumbent,
+        WeightedRequestInputs? weighted,
+        RoutingContext ctx,
+        WeightedObjectiveInputs? weightedInputs,
+        CspProductRule rule,
+        bool restApplies,
+        Func<RoutingContext, IReadOnlyList<int>, CspStatistics, EvaluatedItinerarySchedule?> evaluate,
+        Stopwatch clock,
+        SolveDeadline deadline,
+        SearchBudget budget,
+        IReadOnlySet<string>? lovedCategories,
+        DiversityCapLevel level,
+        CancellationToken cancellationToken)
+    {
+        var groupCaps = ctx.BuildDiversityGroupCaps(lovedCategories, level);
         var search = new SearchRun(
             ctx, rule, _cspOptions, deadline, budget, restApplies, evaluate, cancellationToken, weightedInputs,
-            CreateWeightedKernelForTest(weightedInputs));
+            CreateWeightedKernelForTest(weightedInputs), groupCaps);
+        search.Statistics.DiversityCapLevel = level;
         if (ctx.MandatoryNodes.Count != input.MandatoryPoiIds.Count)
         {
             search.Statistics.Elapsed = clock.Elapsed;
-            return new CspResult(null, search.Statistics, []);
+            return (new CspResult(null, search.Statistics, []), false);
         }
 
         var scheduleComparer = search.ScheduleComparer;
@@ -293,7 +433,7 @@ public sealed class CspItinerarySolver(
             search.Run(incumbent);
             if (search.Statistics.TimeLimitReached)
             {
-                return DiscardTimedOutResult(search, clock, search.AcceptedSchedule);
+                return (DiscardTimedOutResult(search, clock, search.AcceptedSchedule), search.PrunedByDiversityCap);
             }
 
             Polish(search, clock, cancellationToken);
@@ -319,16 +459,18 @@ public sealed class CspItinerarySolver(
                     relaxedRule = CspProductRule.BuildRankRuleFromBase(relaxedCtx, relaxedWeightedInputs.Base);
                 }
 
+                var relaxedGroupCaps = relaxedCtx.BuildDiversityGroupCaps(lovedCategories, level);
                 relaxed = new SearchRun(
                     relaxedCtx, relaxedRule, _cspOptions, deadline, budget, restApplies, evaluate, cancellationToken,
-                    relaxedWeightedInputs, CreateWeightedKernelForTest(relaxedWeightedInputs));
+                    relaxedWeightedInputs, CreateWeightedKernelForTest(relaxedWeightedInputs), relaxedGroupCaps);
+                relaxed.Statistics.DiversityCapLevel = level;
 
                 relaxed.Statistics.EvaluatorCalls = search.Statistics.EvaluatorCalls;
                 relaxed.Run(search.Incumbent);
                 if (relaxed.Statistics.TimeLimitReached)
                 {
                     relaxed.Statistics.AddEarlierRun(search.Statistics);
-                    return DiscardTimedOutResult(relaxed, clock, search.AcceptedSchedule);
+                    return (DiscardTimedOutResult(relaxed, clock, search.AcceptedSchedule), search.PrunedByDiversityCap || relaxed.PrunedByDiversityCap);
                 }
 
                 Polish(relaxed, clock, cancellationToken);
@@ -348,26 +490,33 @@ public sealed class CspItinerarySolver(
                 relaxed.Statistics.AddEarlierRun(search.Statistics);
             }
 
-            return DiscardTimedOutResult(timedOut, clock, search.AcceptedSchedule);
+            return (DiscardTimedOutResult(timedOut, clock, search.AcceptedSchedule), search.PrunedByDiversityCap || (relaxed?.PrunedByDiversityCap ?? false));
         }
 
+        var diversityCapConstrained = search.PrunedByDiversityCap || (relaxed?.PrunedByDiversityCap ?? false);
         if (relaxed is not null)
         {
             relaxed.Statistics.AddEarlierRun(search.Statistics);
             search = relaxed;
         }
 
+        search.Statistics.DiversityCapLevel = level;
         search.Statistics.Elapsed = clock.Elapsed;
         var eliteVisitIds = search.Elite.Ordered
             .Select(s => (IReadOnlyList<long>)s.Sequence.Select(n => search.Context.Nodes[n].Candidate.Id).ToArray())
             .ToArray();
 
+        if (groupCaps is not null)
+        {
+            candidates.RemoveAll(candidate => !ctx.SatisfiesDiversityCaps(groupCaps, candidate.Schedule.VisitPoiIds));
+        }
+
         if (candidates.Count == 0)
         {
-            return new CspResult(null, search.Statistics, search.ConflictingMandatoryPoiIds())
+            return (new CspResult(null, search.Statistics, search.ConflictingMandatoryPoiIds())
             {
                 EliteVisitIds = eliteVisitIds,
-            };
+            }, diversityCapConstrained);
         }
 
         // Chọn lịch bằng đúng quy tắc của hàm mục tiêu trên kết quả của evaluator; bằng nhau thì giữ lịch đứng trước.
@@ -392,10 +541,10 @@ public sealed class CspItinerarySolver(
         var finalSchedule = modelObjective.HasValue
             ? best.Schedule with { Plan = best.Schedule.Plan with { ModelObjective = modelObjective } }
             : best.Schedule;
-        return new CspResult(finalSchedule, search.Statistics, [])
+        return (new CspResult(finalSchedule, search.Statistics, [])
         {
             EliteVisitIds = eliteVisitIds,
-        };
+        }, diversityCapConstrained);
     }
 
     private IObjectiveKernel? CreateWeightedKernelForTest(WeightedObjectiveInputs? inputs) =>
@@ -569,6 +718,8 @@ public sealed class CspItinerarySolver(
         private readonly int[][] _domains;
         private readonly RankedValue[][] _ranked;
         private readonly WeightedObjectiveInputs? _weightedInputs;
+        private readonly int[]? _diversityGroupCaps;
+        private readonly int[]? _optionalGroupCounts;
         private int _depth;
         private int _mandatoryPlaced;
         private bool _aborted;
@@ -583,7 +734,8 @@ public sealed class CspItinerarySolver(
             Func<RoutingContext, IReadOnlyList<int>, CspStatistics, EvaluatedItinerarySchedule?> evaluate,
             CancellationToken cancellationToken,
             WeightedObjectiveInputs? weightedInputs = null,
-            IObjectiveKernel? customKernel = null)
+            IObjectiveKernel? customKernel = null,
+            int[]? diversityGroupCaps = null)
         {
             _ctx = ctx;
             _rule = rule;
@@ -594,6 +746,8 @@ public sealed class CspItinerarySolver(
             _evaluate = evaluate;
             _cancellationToken = cancellationToken;
             _weightedInputs = weightedInputs;
+            _diversityGroupCaps = diversityGroupCaps;
+            _optionalGroupCounts = diversityGroupCaps is not null ? new int[ctx.DiversityGroupCount] : null;
             _maxStops = options.MaxStops ?? int.MaxValue;
             _mandatoryTotal = ctx.MandatoryNodes.Count;
 
@@ -732,15 +886,24 @@ public sealed class CspItinerarySolver(
 
         public EvaluatedItinerarySchedule? AcceptedSchedule { get; private set; }
 
+        public bool PrunedByDiversityCap { get; private set; }
+
         /// <summary>
-        /// Nhận lịch heuristic hoặc tính incumbent tham lam (nếu là WeightedUtility) làm incumbent ban đầu nếu nó nằm trong giới hạn CSP.
+        /// Nhận lịch heuristic hoặc tính incumbent tham lam (nếu là WeightedUtility) làm incumbent ban đầu nếu nó nằm trong giới hạn CSP và thỏa C7.
         /// </summary>
         public IncumbentToken? AcceptIncumbent(EvaluatedItinerarySchedule? schedule)
         {
             var bestSchedule = schedule;
+            if (bestSchedule is not null && !_ctx.SatisfiesDiversityCaps(_diversityGroupCaps, bestSchedule.VisitPoiIds))
+            {
+                PrunedByDiversityCap = true;
+                bestSchedule = null;
+            }
+
             if (_options.Mode == ObjectiveMode.WeightedUtility && _weightedInputs is not null)
             {
-                var greedy = GreedyWeightedIncumbent.Build(_ctx, _weightedInputs, _options, _evaluate, Statistics, _initialDomain);
+                var greedy = GreedyWeightedIncumbent.Build(
+                    _ctx, _weightedInputs, _options, _evaluate, Statistics, _initialDomain, _diversityGroupCaps);
                 if (greedy is not null)
                 {
                     if (bestSchedule is null)
@@ -759,8 +922,9 @@ public sealed class CspItinerarySolver(
                 }
             }
 
-            AcceptedSchedule = bestSchedule;
-            return _kernel.AcceptInitial(bestSchedule);
+            var token = _kernel.AcceptInitial(bestSchedule);
+            AcceptedSchedule = token is not null ? bestSchedule : null;
+            return token;
         }
 
         private static long ComputeModelObjective(RoutingContext ctx, WeightedObjectiveInputs inputs, EvaluatedItinerarySchedule schedule)
@@ -799,6 +963,12 @@ public sealed class CspItinerarySolver(
             var count = 0;
             foreach (var v in _initialDomain)
             {
+                if (IsDiversityGroupFull(v))
+                {
+                    PrunedByDiversityCap = true;
+                    continue;
+                }
+
                 if (_latestPossibleStart[v] != RoutingContext.NoLatestStart
                     && (_ctx.Budget is not { } budget || _ctx.Nodes[v].Cost <= budget))
                 {
@@ -824,9 +994,11 @@ public sealed class CspItinerarySolver(
             Statistics.SearchCompleted = !_aborted;
         }
 
-        /// <summary>Lời giải không vượt MaxStops và chỉ dùng điểm trong miền giá trị ban đầu (top-N tùy chọn).</summary>
+        /// <summary>Lời giải không vượt MaxStops, chỉ dùng điểm trong miền giá trị ban đầu và thỏa ràng buộc C7.</summary>
         public bool WithinLimits(RouteState state) =>
-            state.Count <= _maxStops && state.Sequence.All(node => _inInitialDomain[node]);
+            state.Count <= _maxStops
+            && state.Sequence.All(node => _inInitialDomain[node])
+            && _ctx.SatisfiesDiversityCaps(_diversityGroupCaps, state.Sequence);
 
         public IReadOnlyList<long> ConflictingMandatoryPoiIds() =>
             _wipeouts
@@ -877,12 +1049,19 @@ public sealed class CspItinerarySolver(
                     return;
                 }
 
-                // Gán S(k+1) = value và kiểm tra ràng buộc C1–C4 (C2 đã kiểm tra khi xếp thứ tự). C5 (kịp về đích) chỉ
+                // Gán S(k+1) = value và kiểm tra ràng buộc C1–C4 và C7 (C2 đã kiểm tra khi xếp thứ tự). C5 (kịp về đích) chỉ
                 // kiểm tra theo cận dưới _minExit: về thẳng đích bị trễ chưa loại được nhánh, vì có thể về qua một điểm
                 // khác nhanh hơn.
                 var value = ranked[i].Value;
                 var start = ranked[i].Start;
                 var node = _ctx.Nodes[value];
+                if (IsDiversityGroupFull(value))
+                {
+                    PrunedByDiversityCap = true;
+                    Statistics.PrunedByConstraints++;
+                    continue;
+                }
+
                 if ((_ctx.Budget is { } budget && _cost[_depth] + node.Cost > budget)
                     || start + node.VisitMinutes + _minExit[value] > _ctx.Horizon)
                 {
@@ -920,6 +1099,11 @@ public sealed class CspItinerarySolver(
             _travel[_depth + 1] = _travel[_depth] + _ctx.RawTravel(fromMatrix, node.MatrixIndex);
             _cost[_depth + 1] = _cost[_depth] + node.Cost;
             _contains[value] = true;
+            if (_optionalGroupCounts is not null && _ctx.IsDiversityCappedNode[value])
+            {
+                _optionalGroupCounts[_ctx.DiversityGroupIndex[value]]++;
+            }
+
             _kernel.OnPush(_depth, value, start, fromMatrix);
             if (node.IsMandatory)
             {
@@ -937,6 +1121,11 @@ public sealed class CspItinerarySolver(
             _buffers.Depth = _depth;
             var value = _sequence[_depth];
             _contains[value] = false;
+            if (_optionalGroupCounts is not null && _ctx.IsDiversityCappedNode[value])
+            {
+                _optionalGroupCounts[_ctx.DiversityGroupIndex[value]]--;
+            }
+
             _kernel.OnPop(_depth, value);
             if (_ctx.Nodes[value].IsMandatory)
             {
@@ -1045,6 +1234,12 @@ public sealed class CspItinerarySolver(
 
                 var node = _ctx.Nodes[v];
                 var keep = remainingBudget is not { } budgetLeft || node.Cost <= budgetLeft;
+                if (keep && IsDiversityGroupFull(v))
+                {
+                    PrunedByDiversityCap = true;
+                    keep = false;
+                }
+
                 if (keep)
                 {
                     var earliestArrival = departure + Math.Min(_ctx.Travel(current, node.MatrixIndex), _minIncomingTravel[v]);
@@ -1148,6 +1343,17 @@ public sealed class CspItinerarySolver(
 
                 return result != 0 ? result : x.Id.CompareTo(y.Id);
             }
+        }
+
+        private bool IsDiversityGroupFull(int nodeIndex)
+        {
+            if (_diversityGroupCaps is null || !_ctx.IsDiversityCappedNode[nodeIndex])
+            {
+                return false;
+            }
+
+            var group = _ctx.DiversityGroupIndex[nodeIndex];
+            return _optionalGroupCounts![group] >= _diversityGroupCaps[group];
         }
 
         private void RecordWipeout(int mandatoryNode) =>
