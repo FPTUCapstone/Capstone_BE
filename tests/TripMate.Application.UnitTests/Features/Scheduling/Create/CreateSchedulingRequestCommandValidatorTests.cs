@@ -23,8 +23,8 @@ public sealed class CreateSchedulingRequestCommandValidatorTests
     [Theory]
     [InlineData(60)]
     [InlineData(135)]
-    [InlineData(4320)]
-    public void Validate_WhenAvailableMinutesWithinOneHourToThreeDays_HasNoErrors(int availableMinutes)
+    [InlineData(960)]
+    public void Validate_WhenAvailableMinutesWithinOneHourToSixteenHours_HasNoErrors(int availableMinutes)
     {
         var command = CreateValidCommand() with { AvailableMinutes = availableMinutes };
 
@@ -33,8 +33,9 @@ public sealed class CreateSchedulingRequestCommandValidatorTests
 
     [Theory]
     [InlineData(59)]
-    [InlineData(4321)]
-    public void Validate_WhenAvailableMinutesOutsideOneHourToThreeDays_HasAnError(int availableMinutes)
+    [InlineData(961)]
+    [InlineData(2880)]
+    public void Validate_WhenAvailableMinutesOutsideOneHourToSixteenHours_HasAnError(int availableMinutes)
     {
         var command = CreateValidCommand() with { AvailableMinutes = availableMinutes };
 
