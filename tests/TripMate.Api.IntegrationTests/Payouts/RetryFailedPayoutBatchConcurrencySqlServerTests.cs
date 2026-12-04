@@ -81,8 +81,12 @@ public sealed class RetryFailedPayoutBatchConcurrencySqlServerTests
 
         var operatorUser = new User
         {
-            Role = UserRole.TourOperator, Email = $"op-{suffix}@tripmate.test", FullName = "Operator",
-            Status = AccountStatus.Active, CreatedAtUtc = NowUtc, UpdatedAtUtc = NowUtc,
+            Role = UserRole.TourOperator,
+            Email = $"op-{suffix}@tripmate.test",
+            FullName = "Operator",
+            Status = AccountStatus.Active,
+            CreatedAtUtc = NowUtc,
+            UpdatedAtUtc = NowUtc,
         };
         context.Users.Add(operatorUser);
         await context.SaveChangesAsync();
