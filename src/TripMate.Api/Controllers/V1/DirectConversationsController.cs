@@ -29,10 +29,10 @@ public sealed class DirectConversationsController(ISender sender, ICurrentUserSe
         });
 
     [HttpGet("users")]
-    public async Task<IActionResult> Users([FromQuery] string? search, CancellationToken ct, [FromQuery] int limit = 20)
+    public async Task<IActionResult> Users([FromQuery] string? phone, CancellationToken ct)
     {
         if (user.UserId is not { } actor) return Unauthorized();
-        var result = await sender.Send(new SearchDirectUsers(actor, search, limit), ct);
+        var result = await sender.Send(new SearchDirectUsers(actor, phone), ct);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 
