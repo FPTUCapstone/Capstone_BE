@@ -6,6 +6,7 @@ using TripMate.Application.Features.Operator.Tours.PendingChanges.Approve;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Common;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Create;
 using TripMate.Application.UnitTests.TestUtilities;
+using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -141,12 +142,131 @@ public sealed class ApprovePendingChangeCommandHandlerTests
             "the failed Notification entity must be detached, not retried by a later unrelated save");
     }
 
-    private static ApprovePendingChangeCommandHandler BuildHandler(
-        TestDbContext db, string role = nameof(UserRole.Staff), long actingUserId = 500) =>
-        new(db, new FakeCurrentUserService { UserId = actingUserId, Role = role },
-            new FakeDateTimeProvider { UtcNow = Now.AddHours(3) }, NullLogger<ApprovePendingChangeCommandHandler>.Instance);
+    [Fact]
+    public async Task Handle_WhenDraftOmitsAFutureZeroSoldSchedule_DeletesItAndKeepsTheRest()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db, extraFutureSchedule: true);
+        var keptId = tour.Schedules.OrderBy(schedule => schedule.Id).First().Id;
+        var omittedId = tour.Schedules.OrderBy(schedule => schedule.Id).Last().Id;
+        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour, omitScheduleId: omittedId);
+        var handler = BuildHandler(db);
 
-    private static async Task<(User Actor, Tour Tour)> SeedApprovedTourAsync(TestDbContext db, bool publish = false)
+        var result = await handler.Handle(new ApprovePendingChangeCommand(changeSet.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        db.ChangeTracker.Clear();
+        var remaining = db.TourSchedules.Where(schedule => schedule.TourId == tour.Id).Select(schedule => schedule.Id).ToList();
+        remaining.Should().BeEquivalentTo([keptId]);
+    }
+
+    [Theory]
+    [InlineData("TourDepartureCreateOperation")]
+    [InlineData("Booking")]
+    [InlineData("WeatherSafetyReview")]
+    [InlineData("EmergencyTourCancellationOperation")]
+    public async Task Handle_WhenAnOmittedFutureScheduleIsStillReferenced_KeepsItAndStillApproves(string referencedBy)
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db, extraFutureSchedule: true);
+        var ordered = tour.Schedules.OrderBy(schedule => schedule.Id).ToList();
+        var omitted = ordered.Last();
+        switch (referencedBy)
+        {
+            case "TourDepartureCreateOperation":
+                db.TourDepartureCreateOperations.Add(TourDepartureCreateOperation.Create(
+                    actor.Id, tour, Guid.NewGuid(), new string('a', 64), omitted, Now));
+                break;
+            case "Booking":
+                db.Bookings.Add(Booking.Create(actor.Id, omitted.Id, 1, 100_000m,
+                    BookingStatus.Cancelled, PaymentStatus.Unpaid));
+                break;
+            case "WeatherSafetyReview":
+                db.WeatherSafetyReviews.Add(WeatherSafetyReview.CreateHold(
+                    omitted.Id, "provider", "event-1", Now, Now.AddHours(2)));
+                break;
+            default:
+                db.EmergencyTourCancellationOperations.Add(EmergencyTourCancellationOperation.Create(
+                    omitted.Id, actor.Id, Guid.NewGuid(), "hash", EmergencyTourCancellationOperation.CancelBeforeDepartureAction,
+                    "Weather", "Storm warning", null, null, null, 0, Now));
+                break;
+        }
+        await db.SaveChangesAsync();
+        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour, omitScheduleId: omitted.Id);
+        var handler = BuildHandler(db);
+
+        var result = await handler.Handle(new ApprovePendingChangeCommand(changeSet.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        db.ChangeTracker.Clear();
+        db.TourSchedules.Where(schedule => schedule.TourId == tour.Id).Select(schedule => schedule.Id).ToList()
+            .Should().BeEquivalentTo(ordered.Select(schedule => schedule.Id));
+    }
+
+    [Fact]
+    public async Task Handle_WhenAnOmittedScheduleHasSoldSlots_KeepsIt()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db, extraFutureSchedule: true);
+        var ordered = tour.Schedules.OrderBy(schedule => schedule.Id).ToList();
+        var omitted = ordered.Last();
+        omitted.ReserveCapacity(2);
+        await db.SaveChangesAsync();
+        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour, omitScheduleId: omitted.Id);
+
+        var result = await BuildHandler(db).Handle(new ApprovePendingChangeCommand(changeSet.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        db.ChangeTracker.Clear();
+        db.TourSchedules.Count(schedule => schedule.TourId == tour.Id).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Handle_WhenAnOmittedScheduleAlreadyDeparted_KeepsIt()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db, extraFutureSchedule: true);
+        var ordered = tour.Schedules.OrderBy(schedule => schedule.Id).ToList();
+        var departed = ordered.First();
+        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour, omitScheduleId: departed.Id);
+
+        // Staff approves 7 days later: the first schedule (day +5) is now in the past.
+        var result = await BuildHandler(db, clockOffset: TimeSpan.FromDays(7))
+            .Handle(new ApprovePendingChangeCommand(changeSet.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        db.ChangeTracker.Clear();
+        db.TourSchedules.Count(schedule => schedule.TourId == tour.Id).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheStoredDraftHasNoItineraryItems_FailsWithoutChangingAnything()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db);
+        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour, title: "Should not apply");
+        typeof(TourPendingChangeSet).GetProperty(nameof(TourPendingChangeSet.ItineraryItemsJson))!
+            .SetValue(changeSet, "[]");
+        await db.SaveChangesAsync();
+
+        var result = await BuildHandler(db).Handle(new ApprovePendingChangeCommand(changeSet.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be("operator_tour.pending_change_review_prerequisites_missing");
+        db.ChangeTracker.Clear();
+        (await db.TourPendingChangeSets.FindAsync(changeSet.Id))!.Status.Should().Be(TourPendingChangeStatus.PendingReview);
+        (await db.Tours.FindAsync(tour.Id))!.Title.Should().Be("Seed tour");
+        db.AuditLogs.Should().NotContain(log => log.ActionType == AuditActionTypes.TourPendingChangeApproved);
+    }
+
+    private static ApprovePendingChangeCommandHandler BuildHandler(
+        TestDbContext db, string role = nameof(UserRole.Staff), long actingUserId = 500, TimeSpan? clockOffset = null) =>
+        new(db, new FakeCurrentUserService { UserId = actingUserId, Role = role },
+            new FakeDateTimeProvider { UtcNow = Now.AddHours(3) + (clockOffset ?? TimeSpan.Zero) },
+            NullLogger<ApprovePendingChangeCommandHandler>.Instance);
+
+    private static async Task<(User Actor, Tour Tour)> SeedApprovedTourAsync(
+        TestDbContext db, bool publish = false, bool extraFutureSchedule = false)
     {
         await TourAuthoringTestData.SeedReferenceDataAsync(db);
         var user = new User
@@ -179,7 +299,10 @@ public sealed class ApprovePendingChangeCommandHandlerTests
             destinationIds: [TourAuthoringTestData.DestinationId], destinationSummary: "Da Nang",
             cancellationPolicy: TourAuthoringTestData.NewPolicy(),
             itineraryItems: [TourItineraryItem.Create(1, 1, 88, null, 60, null)],
-            schedules: [TourSchedule.Create(Now.AddDays(5), Now.AddDays(6), null, 10, Now, adultPrice: 100_000m)],
+            schedules: extraFutureSchedule
+                ? [TourSchedule.Create(Now.AddDays(5), Now.AddDays(6), null, 10, Now, adultPrice: 100_000m),
+                   TourSchedule.Create(Now.AddDays(9), Now.AddDays(10), null, 10, Now, adultPrice: 100_000m)]
+                : [TourSchedule.Create(Now.AddDays(5), Now.AddDays(6), null, 10, Now, adultPrice: 100_000m)],
             nowUtc: Now);
         db.Tours.Add(tour);
         tour.SubmitForReview(Now);
@@ -193,12 +316,19 @@ public sealed class ApprovePendingChangeCommandHandlerTests
     }
 
     private static async Task<TourPendingChangeSet> CreateSubmittedDraftAsync(
-        TestDbContext db, User actor, Tour tour, string? title = null)
+        TestDbContext db, User actor, Tour tour, string? title = null, long? omitScheduleId = null)
     {
         var createHandler = new CreatePendingChangeCommandHandler(db,
             new FakeCurrentUserService { UserId = actor.Id }, new FakeDateTimeProvider { UtcNow = Now });
         var created = await createHandler.Handle(new CreatePendingChangeCommand(tour.Id), CancellationToken.None);
         var changeSet = await db.TourPendingChangeSets.FindAsync(created.Value.Id) ?? throw new InvalidOperationException();
+        if (omitScheduleId is { } omitted)
+        {
+            var kept = PendingChangePayload.DeserializeSchedules(changeSet.SchedulesJson)
+                .Where(schedule => schedule.ScheduleId != omitted).ToList();
+            typeof(TourPendingChangeSet).GetProperty(nameof(TourPendingChangeSet.SchedulesJson))!
+                .SetValue(changeSet, PendingChangePayload.SerializeSchedules(kept));
+        }
         if (title is not null)
         {
             changeSet.SaveDraft(
