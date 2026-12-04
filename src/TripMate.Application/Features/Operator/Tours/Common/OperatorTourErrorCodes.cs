@@ -31,4 +31,11 @@ public static class OperatorTourErrorCodes
     public const string InvalidScheduleDate = "operator_tour.invalid_schedule_date";
     public const string PendingChangeReviewPrerequisitesMissing = "operator_tour.pending_change_review_prerequisites_missing";
     public const string PendingChangeRejectionReasonInvalid = "operator_tour.pending_change_rejection_reason_invalid";
+
+    // QA-P0-TM82-TM106-TM110: approving a draft version that drops a future, unsold schedule
+    // (BR-61 allows this) must not silently try to delete a row still referenced by a historical
+    // NO ACTION record (a cancelled/expired Booking, or an EmergencyTourCancellationOperations
+    // row) — that would crash EF Core / violate the FK. No MSG catalog number by design (see spec
+    // §1.3): this mirrors ScheduleNotOwnedByTour/InvalidScheduleDate above, which also have none.
+    public const string ScheduleHasHistoricalReferences = "operator_tour.schedule_has_historical_references";
 }
