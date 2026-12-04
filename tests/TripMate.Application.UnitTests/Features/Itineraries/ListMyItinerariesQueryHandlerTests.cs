@@ -122,6 +122,77 @@ public sealed class ListMyItinerariesQueryHandlerTests
             .Should().Equal(newestDraft.Id, upcomingActive.Id);
     }
 
+    [Fact]
+    public async Task Handle_ReportsActiveTripWhoseRouteTheTravelerFinishedAsCompleted()
+    {
+        await using var dbContext = TestDbContext.Create();
+        const long travelerUserId = 42;
+        const long otherTravelerId = 43;
+        var category = PoiCategory.Create("Beach", null);
+        dbContext.PoiCategories.Add(category);
+        await dbContext.SaveChangesAsync();
+        var poi = PointOfInterest.Create(category, "Bãi biển Mỹ Khê", 16.0592m, 108.2464m, 1, Now);
+        dbContext.PointsOfInterest.Add(poi);
+        await dbContext.SaveChangesAsync();
+
+        async Task<Itinerary> AddActiveAsync(string title)
+        {
+            var request = CreateRequest(travelerUserId, TransportMode.Motorbike, Now.AddMinutes(-30));
+            dbContext.SchedulingRequests.Add(request);
+            await dbContext.SaveChangesAsync();
+            var itinerary = Itinerary.CreateCspGenerated(request, title, Now.AddHours(2), Now.AddHours(4));
+            itinerary.AddItem(ItineraryItem.CreateVisit(1, poi.Id, Now.AddHours(2), Now.AddHours(3), true, 0m, null));
+            itinerary.Accept(Now);
+            dbContext.Itineraries.Add(itinerary);
+            await dbContext.SaveChangesAsync();
+            return itinerary;
+        }
+
+        void AddSession(Itinerary itinerary, long sessionTravelerId, bool reachEveryStop)
+        {
+            var item = itinerary.Items.Single();
+            var session = TripSession.Start(
+                itinerary.Id,
+                itinerary.Id,
+                sessionTravelerId,
+                Guid.NewGuid(),
+                Now,
+                Now.AddDays(1),
+                [TripSessionItem.Snapshot(
+                    item.Id, item.SequenceNo, poi.Id, poi.Name, poi.Latitude, poi.Longitude,
+                    item.PlannedArrivalUtc!.Value, item.PlannedDepartureUtc!.Value, item.IsMandatory)]);
+            if (reachEveryStop)
+            {
+                session.ReachItem(item.Id, Now.AddMinutes(30)); // RouteFinished: start is refused from now on
+            }
+            else
+            {
+                session.Finish(Now.AddMinutes(30)); // TravelerStopped: the trip can still be started again
+            }
+
+            dbContext.TripSessions.Add(session);
+        }
+
+        var finished = await AddActiveAsync("Finished trip");
+        var upcoming = await AddActiveAsync("Upcoming trip");
+        var finishedBySomeoneElse = await AddActiveAsync("Finished by another member");
+        var stoppedEarly = await AddActiveAsync("Stopped before the last stop");
+        AddSession(finished, travelerUserId, reachEveryStop: true);
+        AddSession(finishedBySomeoneElse, otherTravelerId, reachEveryStop: true);
+        AddSession(stoppedEarly, travelerUserId, reachEveryStop: false);
+        await dbContext.SaveChangesAsync();
+
+        var handler = new ListMyItinerariesQueryHandler(dbContext, new FakeDateTimeProvider { UtcNow = Now.AddHours(1) });
+        var result = await handler.Handle(new ListMyItinerariesQuery(travelerUserId, 1, 20), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var statuses = result.Value.Items.ToDictionary(item => item.ItineraryId, item => item.Status);
+        statuses[finished.Id].Should().Be(Itinerary.CompletedStatus);
+        statuses[upcoming.Id].Should().Be(Itinerary.ActiveStatus);
+        statuses[finishedBySomeoneElse.Id].Should().Be(Itinerary.ActiveStatus);
+        statuses[stoppedEarly.Id].Should().Be(Itinerary.ActiveStatus);
+    }
+
     [Theory]
     [InlineData(null, true)]
     [InlineData("priority", true)]

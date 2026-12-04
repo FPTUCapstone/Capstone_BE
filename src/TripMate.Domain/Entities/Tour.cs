@@ -508,7 +508,9 @@ public class Tour : BaseEntity
     /// <c>0</c>, per <see cref="BaseEntity"/>) is added as new; an existing schedule missing from
     /// the proposed set is removed only when it has zero <see cref="TourSchedule.ReservedCapacity"/>
     /// — one with any sold slots is always kept, so <see cref="Booking.TourScheduleId"/> never
-    /// dangles and BR-61 is never defeated by a silent removal.
+    /// dangles and BR-61 is never defeated by a silent removal. A schedule whose id is in
+    /// <paramref name="protectedScheduleIds"/> is kept too. The caller must explicitly delete
+    /// whichever schedules this method drops from <see cref="Schedules"/> (required NO ACTION FK).
     /// </summary>
     public void ApplyPendingChange(
         int? categoryId,
@@ -527,7 +529,8 @@ public class Tour : BaseEntity
         IEnumerable<TourItineraryItem> itineraryItems,
         IEnumerable<TourSchedule> schedules,
         DateTimeOffset appliedAtUtc,
-        TransportMode? transportMode = null)
+        TransportMode? transportMode = null,
+        IReadOnlyCollection<long>? protectedScheduleIds = null)
     {
         if (Status is not (TourStatus.Approved or TourStatus.Published))
         {
@@ -558,7 +561,7 @@ public class Tour : BaseEntity
         TimeZoneId = NormalizeTimeZoneId(timeZoneId);
         TransportMode = transportMode;
 
-        ReconcileSchedules(schedules, normalizedAppliedAtUtc);
+        ReconcileSchedules(schedules, normalizedAppliedAtUtc, protectedScheduleIds);
         ApplyPendingItineraryItems(itineraryItems);
         ReplaceDraftDestinationsCore(destinationIds, destinationSummary);
         ApplyCancellationPolicySnapshotCore(cancellationPolicy);
@@ -566,7 +569,8 @@ public class Tour : BaseEntity
         UpdatedAtUtc = normalizedAppliedAtUtc;
     }
 
-    private void ReconcileSchedules(IEnumerable<TourSchedule> proposedSchedules, DateTimeOffset nowUtc)
+    private void ReconcileSchedules(
+        IEnumerable<TourSchedule> proposedSchedules, DateTimeOffset nowUtc, IReadOnlyCollection<long>? protectedScheduleIds)
     {
         var proposed = proposedSchedules?.ToArray() ?? throw new ArgumentNullException(nameof(proposedSchedules));
         if (proposed.Length == 0) throw new ArgumentException("At least one schedule is required.", nameof(proposedSchedules));
@@ -574,9 +578,13 @@ public class Tour : BaseEntity
         var proposedIds = proposed.Where(schedule => schedule.Id != 0).Select(schedule => schedule.Id).ToHashSet();
         // spec §3 point D: a past-departure schedule is never removed by reconciliation, even when
         // it carries no reservations — only a future schedule with no reservations is prunable.
+        // TM-82 amendment 1: a schedule still referenced elsewhere (booking history, emergency
+        // cancellation, weather review, add-departure receipt) is also kept, since those foreign
+        // keys are NO ACTION. Only the caller can know that, so it passes the ids in.
+        var protectedIds = protectedScheduleIds?.ToHashSet() ?? [];
         var removable = _schedules
             .Where(existing => !proposedIds.Contains(existing.Id) && existing.ReservedCapacity == 0
-                && existing.StartAtUtc > nowUtc)
+                && existing.StartAtUtc > nowUtc && !protectedIds.Contains(existing.Id))
             .ToList();
         foreach (var schedule in removable)
         {
