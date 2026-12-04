@@ -139,17 +139,25 @@ public sealed class PendingChangeFkValidationSqlServerTests
 
         var operatorUser = new User
         {
-            Role = UserRole.TourOperator, Email = $"op-{suffix}@tripmate.test", FullName = "Operator",
-            Status = AccountStatus.Active, CreatedAtUtc = Now, UpdatedAtUtc = Now,
+            Role = UserRole.TourOperator,
+            Email = $"op-{suffix}@tripmate.test",
+            FullName = "Operator",
+            Status = AccountStatus.Active,
+            CreatedAtUtc = Now,
+            UpdatedAtUtc = Now,
         };
         context.Users.Add(operatorUser);
         await context.SaveChangesAsync();
 
         context.OperatorProfiles.Add(new OperatorProfile
         {
-            UserId = operatorUser.Id, CompanyName = "SQL Tours", TaxCode = $"TX-{suffix}",
-            BusinessLicenseNo = $"BL-{suffix}", ApprovalStatus = OperatorApprovalStatus.Approved,
-            CreatedAtUtc = Now, UpdatedAtUtc = Now,
+            UserId = operatorUser.Id,
+            CompanyName = "SQL Tours",
+            TaxCode = $"TX-{suffix}",
+            BusinessLicenseNo = $"BL-{suffix}",
+            ApprovalStatus = OperatorApprovalStatus.Approved,
+            CreatedAtUtc = Now,
+            UpdatedAtUtc = Now,
         });
 
         var category = PoiCategory.Create("Heritage Site", null);
