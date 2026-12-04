@@ -22,6 +22,7 @@ public sealed class ChatGroupsController(ISender sender, ICurrentUserService use
     public sealed record LeaveChatGroupRequest(long? ReplacementHostUserId);
     public sealed record ReadChatGroupRequest(long ThroughMessageId);
     public sealed record RenameChatGroupRequest(string? Name);
+    public sealed record AddChatGroupMembersRequest(long[]? MemberUserIds);
 
     private IActionResult HandleFailure(Result result) => Problem(title: result.ErrorMessage,
         statusCode: result.ErrorCode switch
@@ -56,6 +57,16 @@ public sealed class ChatGroupsController(ISender sender, ICurrentUserService use
         if (user.UserId is not { } actor) return Unauthorized();
         var result = await sender.Send(new GetChatGroupMembers(actor, id), ct);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    [HttpPost("{id:long}/members")]
+    public async Task<IActionResult> AddMembers(long id, [FromBody] AddChatGroupMembersRequest request, CancellationToken ct)
+    {
+        if (user.UserId is not { } actor) return Unauthorized();
+        var result = await sender.Send(new AddChatGroupMembers(actor, id, request.MemberUserIds), ct);
+        if (result.IsFailure) return HandleFailure(result);
+        await notifier.NotifyAsync(id, false, CancellationToken.None);
+        return Ok(result.Value);
     }
 
     [HttpGet("{id:long}/messages")]
