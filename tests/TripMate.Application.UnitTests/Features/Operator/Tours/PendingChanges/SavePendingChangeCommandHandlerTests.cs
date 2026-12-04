@@ -1,5 +1,7 @@
 using FluentAssertions;
 
+using Microsoft.EntityFrameworkCore;
+
 using TripMate.Application.Features.Operator.Tours.Common;
 using TripMate.Application.Features.Operator.Tours.Create;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Common;
@@ -218,10 +220,10 @@ public sealed class SavePendingChangeCommandHandlerTests
 
     private static SavePendingChangeCommand BuildCommand(
         long tourId, long changeSetId, IReadOnlyList<PendingChangeScheduleItem> schedules,
-        string title = "Title") =>
+        string title = "Title", long poiId = 81) =>
         new(tourId, changeSetId, 1, title, "Description", 200_000m, 1,
             [TourAuthoringTestData.DestinationId], TourAuthoringTestData.PolicyTemplateId, null, null,
-            [new CreateTourItineraryItemRequest(1, 1, 88, null, 60, null)], schedules);
+            [new CreateTourItineraryItemRequest(1, 1, poiId, null, 60, null)], schedules);
 
     private static async Task<(User Actor, Tour Tour)> SeedApprovedTourAsync(
         TestDbContext db, long operatorId = 1, int categoryKey = 1,
@@ -252,6 +254,13 @@ public sealed class SavePendingChangeCommandHandlerTests
         typeof(PointOfInterest).GetProperty(nameof(PointOfInterest.Status))!
             .SetValue(poi, PointOfInterestStatus.Active);
         db.PointsOfInterest.Add(poi);
+
+        if (!await db.PoiCategories.AnyAsync(category => category.Id == categoryKey))
+        {
+            var poiCategory = PoiCategory.Create($"Category {categoryKey}", null);
+            typeof(PoiCategory).GetProperty(nameof(PoiCategory.Id))!.SetValue(poiCategory, categoryKey);
+            db.PoiCategories.Add(poiCategory);
+        }
         await db.SaveChangesAsync();
 
         var start = Now.Add(scheduleStartOffset ?? TimeSpan.FromDays(5));
