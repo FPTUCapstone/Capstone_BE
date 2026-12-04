@@ -198,6 +198,7 @@ public static class DependencyInjection
         });
         services.AddScoped<AlertDeliveryQueue>();
         services.AddScoped<FirebaseTripAlertPushSender>();
+        services.AddScoped<IChatPushNotifier, FirebaseChatPushNotifier>();
         services.AddHostedService<TripAlertScanBackgroundService>();
         services.AddHostedService<TripAlertDeliveryBackgroundService>();
         services.AddSingleton<IOperatorRegistrationConstraintClassifier,
