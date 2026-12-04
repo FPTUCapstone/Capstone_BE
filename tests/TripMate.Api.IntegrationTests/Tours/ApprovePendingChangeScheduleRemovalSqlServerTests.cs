@@ -44,7 +44,8 @@ public sealed class ApprovePendingChangeScheduleRemovalSqlServerTests
             $"/api/v1/admin/tours/pending-changes/{pendingChangeId}/approve", content: null);
 
         approveResponse.StatusCode.Should().Be(HttpStatusCode.OK,
-            "dropping a future, unsold schedule with no historical references must succeed, not crash");
+            "dropping a future, unsold schedule with no historical references must succeed, not crash: "
+            + await approveResponse.Content.ReadAsStringAsync());
 
         await using var verification = database.CreateDbContext();
         var remainingScheduleIds = await verification.TourSchedules
@@ -80,19 +81,14 @@ public sealed class ApprovePendingChangeScheduleRemovalSqlServerTests
 
         approveResponse.StatusCode.Should().Be(HttpStatusCode.Conflict,
             "a schedule referenced by a historical Booking must never be silently deleted");
-        var problem = await approveResponse.Content.ReadFromJsonAsync<ProblemDetailsPayload>();
-        problem!.Extensions!["errorCode"]!.ToString().Should()
-            .Be("operator_tour.schedule_has_historical_references");
+        var problemJson = await approveResponse.Content.ReadAsStringAsync();
+        problemJson.Should().Contain("operator_tour.schedule_has_historical_references");
 
         await using var verification = database.CreateDbContext();
         var remainingScheduleIds = await verification.TourSchedules
             .Where(s => s.TourId == seed.TourId).Select(s => s.Id).ToListAsync();
         remainingScheduleIds.Should().HaveCount(2, "the refused approval must not mutate any schedule");
     }
-
-    private sealed record ProblemDetailsPayload(
-        string? Type, string? Title, int? Status, string? Detail,
-        Dictionary<string, object>? Extensions);
 
     private static async Task<long> CreateAndSubmitDraftDroppingScheduleAsync(
         HttpClient operatorClient, long tourId, long keepScheduleId)

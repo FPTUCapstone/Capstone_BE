@@ -107,13 +107,72 @@ public sealed class ApprovePendingChangeCommandHandler(
                 .ToList();
             var destinationIds = PendingChangePayload.DeserializeDestinationIds(changeSet.DestinationIdsJson);
 
-            // Phase 1: delete the old destinations/itinerary items/cancellation policy rules and
-            // save first. Each of these children carries a unique key ((tour_id, destination_id);
-            // (tour_id, day_no, sequence_no); (tour_id, days_before_departure)) that a re-approved
-            // draft version commonly reproduces unchanged — deleting and re-inserting equal keys
-            // in one SaveChanges is not safe (mirrors UpdateTourDraftCommandHandler's own 2-phase
-            // save). Schedules are excluded: ApplyPendingChange reconciles them in place by id,
-            // never destroying a row that still exists.
+            // ApplyPendingChange (via Tour.ReconcileSchedules) drops any future, unsold schedule
+            // that the proposed payload omits (BR-61 allows this). ReconcileSchedules is pure
+            // domain code with no DB access, so the historical-reference check that makes this
+            // safe to actually persist has to happen here first — same NO ACTION referrers
+            // DeleteOperatorTourCommandHandler already guards against for tour deletion.
+            var proposedScheduleIds = proposedScheduleEntities
+                .Where(schedule => schedule.Id != 0).Select(schedule => schedule.Id).ToHashSet();
+            var removableScheduleIds = tour.Schedules
+                .Where(schedule => schedule.StartAtUtc > now && schedule.ReservedCapacity == 0
+                    && !proposedScheduleIds.Contains(schedule.Id))
+                .Select(schedule => schedule.Id)
+                .ToArray();
+            if (removableScheduleIds.Length > 0)
+            {
+                bool hasHistoricalReferences =
+                    await dbContext.Bookings.AsNoTracking().AnyAsync(
+                        booking => removableScheduleIds.Contains(booking.TourScheduleId),
+                        transactionCancellationToken)
+                    || await dbContext.EmergencyTourCancellationOperations.AsNoTracking().AnyAsync(
+                        operation => removableScheduleIds.Contains(operation.TourScheduleId),
+                        transactionCancellationToken);
+                if (hasHistoricalReferences)
+                {
+                    return Result.Failure<PendingChangeDecisionResponse>(
+                        OperatorTourErrorCodes.ScheduleHasHistoricalReferences,
+                        "A dropped schedule is still referenced by a booking or cancellation record and cannot be removed.");
+                }
+
+                var departureCreateOps = await dbContext.TourDepartureCreateOperations
+                    .Where(operation => operation.ScheduleId.HasValue
+                        && removableScheduleIds.Contains(operation.ScheduleId.Value))
+                    .ToListAsync(transactionCancellationToken);
+                if (departureCreateOps.Count > 0)
+                {
+                    dbContext.TourDepartureCreateOperations.RemoveRange(departureCreateOps);
+                }
+
+                var weatherReviews = await dbContext.WeatherSafetyReviews
+                    .Where(review => removableScheduleIds.Contains(review.TourScheduleId))
+                    .ToListAsync(transactionCancellationToken);
+                if (weatherReviews.Count > 0)
+                {
+                    dbContext.WeatherSafetyReviews.RemoveRange(weatherReviews);
+                }
+
+                // Delete the schedules themselves here, explicitly and in the same flush as their
+                // now-orphaned dependents above. Tour.ReconcileSchedules (called from
+                // ApplyPendingChange below) only removes a TourSchedule from the in-memory
+                // Schedules collection — it never calls DbSet<TourSchedule>.Remove, so EF Core
+                // cannot sever the required Tour->TourSchedule FK on its own (that is the root
+                // cause of the crash this fix addresses). Removing it from the DbSet now, and
+                // flushing before ReconcileSchedules ever runs, means the entity is gone from the
+                // ChangeTracker (and so from tour.Schedules) by the time ReconcileSchedules looks
+                // at it again — its own removal becomes a no-op on an already-removed id.
+                dbContext.TourSchedules.RemoveRange(
+                    tour.Schedules.Where(schedule => removableScheduleIds.Contains(schedule.Id)));
+            }
+
+            // Phase 1: delete the old destinations/itinerary items/cancellation policy rules (and
+            // the now-safe-to-remove schedules' dependents above) and save first. Each of these
+            // children carries a unique key ((tour_id, destination_id); (tour_id, day_no,
+            // sequence_no); (tour_id, days_before_departure)) that a re-approved draft version
+            // commonly reproduces unchanged — deleting and re-inserting equal keys in one
+            // SaveChanges is not safe (mirrors UpdateTourDraftCommandHandler's own 2-phase save).
+            // Schedules themselves are still excluded here: ApplyPendingChange reconciles them in
+            // place by id (and removes the ones confirmed safe above).
             dbContext.TourDestinations.RemoveRange(tour.Destinations.ToList());
             dbContext.TourItineraryItems.RemoveRange(tour.ItineraryItems.ToList());
             dbContext.TourCancellationPolicyRules.RemoveRange(tour.CancellationPolicyRules.ToList());
