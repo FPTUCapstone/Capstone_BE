@@ -1,5 +1,8 @@
 using FluentAssertions;
 
+using Moq;
+
+using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Authentication.Common;
 using TripMate.Application.Features.Authentication.WebRefresh;
 using TripMate.Application.UnitTests.TestUtilities;
@@ -127,6 +130,40 @@ public class WebRefreshCommandHandlerTests
         await db.SaveChangesAsync();
 
         var result = await CreateHandler(db).Handle(new WebRefreshCommand(raw), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(AuthErrorCodes.AuthTokenInvalid);
+    }
+
+    [Fact]
+    public async Task Handle_WithProviderResetAfterTokenRead_RejectsRevokedSession()
+    {
+        await using var db = TestDbContext.Create();
+        var user = await SeedUser(db, "provider@example.test", UserRole.ServiceProvider);
+        user.MustChangePassword = true;
+        const string raw = "provider-initial-refresh";
+        var session = NewSession(user.Id, raw);
+        db.RefreshTokens.Add(session);
+        await db.SaveChangesAsync();
+
+        var clock = new Mock<IDateTimeProvider>();
+        var now = _dateTimeProvider.UtcNow;
+        clock.SetupSequence(clock => clock.UtcNow)
+            .Returns(() =>
+            {
+                // The handler has read the refresh row. Simulate the reset committing
+                // before it reads the account and observes the new session version.
+                user.InvalidateAccessTokens();
+                user.MustChangePassword = false;
+                session.RevokedAtUtc = now;
+                db.SaveChanges();
+                return now;
+            })
+            .Returns(now)
+            .Returns(now);
+
+        var handler = new WebRefreshCommandHandler(db, _jwtTokenService, clock.Object);
+        var result = await handler.Handle(new WebRefreshCommand(raw), CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(AuthErrorCodes.AuthTokenInvalid);
