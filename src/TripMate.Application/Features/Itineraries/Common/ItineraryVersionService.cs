@@ -253,7 +253,7 @@ public sealed class ItineraryVersionService(
                     cancellationToken,
                     availableMinutesOverride: Math.Min(
                         request.AvailableMinutes + overflowMinutes,
-                        SchedulingRequest.MaxAvailableMinutes));
+                        MaxExtendedMinutes(request)));
 
                 if (relaxedEvaluations.IsSuccess && relaxedEvaluations.Value[0].Plan is not null)
                 {
@@ -369,6 +369,9 @@ public sealed class ItineraryVersionService(
     /// Schedules each ordered list of stops with the same matrix (one routing call per transport mode) and
     /// without saving anything. Used to save an adjusted version and to check suggestions before showing them.
     /// </summary>
+    private static int MaxExtendedMinutes(SchedulingRequest request) =>
+        Math.Max(request.AvailableMinutes, SchedulingRequest.MaxNewTripMinutes);
+
     public async Task<Result<IReadOnlyList<StopsEvaluation>>> EvaluateStopVariantsAsync(
         SchedulingRequest request,
         IReadOnlyList<IReadOnlyList<ItineraryStop>> variants,
@@ -476,11 +479,17 @@ public sealed class ItineraryVersionService(
             candidates,
             mandatoryIds);
 
+        // Editing stops may extend a trip only up to a single day; a trip saved longer before that rule keeps
+        // its own length. Rerouting during a trip plans the time left and is not an extension.
+        var extensionLimitMinutes = anchor is null
+            ? MaxExtendedMinutes(request)
+            : SchedulingRequest.MaxAvailableMinutes;
         var sharedRouting = new MemoizingRouteDurationProvider(routeDurationProvider);
         var evaluations = new List<StopsEvaluation>(variants.Count);
         foreach (var stops in variants)
         {
-            evaluations.Add(await EvaluateStopsAsync(input, mandatoryIds, stops, sharedRouting, cancellationToken));
+            evaluations.Add(await EvaluateStopsAsync(
+                input, mandatoryIds, stops, sharedRouting, extensionLimitMinutes, cancellationToken));
         }
 
         return Result.Success<IReadOnlyList<StopsEvaluation>>(evaluations);
@@ -491,6 +500,7 @@ public sealed class ItineraryVersionService(
         IReadOnlyCollection<long> mandatoryIds,
         IReadOnlyList<ItineraryStop> stops,
         IRouteDurationProvider sharedRouting,
+        int extensionLimitMinutes,
         CancellationToken cancellationToken)
     {
         var orderedVisitPoiIds = stops.Select(stop => stop.PoiId).ToArray();
@@ -569,10 +579,10 @@ public sealed class ItineraryVersionService(
                 if (explanation.Reason == StopInfeasibilityReasons.ExceedsEndTime)
                 {
                     // The traveler confirms extending the whole trip, so report what the whole compressed order
-                    // needs; null when even the maximum trip length is not enough.
+                    // needs; null when even the longest allowed trip is not enough.
                     var extendedPlan = await new ItineraryGenerationService(routing, generationOptions)
                         .GenerateFixedOrderAsync(
-                            fullCompressedInput with { AvailableMinutes = SchedulingRequest.MaxAvailableMinutes },
+                            fullCompressedInput with { AvailableMinutes = extensionLimitMinutes },
                             orderedVisitPoiIds,
                             cancellationToken);
                     explanation = explanation with

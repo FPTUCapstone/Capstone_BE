@@ -10,6 +10,7 @@ using TripMate.Application.Common.Models;
 using TripMate.Application.Features.ChatGroups;
 using TripMate.Application.Features.DirectChat;
 using TripMate.Application.Features.ItineraryShares;
+using TripMate.Application.Features.Messaging;
 using TripMate.Application.Features.TravelGroups.Chat;
 using TripMate.Domain.Entities;
 
@@ -20,7 +21,7 @@ namespace TripMate.Api.Controllers.V1;
 [Route("api/v1/messaging/itinerary-shares")]
 public sealed class ItinerarySharesController(ISender sender, ICurrentUserService user,
     IChatGroupNotifier chatGroups, IDirectChatNotifier direct,
-    IHubContext<GroupChatHub> hub, ILogger<ItinerarySharesController> logger) : ControllerBase
+    IHubContext<GroupChatHub> hub, IChatPushNotifier chatPush, ILogger<ItinerarySharesController> logger) : ControllerBase
 {
     public sealed record ShareRequest(long ItineraryId, string? ConversationKind, long ConversationId, Guid ClientRequestId);
 
@@ -66,6 +67,22 @@ public sealed class ItinerarySharesController(ISender sender, ICurrentUserServic
                 // or log snapshot data, identifiers, or transport exception payloads.
                 logger.LogWarning("Itinerary share notification could not be delivered after persistence.");
             }
+
+            var pushContext = await sender.Send(
+                new GetChatPushRecipientsQuery(request.ConversationKind!, request.ConversationId, actor),
+                ct);
+            var senderName = result.Value.TravelMessage?.SenderName ?? "TripMate";
+            await chatPush.NotifyNewMessageAsync(
+                new ChatPushNotificationPayload(
+                    request.ConversationKind!,
+                    request.ConversationId,
+                    result.Value.Receipt.MessageId,
+                    actor,
+                    senderName,
+                    pushContext.ConversationTitle,
+                    ItineraryShare.MessagePrefix + result.Value.Receipt.ShareId.ToString("D"),
+                    pushContext.RecipientUserIds),
+                ct);
         }
         return Ok(result.Value.Receipt);
     }
