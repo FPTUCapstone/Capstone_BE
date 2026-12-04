@@ -29,7 +29,7 @@ public sealed class CreateSchedulingRequestCommandValidator
         RuleFor(command => command.ExplorationLatitude).InclusiveBetween(-90m, 90m);
         RuleFor(command => command.ExplorationLongitude).InclusiveBetween(-180m, 180m);
         RuleFor(command => command.AvailableMinutes)
-            .InclusiveBetween(SchedulingRequest.MinAvailableMinutes, SchedulingRequest.MaxAvailableMinutes);
+            .InclusiveBetween(SchedulingRequest.MinAvailableMinutes, SchedulingRequest.MaxNewTripMinutes);
         RuleFor(command => command.SearchRadiusKm)
             .InclusiveBetween(SchedulingRequest.MinSearchRadiusKm, SchedulingRequest.MaxSearchRadiusKm);
         RuleFor(command => command.BudgetVnd)
