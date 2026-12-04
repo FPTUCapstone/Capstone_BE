@@ -127,9 +127,22 @@ public sealed class ListMyItinerariesQueryHandler(
 
         IReadOnlyDictionary<long, IReadOnlyList<string>> previewLookup =
             new Dictionary<long, IReadOnlyList<string>>();
+        var finishedIds = new HashSet<long>();
         if (summaries.Count > 0)
         {
             var itineraryIds = summaries.Select(summary => summary.ItineraryId).ToArray();
+            // The itinerary row stays Active after a trip ends. A route this traveler finished cannot be
+            // navigated again (the start command refuses it with the same rule), so it is no longer
+            // upcoming. A trip stopped early can be restarted and stays Active.
+            finishedIds = (await dbContext.TripSessions
+                .AsNoTracking()
+                .Where(session => session.TravelerUserId == travelerUserId
+                    && itineraryIds.Contains(session.ItineraryId)
+                    && session.EndedAtUtc != null
+                    && session.CompletionReason == TripSession.RouteFinishedReason)
+                .Select(session => session.ItineraryId)
+                .ToListAsync(cancellationToken))
+                .ToHashSet();
             var stopRows = await dbContext.ItineraryItems
                 .AsNoTracking()
                 .Where(item => itineraryIds.Contains(item.ItineraryId)
@@ -160,6 +173,9 @@ public sealed class ListMyItinerariesQueryHandler(
                     : summary;
                 return updated with
                 {
+                    Status = summary.Status == Itinerary.ActiveStatus && finishedIds.Contains(summary.ItineraryId)
+                        ? Itinerary.CompletedStatus
+                        : summary.Status,
                     PreviewStopNames = previewLookup.TryGetValue(summary.ItineraryId, out var names)
                         ? names
                         : [],
