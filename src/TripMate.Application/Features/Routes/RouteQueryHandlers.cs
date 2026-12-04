@@ -28,6 +28,22 @@ public sealed class ListRoutesQueryHandler(IApplicationDbContext dbContext, ICur
     }
 }
 
+public sealed class GetRouteQueryHandler(IApplicationDbContext dbContext, ICurrentUserService currentUserService)
+    : IRequestHandler<GetRouteQuery, Result<RouteDto>>
+{
+    public async Task<Result<RouteDto>> Handle(GetRouteQuery request, CancellationToken cancellationToken)
+    {
+        if (!await RouteAccess.IsActiveStaff(dbContext, currentUserService, cancellationToken))
+            return Result.Failure<RouteDto>(RouteErrors.Msg126, RouteErrors.Forbidden);
+        var route = await dbContext.RouteSegments.AsNoTracking()
+            .Include(item => item.FromPoi).Include(item => item.ToPoi)
+            .SingleOrDefaultAsync(item => item.Id == request.Id, cancellationToken);
+        return route is null
+            ? Result.Failure<RouteDto>(RouteErrors.NotFound, RouteErrors.NotFoundMessage)
+            : Result.Success(RouteDto.From(route) with { ConcurrencyToken = RouteConcurrencyToken.Compute(route) });
+    }
+}
+
 public sealed class RouteOptionsQueryHandler(IApplicationDbContext dbContext, ICurrentUserService currentUserService)
     : IRequestHandler<RouteOptionsQuery, Result<RouteOptionsDto>>
 {

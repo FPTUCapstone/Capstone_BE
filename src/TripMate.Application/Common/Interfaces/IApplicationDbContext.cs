@@ -11,6 +11,12 @@ public interface IApplicationDbContext
 
     DbSet<ItineraryShare> ItineraryShares { get; }
 
+    DbSet<ConversationLocationSession> ConversationLocationSessions =>
+        throw new NotSupportedException("Conversation location sessions are unavailable in this context.");
+
+    DbSet<LocationShare> LocationShares =>
+        throw new NotSupportedException("Location shares are unavailable in this context.");
+
     /// <summary>Commits only a successful Result; failed sends must not leave a partial share/message.</summary>
     Task<TripMate.Application.Common.Models.Result<T>> ExecuteInSerializableResultTransactionAsync<T>(
         Func<CancellationToken, Task<TripMate.Application.Common.Models.Result<T>>> operation,
@@ -123,6 +129,7 @@ public interface IApplicationDbContext
 
     DbSet<Notification> Notifications { get; }
     DbSet<TourApprovalNotice> TourApprovalNotices { get; }
+    DbSet<TourRejectionNotice> TourRejectionNotices { get; }
 
     DbSet<PushDeviceToken> PushDeviceTokens =>
         throw new NotSupportedException("Push device tokens are unavailable in this context.");

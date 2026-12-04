@@ -41,6 +41,7 @@ public sealed class RejectTourCommandHandlerTests
 
         result.IsSuccess.Should().BeFalse();
         result.ErrorCode.Should().Be(OperatorTourErrorCodes.AdminAccessRequired);
+        (await db.TourRejectionNotices.AnyAsync()).Should().BeFalse();
     }
 
     [Theory]
@@ -55,6 +56,7 @@ public sealed class RejectTourCommandHandlerTests
         var result = await CreateHandler(db).Handle(new RejectTourCommand(tour.Id, reason!), CancellationToken.None);
 
         result.ErrorCode.Should().Be(OperatorTourErrorCodes.RejectionReasonInvalid);
+        (await db.TourRejectionNotices.AnyAsync()).Should().BeFalse();
         (await db.Tours.AsNoTracking().SingleAsync(t => t.Id == tour.Id)).Status.Should().Be(TourStatus.Pending);
     }
 
@@ -66,6 +68,7 @@ public sealed class RejectTourCommandHandlerTests
         var result = await CreateHandler(db).Handle(new RejectTourCommand(404, ValidReason), CancellationToken.None);
 
         result.ErrorCode.Should().Be(OperatorTourErrorCodes.TourNotFound);
+        (await db.TourRejectionNotices.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -87,6 +90,44 @@ public sealed class RejectTourCommandHandlerTests
         db.TransactionExecutionCount.Should().Be(1, "the decision must run inside the shared serializable transaction");
     }
 
+    [Fact]
+    public async Task Handle_WhenTourPending_QueuesOneOperatorNoticeWithTheStoredReason()
+    {
+        await using var db = TestDbContext.Create();
+        var tour = await SeedPendingTourAsync(db);
+
+        var result = await CreateHandler(db)
+            .Handle(new RejectTourCommand(tour.Id, $"  {ValidReason}  "), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(because: $"{result.ErrorCode}: {result.ErrorMessage}");
+        var notice = (await db.TourRejectionNotices.AsNoTracking().ToListAsync()).Should().ContainSingle().Subject;
+        notice.TourId.Should().Be(tour.Id);
+        notice.OperatorUserId.Should().Be(tour.OperatorUserId);
+        notice.TourTitle.Should().Be(tour.Title);
+        notice.RejectionReason.Should().Be(ValidReason);
+        notice.RejectedAtUtc.Should().Be(Now);
+        notice.NextAttemptAtUtc.Should().Be(Now);
+        db.TransactionExecutionCount.Should().Be(1, "the notice must commit with the decision");
+    }
+
+    [Fact]
+    public async Task Handle_WhenResubmittedTourIsRejectedAgain_KeepsBothPendingNotices()
+    {
+        await using var db = TestDbContext.Create();
+        var tour = await SeedPendingTourAsync(db);
+        await CreateHandler(db).Handle(new RejectTourCommand(tour.Id, ValidReason), CancellationToken.None);
+        var stored = await db.Tours.SingleAsync(t => t.Id == tour.Id);
+        stored.SubmitForReview(Now.AddHours(1));
+        await db.SaveChangesAsync();
+
+        var result = await CreateHandler(db)
+            .Handle(new RejectTourCommand(tour.Id, "The price is still wrong."), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(because: $"{result.ErrorCode}: {result.ErrorMessage}");
+        (await db.TourRejectionNotices.AsNoTracking().Select(n => n.RejectionReason).ToListAsync())
+            .Should().BeEquivalentTo(ValidReason, "The price is still wrong.");
+    }
+
     [Theory]
     [InlineData(TourStatus.Approved)]
     [InlineData(TourStatus.Rejected)]
@@ -100,6 +141,7 @@ public sealed class RejectTourCommandHandlerTests
         var result = await CreateHandler(db).Handle(new RejectTourCommand(tour.Id, ValidReason), CancellationToken.None);
 
         result.ErrorCode.Should().Be(OperatorTourErrorCodes.InvalidState);
+        (await db.TourRejectionNotices.AnyAsync()).Should().BeFalse();
         (await db.Tours.AsNoTracking().SingleAsync(t => t.Id == tour.Id)).Status.Should().Be(status);
         (await db.AuditLogs.AsNoTracking()
             .AnyAsync(a => a.AffectedEntityId == tour.Id && a.ActionType == AuditActionTypes.TourRejected))
@@ -120,6 +162,7 @@ public sealed class RejectTourCommandHandlerTests
         result.IsSuccess.Should().BeTrue(because: $"{result.ErrorCode}: {result.ErrorMessage}");
         (await db.Tours.AsNoTracking().SingleAsync(t => t.Id == tour.Id)).Status.Should().Be(TourStatus.Rejected);
         db.SaveChangesAsyncCallCount.Should().Be(initialSaves + 2);
+        (await db.TourRejectionNotices.CountAsync()).Should().Be(1, "a retried decision must not queue a second notice");
     }
 
     [Fact]
@@ -151,6 +194,7 @@ public sealed class RejectTourCommandHandlerTests
         result.ErrorCode.Should().Be(OperatorTourErrorCodes.ServiceUnavailable);
         result.ErrorMessage.Should().Be(Msg127);
         db.TransactionExecutionCount.Should().Be(3);
+        (await db.TourRejectionNotices.AnyAsync()).Should().BeFalse();
         (await db.Tours.AsNoTracking().SingleAsync(t => t.Id == tour.Id)).Status.Should().Be(TourStatus.Pending);
         (await db.AuditLogs.AsNoTracking()
             .AnyAsync(a => a.AffectedEntityId == tour.Id && a.ActionType == AuditActionTypes.TourRejected))
@@ -169,6 +213,7 @@ public sealed class RejectTourCommandHandlerTests
         result.ErrorCode.Should().Be(OperatorTourErrorCodes.ServiceUnavailable);
         result.ErrorMessage.Should().Be(Msg127);
         db.TransactionExecutionCount.Should().Be(1);
+        (await db.TourRejectionNotices.AnyAsync()).Should().BeFalse();
         (await db.Tours.AsNoTracking().SingleAsync(t => t.Id == tour.Id)).Status.Should().Be(TourStatus.Pending);
     }
 

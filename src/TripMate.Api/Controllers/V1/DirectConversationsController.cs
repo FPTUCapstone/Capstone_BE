@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.DirectChat;
+using TripMate.Application.Features.Messaging;
+using TripMate.Domain.Entities;
 
 namespace TripMate.Api.Controllers.V1;
 
@@ -13,7 +15,7 @@ namespace TripMate.Api.Controllers.V1;
 [Authorize]
 [Route("api/v1/direct-conversations")]
 public sealed class DirectConversationsController(ISender sender, ICurrentUserService user,
-    IDirectChatNotifier notifier) : ControllerBase
+    IDirectChatNotifier notifier, IChatPushNotifier chatPush) : ControllerBase
 {
     public sealed record StartDirectConversationRequest(long OtherUserId);
     public sealed record SendDirectConversationRequest(string? Content, Guid ClientMessageId);
@@ -29,10 +31,10 @@ public sealed class DirectConversationsController(ISender sender, ICurrentUserSe
         });
 
     [HttpGet("users")]
-    public async Task<IActionResult> Users([FromQuery] string? search, CancellationToken ct, [FromQuery] int limit = 20)
+    public async Task<IActionResult> Users([FromQuery] string? phone, CancellationToken ct)
     {
         if (user.UserId is not { } actor) return Unauthorized();
-        var result = await sender.Send(new SearchDirectUsers(actor, search, limit), ct);
+        var result = await sender.Send(new SearchDirectUsers(actor, phone), ct);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 
@@ -69,6 +71,18 @@ public sealed class DirectConversationsController(ISender sender, ICurrentUserSe
         var result = await sender.Send(new SendDirectMessage(actor, id, request.Content, request.ClientMessageId), ct);
         if (result.IsFailure) return HandleFailure(result);
         await notifier.NotifyAsync(id, true, ct);
+        var pushContext = await sender.Send(new GetChatPushRecipientsQuery(ItineraryShare.Direct, id, actor), ct);
+        await chatPush.NotifyNewMessageAsync(
+            new ChatPushNotificationPayload(
+                ItineraryShare.Direct,
+                id,
+                result.Value.MessageId,
+                actor,
+                result.Value.SenderName,
+                pushContext.ConversationTitle,
+                result.Value.Content,
+                pushContext.RecipientUserIds),
+            ct);
         return Ok(result.Value);
     }
 

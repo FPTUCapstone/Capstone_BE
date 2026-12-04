@@ -29,6 +29,13 @@ public sealed class GetOperatorRevenueReportQueryHandler(
         var active = await db.OperatorProfiles.AnyAsync(p => p.UserId == operatorId && p.ApprovalStatus == OperatorApprovalStatus.Approved && p.User.Status == AccountStatus.Active, ct);
         if (!active) return Result.Failure<OperatorRevenueReportResponse>(OperatorTourErrorCodes.AccessRequired, "An active approved Tour Operator account is required.");
 
+        if (request.TourId is long tourId &&
+            !await db.Tours.AnyAsync(tour => tour.Id == tourId && tour.OperatorUserId == operatorId, ct))
+        {
+            return Result.Failure<OperatorRevenueReportResponse>(OperatorTourErrorCodes.AccessRequired,
+                "The requested tour is not available.");
+        }
+
         int page = Math.Max(1, request.Page), pageSize = Math.Clamp(request.PageSize, 1, 100);
 
         var aggregate = await aggregator.AggregateAsync(

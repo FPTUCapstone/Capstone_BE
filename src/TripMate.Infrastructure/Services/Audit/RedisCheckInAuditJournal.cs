@@ -26,8 +26,19 @@ public sealed class RedisCheckInAuditJournal(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(auditEvent);
-        if (!options.Enabled || !connection.IsConnected)
+        if (!options.Enabled)
         {
+            _logger.LogWarning(
+                "Check-in audit journal append skipped: disabled by configuration for event {EventId}.",
+                auditEvent.EventId);
+            return CheckInAuditWriteResult.Unavailable;
+        }
+        if (!connection.IsConnected)
+        {
+            _logger.LogError(
+                "Check-in audit journal append skipped: Redis connection is not connected for event " +
+                "{EventId}. Journal is enabled but the multiplexer reports disconnected.",
+                auditEvent.EventId);
             return CheckInAuditWriteResult.Unavailable;
         }
 
@@ -75,6 +86,12 @@ public sealed class RedisCheckInAuditJournal(
             }
         }
 
+        _logger.LogError(
+            "Check-in audit journal append exhausted {MaxAttempts} attempts for event {EventId}; " +
+            "last result={LastResult}.",
+            options.MaxAppendAttempts,
+            auditEvent.EventId,
+            lastResult);
         return lastResult;
     }
 

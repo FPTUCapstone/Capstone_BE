@@ -30,6 +30,10 @@ public class Notification : BaseEntity
     public const string TourRelatedEntityType = "Tour";
     public const string TourApprovedTitle = "Your tour package was approved";
 
+    // UC-60 reject: the owning Tour Operator is told why Staff rejected the tour package.
+    public const string TourRejectedType = "TourRejected";
+    public const string TourRejectedTitle = "Your tour package was rejected";
+
     // TM-82 / UC-36: the submitting Tour Operator is told the outcome of their draft version's
     // moderation decision (spec §5.7-§5.8, §3 point B/G5). Attempted once, after the decision
     // transaction has already committed; a failed attempt never reopens the decision.
