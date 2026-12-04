@@ -54,12 +54,15 @@ public sealed class DirectChatEndpointTests
     [Fact]
     public async Task DirectChatPersistsRetriesReadCursorsAndPrivateProjections()
     {
+        const string bobPhone = "0999000102";
+        const string lockedPhone = "0999000103";
+        const string usersPath = "/api/v1/direct-conversations/users";
         await using var factory = new TripMateApiFactory();
         await factory.WithDbContextAsync(async db =>
         {
             db.Users.AddRange(new User { Id = 101, FullName = "Alice", Status = AccountStatus.Active, Role = UserRole.Administrator },
-                new User { Id = 102, FullName = "Bob", Status = AccountStatus.Active, Email = "private@example.test" },
-                new User { Id = 103, FullName = "Bobby", Status = AccountStatus.Locked },
+                new User { Id = 102, FullName = "Bob", Status = AccountStatus.Active, Email = "private@example.test", PhoneNumber = bobPhone },
+                new User { Id = 103, FullName = "Bobby", Status = AccountStatus.Locked, PhoneNumber = lockedPhone },
                 new User { Id = 104, FullName = "Outsider", Status = AccountStatus.Active });
             await db.SaveChangesAsync();
             return true;
@@ -69,10 +72,13 @@ public sealed class DirectChatEndpointTests
         using var outsider = factory.CreateAuthenticatedClient(104, UserRole.Traveler);
         using var anonymous = factory.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/direct-conversations")).StatusCode);
-        var search = await alice.GetFromJsonAsync<JsonElement>("/api/v1/direct-conversations/users?search=%20Bo%20");
-        Assert.Single(search.EnumerateArray());
-        Assert.Equal(new[] { "avatarUrl", "displayName", "userId" }, search[0].EnumerateObject().Select(p => p.Name).Order().ToArray());
-        Assert.Equal(HttpStatusCode.BadRequest, (await alice.GetAsync("/api/v1/direct-conversations/users?search=b")).StatusCode);
+        var search = await alice.GetFromJsonAsync<JsonElement>($"{usersPath}?phone=%20{bobPhone}%20");
+        var foundUser = Assert.Single(search.EnumerateArray());
+        Assert.Equal("Bob", foundUser.GetProperty("displayName").GetString());
+        Assert.Equal(new[] { "avatarUrl", "displayName", "userId" }, foundUser.EnumerateObject().Select(p => p.Name).Order().ToArray());
+        Assert.Empty((await alice.GetFromJsonAsync<JsonElement>($"{usersPath}?phone={lockedPhone}")).EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.GetAsync($"{usersPath}?phone=099900010")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.GetAsync($"{usersPath}?search=Bo")).StatusCode);
         var started = await alice.PostAsJsonAsync("/api/v1/direct-conversations", new { otherUserId = 102 });
         Assert.Equal(HttpStatusCode.OK, started.StatusCode);
         var conversationJson = await started.Content.ReadFromJsonAsync<JsonElement>();
