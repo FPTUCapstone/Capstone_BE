@@ -37,7 +37,7 @@ public sealed class TimeFitOptions
     public TimeOnly MiddayStart { get; init; } = new(11, 0);
 
     /// <summary>R3: Giờ kết thúc trưa nắng.</summary>
-    public TimeOnly MiddayEnd { get; init; } = new(14, 30);
+    public TimeOnly MiddayEnd { get; init; } = new(16, 0);
 
     /// <summary>R4: Hệ số thưởng hoàng hôn cho bãi biển hoặc điểm có ScenicScore >= 8.</summary>
     public double SunsetFactor { get; init; } = 1.20;

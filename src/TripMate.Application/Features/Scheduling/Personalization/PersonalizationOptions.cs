@@ -28,7 +28,7 @@ public sealed class PersonalizationOptions
     public double GammaDefault { get; init; } = 0.7;
 
     /// <summary>Hệ số suy giảm biên cho danh mục yêu thích (loved category factor).</summary>
-    public double GammaLoved { get; init; } = 0.9;
+    public double GammaLoved { get; init; } = 0.75;
 
     /// <summary>Trọng số phạt chuỗi hoạt động ngoài trời liên tiếp vượt ngưỡng.</summary>
     public double RhoOutdoor { get; init; } = 0.25;

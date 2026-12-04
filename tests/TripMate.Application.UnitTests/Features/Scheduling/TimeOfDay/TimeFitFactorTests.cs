@@ -195,6 +195,25 @@ public class TimeFitFactorTests
     }
 
     [Fact]
+    public void R3_Midday_ExtendedTo1600_AppliesAt1530_AndNotAt1630()
+    {
+        var outdoor = new GenerationCandidate(
+            11, "Exposed Park", new RoutePoint(16.05m, 108.20m), 30, null, [], 1.0m, 1.0m, null, null, null,
+            CategoryName: "Nature", IndoorOutdoor: IndoorOutdoorType.Outdoor, HasShelter: false);
+
+        var (ctx, _) = CreateContext(outdoor);
+        var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
+
+        var start1530 = RoutingContext.ToMinutes(ctx.Input, new DateTime(2026, 6, 21, 15, 15, 0), ceiling: false);
+        var end1530 = RoutingContext.ToMinutes(ctx.Input, new DateTime(2026, 6, 21, 15, 45, 0), ceiling: false);
+        provider.Factor(0, start1530, end1530).Should().BeApproximately(0.70, 1e-4);
+
+        var start1630 = RoutingContext.ToMinutes(ctx.Input, new DateTime(2026, 6, 21, 16, 15, 0), ceiling: false);
+        var end1630 = RoutingContext.ToMinutes(ctx.Input, new DateTime(2026, 6, 21, 16, 45, 0), ceiling: false);
+        provider.Factor(0, start1630, end1630).Should().BeApproximately(1.0, 1e-4);
+    }
+
+    [Fact]
     public void Zero_Allocation_10000_Calls_To_Factor()
     {
         var beach = new GenerationCandidate(

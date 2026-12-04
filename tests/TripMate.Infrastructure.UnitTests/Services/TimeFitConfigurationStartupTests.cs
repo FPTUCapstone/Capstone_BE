@@ -34,6 +34,7 @@ public class TimeFitConfigurationStartupTests
         options.CoolMorningFactor.Should().Be(1.10);
         options.MiddayOutdoorFactor.Should().Be(0.70);
         options.MiddayMixedFactor.Should().Be(0.85);
+        options.MiddayEnd.Should().Be(new TimeOnly(16, 0));
         options.SunsetFactor.Should().Be(1.20);
         options.NightNatureFactor.Should().Be(0.30);
     }

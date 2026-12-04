@@ -31,6 +31,8 @@ public class PersonalizationConfigurationStartupTests
 
         options.Should().NotBeNull();
         options.Pace.Should().HaveCount(3);
+        options.GammaDefault.Should().Be(0.7);
+        options.GammaLoved.Should().Be(0.75);
         options.RhoEffortPerHour.Should().Be(0.05);
     }
 

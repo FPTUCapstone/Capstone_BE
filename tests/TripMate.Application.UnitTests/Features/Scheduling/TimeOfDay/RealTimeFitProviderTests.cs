@@ -123,12 +123,12 @@ public class RealTimeFitProviderTests
         var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
 
         var windows = provider.GetWindows(0);
-        // R3: [11:00, 14:30]
-        // 11:00 -> 300 phút, 14:30 -> 510 phút. Factor = 0.70
+        // R3: [11:00, 16:00]
+        // 11:00 -> 300 phút, 16:00 -> 600 phút. Factor = 0.70
         var r3Window = windows.FirstOrDefault(w => Math.Abs(w.Factor - 0.70) < 1e-6);
         r3Window.Should().NotBeNull();
         r3Window.Open.Should().Be(300);
-        r3Window.Close.Should().Be(510);
+        r3Window.Close.Should().Be(600);
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public class RealTimeFitProviderTests
         var r3Window = windows.FirstOrDefault(w => Math.Abs(w.Factor - 0.85) < 1e-6);
         r3Window.Should().NotBeNull();
         r3Window.Open.Should().Be(300);
-        r3Window.Close.Should().Be(510);
+        r3Window.Close.Should().Be(600);
     }
 
     [Fact]

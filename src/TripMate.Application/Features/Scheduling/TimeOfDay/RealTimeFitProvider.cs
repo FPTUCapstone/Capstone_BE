@@ -104,7 +104,7 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
                     }
                 }
 
-                // R3 Trưa nắng: [11:00, 14:30]
+                // R3 Trưa nắng: [11:00, 16:00]
                 if (r3Applies)
                 {
                     var open = RoutingContext.ToMinutes(input, date.Add(opts.MiddayStart.ToTimeSpan()), ceiling: false);
