@@ -8,6 +8,7 @@ using TripMate.Api.Common;
 using TripMate.Api.Controllers.V1.Requests;
 using TripMate.Api.Realtime;
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.Messaging;
 using TripMate.Application.Features.TravelGroups.Chat;
 using TripMate.Application.Features.TravelGroups.Chat.AcknowledgeBroadcast;
 using TripMate.Application.Features.TravelGroups.Chat.CheckinRollCall;
@@ -16,6 +17,7 @@ using TripMate.Application.Features.TravelGroups.Chat.MarkGroupChatRead;
 using TripMate.Application.Features.TravelGroups.Chat.SendGroupMessage;
 using TripMate.Application.Features.TravelGroups.Chat.ToggleExpensePayment;
 using TripMate.Application.Features.TravelGroups.Chat.VotePoll;
+using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Api.Controllers.V1;
@@ -26,6 +28,7 @@ public class GroupMessagesController(
     ISender sender,
     ICurrentUserService currentUserService,
     IHubContext<GroupChatHub> hubContext,
+    IChatPushNotifier chatPush,
     ILogger<GroupMessagesController> logger) : ApiControllerBase(sender)
 {
     public sealed record EditRequest(string? Content, string? MetadataJson, long ExpectedRevision, Guid ClientRequestId);
@@ -111,6 +114,21 @@ public class GroupMessagesController(
         if (!result.IsSuccess) return HandleFailure(result);
 
         await NotifyAsync(groupId, "MessageReceived", result.Value, cancellationToken);
+
+        var pushContext = await Sender.Send(
+            new GetChatPushRecipientsQuery(ItineraryShare.TravelGroup, groupId, currentUserService.UserId.Value),
+            cancellationToken);
+        await chatPush.NotifyNewMessageAsync(
+            new ChatPushNotificationPayload(
+                ItineraryShare.TravelGroup,
+                groupId,
+                result.Value.MessageId,
+                currentUserService.UserId.Value,
+                result.Value.SenderName,
+                pushContext.ConversationTitle,
+                result.Value.Content,
+                pushContext.RecipientUserIds),
+            cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, result.Value);
     }

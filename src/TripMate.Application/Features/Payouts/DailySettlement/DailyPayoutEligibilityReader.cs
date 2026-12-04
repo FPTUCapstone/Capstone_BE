@@ -81,7 +81,8 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
         var loggedBookingIds = alreadyLogged.Where(id => id is not null).Select(id => id!.Value).ToHashSet();
 
         var cancelledBookings = await db.Bookings.AsNoTracking()
-            .Where(b => b.Status == BookingStatus.Cancelled
+            .Where(b => b.PaymentFlow == PaymentFlow.PlatformCollectedLegacy
+                && b.Status == BookingStatus.Cancelled
                 && (b.PaymentStatus == PaymentStatus.Paid || b.PaymentStatus == PaymentStatus.PartiallyRefunded || b.PaymentStatus == PaymentStatus.Refunded)
                 && db.PaymentTransactions.Any(p => p.BookingId == b.Id && p.Status == PaymentTransactionStatus.Success))
             .Select(b => new
@@ -127,7 +128,8 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
         // A Confirmed, Paid, non-cancelled booking (PD-2). Both Advance and Final draw from the
         // same underlying booking; a booking can carry at most one row of each kind (PD-5).
         var rows = await db.Bookings.AsNoTracking()
-            .Where(b => b.Status == BookingStatus.Confirmed && b.PaymentStatus == PaymentStatus.Paid)
+            .Where(b => b.PaymentFlow == PaymentFlow.PlatformCollectedLegacy
+                && b.Status == BookingStatus.Confirmed && b.PaymentStatus == PaymentStatus.Paid)
             .Select(b => new
             {
                 b.Id,
@@ -198,7 +200,8 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
         DateTimeOffset nowUtc, CancellationToken cancellationToken)
     {
         var cancelled = await db.Bookings.AsNoTracking()
-            .Where(b => b.Status == BookingStatus.Cancelled
+            .Where(b => b.PaymentFlow == PaymentFlow.PlatformCollectedLegacy
+                && b.Status == BookingStatus.Cancelled
                 && db.PaymentTransactions.Any(p => p.BookingId == b.Id
                     && p.TransactionType == PaymentTransaction.TypePayment
                     && p.Status == PaymentTransactionStatus.Success))

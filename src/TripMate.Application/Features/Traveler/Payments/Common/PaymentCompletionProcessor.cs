@@ -23,7 +23,7 @@ public sealed class PaymentCompletionProcessor(
         string? rawResponse,
         decimal? verifiedAmount,
         string? verifiedCurrency,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, DateTimeOffset? verifiedPaidAtUtc = null)
     {
         // Bounded retry coordinator: only a concurrent winner of the unique
         // Itineraries.source_booking_id index (or a deadlock victim) may be re-run; every
@@ -35,7 +35,7 @@ public sealed class PaymentCompletionProcessor(
             {
                 return await dbContext.ExecuteInSerializableTransactionAsync(
                     token => CompleteOnceAsync(transactionId, orderCode, outcome, gatewayRef,
-                        rawResponse, verifiedAmount, verifiedCurrency, token),
+                        rawResponse, verifiedAmount, verifiedCurrency, token, verifiedPaidAtUtc),
                     cancellationToken);
             }
             catch (DbUpdateException exception) when (attempt < MaxAttempts
@@ -62,7 +62,7 @@ public sealed class PaymentCompletionProcessor(
         string? rawResponse,
         decimal? verifiedAmount,
         string? verifiedCurrency,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, DateTimeOffset? verifiedPaidAtUtc)
     {
         if (transactionId is not > 0 && orderCode is not > 0)
         {
@@ -118,6 +118,32 @@ public sealed class PaymentCompletionProcessor(
         var statusChanged = false;
         var acceptedPayment = false;
         long? operatorUserId = null;
+
+        if (outcome == PaymentTransactionStatus.Success
+            && booking.PaymentFlow == PaymentFlow.OperatorDirect
+            && booking.Status is BookingStatus.PendingPayment or BookingStatus.Expired
+            && verifiedPaidAtUtc is { } paidAt
+            && booking.IsPaymentDeadlineReached(paidAt)
+            && verifiedAmount is { } amount && amount > 0 && amount == decimal.Truncate(amount)
+            && amount <= long.MaxValue && verifiedCurrency == "VND")
+        {
+            if (booking.Status == BookingStatus.PendingPayment)
+                await BookingExpiryEffects.ExpireAsync(dbContext, booking, paidAt, cancellationToken);
+
+            var exists = await dbContext.DirectRefundCases.AnyAsync(
+                item => item.BookingId == booking.Id
+                    && item.SourceType == DirectRefundCase.SourceLatePayment
+                    && item.SourceRefId == transaction.Id, cancellationToken);
+            if (!exists)
+            {
+                transaction.MarkExpired(rawResponse, now);
+                transaction.RecordLateGatewayNotification(gatewayRef, rawResponse, now);
+                dbContext.DirectRefundCases.Add(DirectRefundCase.Create(
+                    booking.Id, DirectRefundCase.SourceLatePayment, (long)amount, (long)amount, now, transaction.Id));
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+            return Result.Success(new PaymentCompletionResult(transaction, booking, !exists));
+        }
 
         switch (outcome)
         {
@@ -185,7 +211,7 @@ public sealed class PaymentCompletionProcessor(
                 }
                 else if (acceptedPayment && booking.Status == BookingStatus.PendingPayment)
                 {
-                    if (booking.IsPaymentDeadlineReached(now))
+                    if (booking.IsPaymentDeadlineReached(verifiedPaidAtUtc ?? now))
                     {
                         await BookingExpiryEffects.ExpireAsync(dbContext, booking, now, cancellationToken);
                     }
@@ -193,7 +219,7 @@ public sealed class PaymentCompletionProcessor(
                     {
                         // UC-29: only the transition to Confirmed issues the ticket, so repeated or late
                         // notifications never create a second one (UC-28 10.a2). The QR is issued on first view.
-                        if (booking.MarkPaid(now))
+                        if (booking.MarkPaid(verifiedPaidAtUtc ?? now))
                         {
                             booking.IssueTicket(now);
                             AddConfirmationNotice(booking, booking.TravelerUserId, now);

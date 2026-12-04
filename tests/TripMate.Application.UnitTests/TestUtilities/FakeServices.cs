@@ -155,7 +155,7 @@ public class FakePaymentCompletionProcessor : IPaymentCompletionProcessor
         string? rawResponse,
         decimal? verifiedAmount,
         string? verifiedCurrency,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, DateTimeOffset? verifiedPaidAtUtc = null)
     {
         CompleteCallCount++;
         LastOrderCode = orderCode;

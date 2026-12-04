@@ -18,7 +18,7 @@ public sealed record DirectConversationDto(long ConversationId, long OtherUserId
 public sealed record DirectConversationPage(IReadOnlyList<DirectConversationDto> Items, long? NextBeforeConversationId);
 public sealed record DirectMessageDto(long MessageId, long ConversationId, long SenderUserId,
     string SenderName, string Content, DateTimeOffset CreatedAtUtc, string ClientMessageId, bool IsReadByOther);
-public sealed record SearchDirectUsers(long ActorId, string? Search, int Limit = 20) : IRequest<Result<IReadOnlyList<DirectUserDto>>>;
+public sealed record SearchDirectUsers(long ActorId, string? Phone) : IRequest<Result<IReadOnlyList<DirectUserDto>>>;
 public sealed record StartDirectConversation(long ActorId, long OtherUserId) : IRequest<Result<DirectConversationDto>>;
 public sealed record ListDirectConversations(long ActorId, int Limit = 50, long? BeforeConversationId = null) : IRequest<Result<DirectConversationPage>>;
 public sealed record GetDirectMessages(long ActorId, long ConversationId, int Limit = 50, long? BeforeMessageId = null) : IRequest<Result<IReadOnlyList<DirectMessageDto>>>;

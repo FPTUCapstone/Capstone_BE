@@ -195,6 +195,8 @@ public sealed class RejectTourCommandHandler(IApplicationDbContext dbContext, IC
                     dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(reviewerId, AuditActionTypes.TourRejected, AuditEntityTypes.Tour, tour.Id, now, AuditOutcome.Success,
                         beforeData: JsonSerializer.Serialize(new { Status = TourStatus.Pending.ToString() }),
                         afterData: JsonSerializer.Serialize(new { Status = tour.Status.ToString(), tour.RejectionReason })));
+                    dbContext.TourRejectionNotices.Add(
+                        new TourRejectionNotice(tour.Id, tour.OperatorUserId, tour.Title, tour.RejectionReason!, now));
                     await dbContext.SaveChangesAsync(ct);
                     return Result.Success(new TourReviewResponse(tour.Id, tour.Status.ToString(), now));
                 }, cancellationToken);

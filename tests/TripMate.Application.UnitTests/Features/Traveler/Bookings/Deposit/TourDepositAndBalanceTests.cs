@@ -466,9 +466,60 @@ public sealed class TourDepositAndBalanceTests
         statementResult.IsSuccess.Should().BeTrue();
         statementResult.Value.CommissionAmountVnd.Should().Be(130_000L);
 
-        // 3. DailyPayoutEligibilityReader sums 2 installments for b1 (1,000,000) and uses 300,000 (NOT 1,000,000) for forfeited b2
+        // 3. OperatorDirect bookings are excluded from the platform payout flow.
         var reader = new DailyPayoutEligibilityReader(db);
         var eligible = await reader.LoadEligibleBookingsAsync(new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero), CancellationToken.None);
+        eligible.Should().NotContain(e => e.BookingId == b1.Id || e.BookingId == b2.Id,
+            "operator-direct payments are settled outside the platform payout flow");
+    }
+
+    [Fact]
+    public async Task LegacyDepositBookings_RemainEligibleForPlatformPayouts()
+    {
+        await using var db = TestDbContext.Create();
+        var traveler = await TourBookingTestData.SeedTravelerAsync(db, 1);
+        var tour = SeedDepositTour(operatorId: 2, basePrice: 1_000_000m, depositPercent: 30m, balanceDueDays: 5);
+        db.Tours.Add(tour);
+        await db.SaveChangesAsync();
+
+        var periodStart = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime();
+        var schedule = TourBookingTestData.SeedSchedule(tour, periodStart.AddDays(10), totalCapacity: 10, reservedCapacity: 2);
+        db.TourSchedules.Add(schedule);
+        await db.SaveChangesAsync();
+
+        // Legacy booking 1: two successful installments total 1,000,000 VND.
+        var b1 = Booking.Create("BK-20261101-00011", traveler.Id, schedule.Id, null, 1_000_000m, 0m, 1_000_000m,
+            [BookingParticipant.Create("A", ParticipantType.Adult, null, null, null, null, null)],
+            periodStart, periodStart.AddMinutes(15));
+        b1.StampPaymentFlow(PaymentFlow.PlatformCollectedLegacy);
+        b1.ConfigureDepositPlan(30m, 300_000m, 700_000m, schedule.StartAtUtc.AddDays(-5));
+        b1.MarkDepositPaid(300_000m, periodStart.AddMinutes(2));
+        b1.MarkBalancePaid(700_000m, periodStart.AddDays(2));
+        db.Bookings.Add(b1);
+
+        // Legacy booking 2: the 300,000 VND deposit is forfeited after the balance deadline.
+        var b2 = Booking.Create("BK-20261101-00012", traveler.Id, schedule.Id, null, 1_000_000m, 0m, 1_000_000m,
+            [BookingParticipant.Create("B", ParticipantType.Adult, null, null, null, null, null)],
+            periodStart, periodStart.AddMinutes(15));
+        b2.StampPaymentFlow(PaymentFlow.PlatformCollectedLegacy);
+        b2.ConfigureDepositPlan(30m, 300_000m, 700_000m, schedule.StartAtUtc.AddDays(-5));
+        b2.MarkDepositPaid(300_000m, periodStart.AddMinutes(3));
+        b2.ForfeitDepositOnOverdue(schedule.StartAtUtc.AddDays(-4));
+        db.Bookings.Add(b2);
+        await db.SaveChangesAsync();
+
+        var p1Deposit = PaymentTransaction.Create(b1.Id, PaymentGateway.PayOS, 300_000m, 700_011, periodStart.AddMinutes(2), installmentType: PaymentInstallmentType.Deposit);
+        p1Deposit.MarkSuccess("REF-11D", "{}", periodStart.AddMinutes(2), 10m);
+        var p1Balance = PaymentTransaction.Create(b1.Id, PaymentGateway.PayOS, 700_000m, 700_012, periodStart.AddDays(2), installmentType: PaymentInstallmentType.Balance);
+        p1Balance.MarkSuccess("REF-11B", "{}", periodStart.AddDays(2), 10m);
+        var p2Deposit = PaymentTransaction.Create(b2.Id, PaymentGateway.PayOS, 300_000m, 700_013, periodStart.AddMinutes(3), installmentType: PaymentInstallmentType.Deposit);
+        p2Deposit.MarkSuccess("REF-12D", "{}", periodStart.AddMinutes(3), 10m);
+        db.PaymentTransactions.AddRange(p1Deposit, p1Balance, p2Deposit);
+        await db.SaveChangesAsync();
+
+        var eligible = await new DailyPayoutEligibilityReader(db).LoadEligibleBookingsAsync(
+            new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero), CancellationToken.None);
+
         eligible.Where(e => e.BookingId == b1.Id && e.Kind == PayoutSettlementKind.Advance)
             .Should().ContainSingle().Which.PaidAmount.Should().Be(1_000_000m);
         eligible.Where(e => e.BookingId == b2.Id && e.Kind == PayoutSettlementKind.Cancellation)

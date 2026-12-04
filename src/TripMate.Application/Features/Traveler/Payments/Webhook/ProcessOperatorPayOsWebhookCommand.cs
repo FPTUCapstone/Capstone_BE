@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 using MediatR;
@@ -28,6 +29,7 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
         ProcessOperatorPayOsWebhookCommand request,
         CancellationToken cancellationToken)
     {
+        var receivedAtUtc = clock?.UtcNow ?? DateTimeOffset.UtcNow;
         var payload = request.Payload;
         if (payload?.Data is null)
         {
@@ -37,7 +39,7 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
         if (string.IsNullOrWhiteSpace(payload.Signature))
         {
             await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transactionId: null,
-                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.InvalidSignature, cancellationToken);
+                receivedAtUtc, PaymentCallbackAudit.InvalidSignature, cancellationToken);
             return Invalid(PaymentCallbackAudit.InvalidSignature);
         }
 
@@ -46,6 +48,7 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
         var transaction = await dbContext.PaymentTransactions.AsNoTracking().Include(t => t.Booking)
             .FirstOrDefaultAsync(t => t.OrderCode == payload.Data.OrderCode, cancellationToken);
         string? protectedKey;
+        string? unmatchedChannelStatus = null;
         if (transaction is not null)
         {
             if (transaction.Booking.PaymentFlow != PaymentFlow.OperatorDirect
@@ -56,13 +59,14 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
         }
         else
         {
-            // payOS confirms a URL before Admin approval. A signed unknown-order sample is
-            // acknowledged only; it must never create a transaction or enter completion.
+            // payOS can send a registration sample before the channel is approved.
             var channel = await dbContext.OperatorPaymentChannels.AsNoTracking()
+                .Select(channel => new { channel.Id, channel.Status, channel.ChecksumKeyRef })
                 .FirstOrDefaultAsync(c => c.Id == request.ChannelId, cancellationToken);
             if (channel is null || channel.Status == OperatorPaymentChannel.StatusDisabled)
                 return Invalid("Payment channel is not available for verification.");
             protectedKey = channel.ChecksumKeyRef;
+            unmatchedChannelStatus = channel.Status;
         }
 
         string checksumKey;
@@ -82,15 +86,20 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
                 payload.Data, payload.Signature, checksumKey))
         {
             await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transactionId: null,
-                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.InvalidSignature, cancellationToken);
+                receivedAtUtc, PaymentCallbackAudit.InvalidSignature, cancellationToken);
             return Invalid(PaymentCallbackAudit.InvalidSignature);
         }
 
-        if (transaction is null) return Result.Success(true);
+        if (transaction is null)
+        {
+            await PaymentCallbackAudit.RecordUnmatchedAsync(dbContext, request.ChannelId, unmatchedChannelStatus!,
+                payload.Data.OrderCode, receivedAtUtc, cancellationToken);
+            return Result.Success(true);
+        }
         if (transaction.Amount != payload.Data.Amount)
         {
             await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transaction.Id,
-                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.AmountMismatch, cancellationToken);
+                receivedAtUtc, PaymentCallbackAudit.AmountMismatch, cancellationToken);
             return Invalid("The payment notification does not match its saved payment link.");
         }
         if (string.IsNullOrWhiteSpace(payload.Data.Currency)
@@ -113,7 +122,8 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
             rawResponse: rawResponse,
             verifiedAmount: payload.Data.Amount,
             verifiedCurrency: payload.Data.Currency,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            verifiedPaidAtUtc: ParsePaymentTime(payload.Data.TransactionDateTime));
 
         if (!completionResult.IsSuccess)
         {
@@ -126,4 +136,12 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
     }
 
     private static Result<bool> Invalid(string message) => Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, message);
+    private static DateTimeOffset? ParsePaymentTime(string? value)
+    {
+        if (!DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var localTime))
+            return null;
+
+        return new DateTimeOffset(localTime, TimeSpan.FromHours(7)).ToUniversalTime();
+    }
 }
