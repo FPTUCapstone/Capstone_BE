@@ -87,7 +87,16 @@ public sealed class ConfirmPasswordResetCommandHandler(
                                 return false;
                             }
 
+                            var replacesProviderTemporaryPassword = user.Role == UserRole.ServiceProvider
+                                && user.Status == AccountStatus.Active && user.MustChangePassword
+                                && !passwordHasherService.Verify(request.NewPassword, user.PasswordHash);
                             user.PasswordHash = passwordHasherService.Hash(request.NewPassword);
+                            if (replacesProviderTemporaryPassword)
+                            {
+                                user.InvalidateAccessTokens();
+                                user.MustChangePassword = false;
+                            }
+
                             user.UpdatedAtUtc = dateTimeProvider.UtcNow;
                             // Proving mailbox ownership ends any SRS BR-11 sign-in lockout.
                             user.FailedLoginAttempts = 0;

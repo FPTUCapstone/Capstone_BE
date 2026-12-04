@@ -8,6 +8,7 @@ using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Authentication.Common;
 using TripMate.Application.Features.Operator.Contracts.Common;
 using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Authentication.WebRefresh;
 
@@ -46,6 +47,15 @@ public sealed class WebRefreshCommandHandler(
         var user = await dbContext.Users.AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == session.UserId, cancellationToken);
         if (user is null)
+        {
+            return InvalidSession();
+        }
+
+        // A provider password reset may revoke this row and increment SessionVersion
+        // between the two reads. Recheck before issuing a token with the new version.
+        if (user.Role == UserRole.ServiceProvider && !await dbContext.RefreshTokens.AsNoTracking()
+            .AnyAsync(t => t.Id == session.Id && t.RevokedAtUtc == null && t.ExpiresAtUtc > dateTimeProvider.UtcNow,
+                cancellationToken))
         {
             return InvalidSession();
         }
