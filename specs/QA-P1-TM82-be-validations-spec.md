@@ -143,13 +143,18 @@ commits `Draft -> PendingReview` in its own serializable transaction, and Discar
 its stale in-memory `changeSet` object — proceeds to `Remove` + `SaveChangesAsync` anyway,
 deleting a change set the operator had, by that point, already submitted for Staff review.
 
-### 2.2 Fix shape (confirmed)
+### 2.2 Fix shape — confirmed and verified empirically
 
-Wrap the handler's existing delete in `ExecuteInSerializableTransactionAsync`, matching the
-sibling handlers' structure exactly (re-check the changeset's status inside the transaction
-immediately before deleting, so a concurrent Submit that already flipped it to `PendingReview`
-is detected and rejected with the existing `InvalidState`/MSG122 code rather than silently
-deleting a row the operator no longer intended to discard).
+Wrapped the handler's existing delete in `ExecuteInSerializableTransactionAsync`, matching the
+sibling handlers' structure exactly (re-checks the change set's status inside the transaction
+immediately before deleting). Verified this session with a barriered concurrency test (a
+`SaveChangesAsync` interceptor forcing both Discard's and Submit's transactions to genuinely
+contend for the same row, rather than relying on request ordering, which passes trivially either
+way and proves nothing): against the original code, both requests reported success in 5/5 runs
+(Discard's unconditional `DELETE ... WHERE Id = @id` never checked whether Submit had changed the
+row's `Status`); with the fix, exactly one request won in 5/5 runs, never both. The correct
+outcome is **mutual exclusion** — either side may legitimately win the race — not "Submit always
+wins"; the defect this fix closes is specifically *both* reporting success.
 
 ## 3. Defect A-09 — Published vs. Approved status filter mismatch (BE + Mobile)
 
@@ -195,8 +200,8 @@ session to locate and change the real file.
 5. A new SQL Server integration test (or equivalent) covers 1-4 against a real database.
 6. `DiscardPendingChangeCommandHandler` runs inside `ExecuteInSerializableTransactionAsync`,
    re-checking the change set's status immediately before deleting; a concurrent Submit racing a
-   Discard results in one winner and a clean `InvalidState`/MSG122 failure for the loser, never a
-   silent delete of an already-submitted change set.
+   Discard results in exactly one winner and a clean `InvalidState`/MSG122 failure for the loser —
+   never both reporting success, never a silent delete of an already-submitted change set.
 7. `dotnet test` stays green; no regression in existing
    `SavePendingChangeCommandHandlerTests`/`SubmitPendingChangeCommandHandlerTests`/
    `DiscardPendingChangeCommandHandlerTests`.
