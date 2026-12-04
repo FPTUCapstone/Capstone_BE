@@ -15,11 +15,12 @@ public sealed class FriendshipEndpointTests
     [Fact]
     public async Task AuthenticatedLifecycleReturnsExactContractAndKeepsChatOpen()
     {
+        const string bobPhone = "0999000302";
         await using var factory = new TripMateApiFactory();
         await factory.WithDbContextAsync(async db =>
         {
             db.Users.AddRange(new User { Id = 301, FullName = "Alice", Status = AccountStatus.Active },
-                new User { Id = 302, FullName = "Bob", Status = AccountStatus.Active },
+                new User { Id = 302, FullName = "Bob", Status = AccountStatus.Active, PhoneNumber = bobPhone },
                 new User { Id = 303, FullName = "Bobby", Status = AccountStatus.Locked },
                 new User { Id = 304, FullName = "Outsider", Status = AccountStatus.Active });
             await db.SaveChangesAsync();
@@ -37,7 +38,8 @@ public sealed class FriendshipEndpointTests
         Assert.Equal(HttpStatusCode.BadRequest, (await alice.PutAsJsonAsync($"{root}/302", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await alice.PutAsJsonAsync($"{root}/303", new { action = "request" })).StatusCode);
         Assert.Empty((await alice.GetFromJsonAsync<FriendshipDto[]>(root))!);
-        Assert.Single((await alice.GetFromJsonAsync<JsonElement>("/api/v1/direct-conversations/users?search=Bo")).EnumerateArray());
+        var foundUser = Assert.Single((await alice.GetFromJsonAsync<JsonElement>($"/api/v1/direct-conversations/users?phone={bobPhone}")).EnumerateArray());
+        Assert.Equal("Bob", foundUser.GetProperty("displayName").GetString());
         Assert.Equal(HttpStatusCode.OK, (await alice.PostAsJsonAsync("/api/v1/direct-conversations", new { otherUserId = 302 })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await alice.PutAsJsonAsync($"{root}/302", new { action = "request" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await bob.PutAsJsonAsync($"{root}/301", new { action = "request" })).StatusCode);
