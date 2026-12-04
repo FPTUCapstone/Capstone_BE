@@ -29,14 +29,17 @@ public sealed class DirectChatHandlers(IApplicationDbContext db) :
     private static Result<T> Forbidden<T>() => Result.Failure<T>(DirectChatErrors.Forbidden, "An Active account is required.");
     private static bool ValidPage(int limit, long? before) => limit is >= 1 and <= 100 && (before is null || before > 0);
 
+    private static readonly System.Text.RegularExpressions.Regex PhoneRegex =
+        new(@"^\d{10,11}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     public async Task<Result<IReadOnlyList<DirectUserDto>>> Handle(SearchDirectUsers r, CancellationToken ct)
     {
         if (!await Active(r.ActorId, ct)) return Forbidden<IReadOnlyList<DirectUserDto>>();
-        var search = r.Search?.Trim();
-        if (search is null || search.Length is < 2 or > 100 || !ValidPage(r.Limit, null)) return Invalid<IReadOnlyList<DirectUserDto>>();
-        var users = await db.Users.AsNoTracking().Where(u => u.Status == AccountStatus.Active
-                && u.Id != r.ActorId && u.FullName.Contains(search))
-            .OrderBy(u => u.FullName).ThenBy(u => u.Id).Take(r.Limit)
+        var phone = r.Phone?.Trim();
+        if (phone is null || !PhoneRegex.IsMatch(phone)) return Invalid<IReadOnlyList<DirectUserDto>>();
+        var users = await db.Users.AsNoTracking()
+            .Where(u => u.Status == AccountStatus.Active && u.Id != r.ActorId && u.PhoneNumber == phone)
+            .Take(1)
             .Select(u => new DirectUserDto(u.Id, u.FullName, u.AvatarUrl)).ToListAsync(ct);
         return Result.Success<IReadOnlyList<DirectUserDto>>(users);
     }
