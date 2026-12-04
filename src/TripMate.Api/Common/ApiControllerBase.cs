@@ -387,6 +387,7 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             // pre-existing UC-60/UC-61 codes above.
             OperatorTourErrorCodes.PendingChangeNotFound => StatusCodes.Status404NotFound,
             OperatorTourErrorCodes.ScheduleHasActiveBookings => StatusCodes.Status409Conflict,
+            OperatorTourErrorCodes.ScheduleHasHistoricalReferences => StatusCodes.Status409Conflict,
             OperatorTourErrorCodes.ScheduleNotOwnedByTour => StatusCodes.Status400BadRequest,
             OperatorTourErrorCodes.InvalidScheduleDate => StatusCodes.Status400BadRequest,
             OperatorTourErrorCodes.PendingChangeReviewPrerequisitesMissing => StatusCodes.Status400BadRequest,
