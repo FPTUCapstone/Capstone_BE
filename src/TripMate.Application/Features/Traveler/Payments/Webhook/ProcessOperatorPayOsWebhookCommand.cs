@@ -54,7 +54,11 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
             if (transaction.Booking.PaymentFlow != PaymentFlow.OperatorDirect
                 || transaction.OperatorChannelId != request.ChannelId
                 || transaction.OperatorChannelVersion is not > 0 || string.IsNullOrWhiteSpace(transaction.OperatorChecksumKeyRef))
-                return Invalid("The payment does not belong to this operator channel.");
+            {
+                await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transaction.Id,
+                    receivedAtUtc, PaymentCallbackAudit.OperatorChannelMismatch, cancellationToken);
+                return Invalid(PaymentCallbackAudit.OperatorChannelMismatch);
+            }
             protectedKey = transaction.OperatorChecksumKeyRef;
         }
         else
@@ -106,9 +110,17 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
             || !string.Equals(transaction.Currency, payload.Data.Currency, StringComparison.Ordinal)
             || string.IsNullOrWhiteSpace(transaction.PaymentLinkId)
             || !string.Equals(transaction.PaymentLinkId, payload.Data.PaymentLinkId, StringComparison.Ordinal))
-            return Invalid("The payment notification does not match its saved payment link.");
+        {
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transaction.Id,
+                receivedAtUtc, PaymentCallbackAudit.OperatorLinkMismatch, cancellationToken);
+            return Invalid(PaymentCallbackAudit.OperatorLinkMismatch);
+        }
         if (payload.Code != "00" || payload.Data.Code != "00")
-            return Invalid("Only a successful payment notification can complete this payment.");
+        {
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transaction.Id,
+                receivedAtUtc, PaymentCallbackAudit.OperatorNonSuccessCode, cancellationToken);
+            return Invalid(PaymentCallbackAudit.OperatorNonSuccessCode);
+        }
 
         var rawResponse = !string.IsNullOrWhiteSpace(request.RawBody)
             ? request.RawBody

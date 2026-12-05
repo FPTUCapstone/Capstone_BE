@@ -48,6 +48,8 @@ public sealed class RejectPendingChangeCommandHandler(
         }
 
         long submittedByUserId = 0;
+        string tourTitle = string.Empty;
+        string rejectionReason = string.Empty;
         Result<PendingChangeDecisionResponse> decision = await dbContext.ExecuteInSerializableTransactionAsync(
             async transactionCancellationToken =>
         {
@@ -81,6 +83,8 @@ public sealed class RejectPendingChangeCommandHandler(
             await dbContext.SaveChangesAsync(transactionCancellationToken);
 
             submittedByUserId = changeSet.SubmittedByUserId;
+            tourTitle = tour.Title;
+            rejectionReason = changeSet.RejectionReason ?? request.Reason.Trim();
             return Result.Success(new PendingChangeDecisionResponse(
                 changeSet.Id, tour.Id, changeSet.Status.ToString(), tour.Status.ToString(),
                 "MSG145: the rejection is confirmed and stored."));
@@ -91,6 +95,7 @@ public sealed class RejectPendingChangeCommandHandler(
             await TourPendingChangeNotices.NotifyOperatorAsync(
                 dbContext, logger, submittedByUserId,
                 Notification.TourPendingChangeRejectedType, Notification.TourPendingChangeRejectedTitle,
+                $"Your draft version for \"{tourTitle}\" was rejected. Reason: {rejectionReason}",
                 decision.Value.Id, adminUserId, clock.UtcNow, cancellationToken);
         }
 

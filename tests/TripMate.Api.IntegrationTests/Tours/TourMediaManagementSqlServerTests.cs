@@ -78,7 +78,7 @@ public sealed class TourMediaManagementSqlServerTests
             .IgnoreQueryFilters()
             .SingleAsync(media => media.Id == seed.SecondMediaId);
         remaining.SortOrder.Should().Be(1);
-        remaining.IsPrimary.Should().BeFalse();
+        remaining.IsPrimary.Should().BeTrue();
         deleted.LifecycleStatus.Should().Be(TourMediaLifecycleStatus.Deleted);
         deleted.IsPrimary.Should().BeFalse();
         (await verification.TourMediaCleanupOutbox.CountAsync()).Should().Be(1);

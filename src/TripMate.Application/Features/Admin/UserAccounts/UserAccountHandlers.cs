@@ -22,7 +22,10 @@ internal static class UserAccountAccess
         if (current.UserId is not > 0 || !Enum.TryParse<UserRole>(current.Role, out var claimedRole)
             || !claimedRole.IsAdministrationRole()) return null;
         var actor = await db.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == current.UserId, ct);
-        return actor is { Status: AccountStatus.Active } && actor.Role == claimedRole ? actor.Role : null;
+        // P2-TM228-2: a provisioned account (TM-225) that has not completed its forced password
+        // change must not reach administration data, mirroring RequirePasswordChangeMiddleware.
+        return actor is { Status: AccountStatus.Active, MustChangePassword: false } && actor.Role == claimedRole
+            ? actor.Role : null;
     }
 
     public static IQueryable<User> Scope(IApplicationDbContext db, UserRole role) =>

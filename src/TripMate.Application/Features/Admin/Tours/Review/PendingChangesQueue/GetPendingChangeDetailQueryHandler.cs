@@ -42,6 +42,9 @@ public sealed class GetPendingChangeDetailQueryHandler(IApplicationDbContext dbC
             PendingChangePayload.DeserializeItineraryItems(changeSet.ItineraryItemsJson),
             PendingChangePayload.DeserializeSchedules(changeSet.SchedulesJson),
             changeSet.CreatedAtUtc, changeSet.UpdatedAtUtc, changeSet.SubmittedAtUtc,
-            changeSet.ReviewedAtUtc, changeSet.RejectionReason));
+            changeSet.ReviewedAtUtc, changeSet.RejectionReason)
+        {
+            TransportMode = changeSet.TransportMode,
+        });
     }
 }

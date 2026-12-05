@@ -9,6 +9,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Navigation.Start;
+using TripMate.Application.Features.Traveler.Payments.Cancel;
 using TripMate.Application.Features.Traveler.Payments.Common;
 using TripMate.Application.Features.Traveler.Payments.Create;
 using TripMate.Application.Features.Traveler.Payments.Mock;
@@ -1064,6 +1065,266 @@ public sealed class PaymentTests
             refunds[0].SourceRefId.Should().Be(transaction.Id);
             refunds[0].RefundAmountVnd.Should().Be((long)booking.TotalAmount);
         }
+    }
+
+    // ── P1-TM74-1: expired booking or expired transaction with on-time paidAt ──
+
+    [Fact]
+    public async Task OperatorDirect_BookingAlreadyExpiredBeforeDelayedWebhook_CreatesLateRefundEvenWhenPaidBeforeDeadline()
+    {
+        await using var db = CreateDbContext();
+        var deadline = Now.AddMinutes(-1);
+        var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment,
+            PaymentStatus.Unpaid, paymentExpiresAtUtc: deadline);
+        booking.StampPaymentFlow(PaymentFlow.OperatorDirect);
+        booking.ExpirePendingPayment(Now).Should().BeTrue();
+        var transaction = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS,
+            booking.TotalAmount, 88901, Now.AddMinutes(-10));
+        db.PaymentTransactions.Add(transaction);
+        await db.SaveChangesAsync();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        // Traveler paid 10 seconds BEFORE the hold expired, but expiry ran before the delayed webhook arrived.
+        var paidBeforeDeadline = deadline.AddSeconds(-10);
+        for (var delivery = 0; delivery < 2; delivery++)
+        {
+            var result = await processor.CompleteAsync(transaction.Id, null,
+                PaymentTransactionStatus.Success, "REF-DELAYED", "raw", booking.TotalAmount, "VND",
+                CancellationToken.None, paidBeforeDeadline);
+            result.IsSuccess.Should().BeTrue();
+        }
+
+        db.ClearTrackedEntities();
+        var storedBooking = (await db.Bookings.FindAsync(booking.Id))!;
+        storedBooking.Status.Should().Be(BookingStatus.Expired);
+        var storedTx = (await db.PaymentTransactions.FindAsync(transaction.Id))!;
+        storedTx.Status.Should().Be(PaymentTransactionStatus.Expired);
+        storedTx.GatewayTransactionRef.Should().Be("REF-DELAYED");
+
+        var refunds = await db.DirectRefundCases.Where(r => r.BookingId == booking.Id).ToListAsync();
+        refunds.Should().ContainSingle();
+        refunds[0].SourceType.Should().Be(DirectRefundCase.SourceLatePayment);
+        refunds[0].SourceRefId.Should().Be(transaction.Id);
+        refunds[0].RefundAmountVnd.Should().Be((long)booking.TotalAmount);
+    }
+
+    [Fact]
+    public async Task OperatorDirect_ExpiredTransactionBeforeDelayedWebhook_CreatesLateRefundIdempotentlyWithoutExpiringActiveHold()
+    {
+        await using var db = CreateDbContext();
+        var deadline = Now.AddMinutes(10);
+        var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment,
+            PaymentStatus.Unpaid, paymentExpiresAtUtc: deadline);
+        booking.StampPaymentFlow(PaymentFlow.OperatorDirect);
+        var expiredTx = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS,
+            booking.TotalAmount, 88902, Now.AddMinutes(-5));
+        expiredTx.MarkExpired("Link timed out.", Now.AddMinutes(-1));
+        db.PaymentTransactions.Add(expiredTx);
+        await db.SaveChangesAsync();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        var paidBeforeDeadline = Now.AddMinutes(-2);
+        for (var delivery = 0; delivery < 2; delivery++)
+        {
+            var result = await processor.CompleteAsync(expiredTx.Id, null,
+                PaymentTransactionStatus.Success, "REF-EXPIRED-TX", "raw", booking.TotalAmount, "VND",
+                CancellationToken.None, paidBeforeDeadline);
+            result.IsSuccess.Should().BeTrue();
+        }
+
+        db.ClearTrackedEntities();
+        (await db.Bookings.FindAsync(booking.Id))!.Status.Should().Be(BookingStatus.PendingPayment);
+        var refunds = await db.DirectRefundCases.Where(r => r.BookingId == booking.Id).ToListAsync();
+        refunds.Should().ContainSingle();
+        refunds[0].SourceType.Should().Be(DirectRefundCase.SourceLatePayment);
+        refunds[0].SourceRefId.Should().Be(expiredTx.Id);
+        refunds[0].RefundAmountVnd.Should().Be((long)booking.TotalAmount);
+    }
+
+    // ── P1-TM74-4: Balance payment arriving past BalanceDueAtUtc while DepositPaid ──
+
+    [Fact]
+    public async Task BalancePayment_ArrivingAfterBalanceDueAtUtcWhileStillDepositPaid_ForfeitsDepositAndCreatesLateRefundCase()
+    {
+        await using var db = CreateDbContext();
+        var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        SeedBookableTourWithStops(db, booking.TourScheduleId, Now.AddDays(10));
+        var schedule = db.TourSchedules.Local.Single();
+        schedule.ReserveCapacity(booking.Quantity);
+
+        var balanceDueAt = Now.AddHours(-1);
+        booking.ConfigureDepositPlan(
+            depositPercent: 30m, depositAmount: 750_000m, balanceAmount: 1_750_000m,
+            balanceDueAtUtc: balanceDueAt);
+        booking.MarkDepositPaid(750_000m, Now.AddDays(-3));
+
+        var balanceTx = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS,
+            1_750_000m, 88903, Now.AddHours(-2), installmentType: PaymentInstallmentType.Balance);
+        db.PaymentTransactions.Add(balanceTx);
+        await db.SaveChangesAsync();
+
+        // Direct domain guard also enforces BalanceDueAtUtc.
+        booking.MarkBalancePaid(1_750_000m, balanceDueAt.AddSeconds(1)).Should().BeFalse();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        var paidAfterDue = balanceDueAt.AddMinutes(10);
+        var result = await processor.CompleteAsync(balanceTx.Id, null,
+            PaymentTransactionStatus.Success, "REF-LATE-BAL", "raw", 1_750_000m, "VND",
+            CancellationToken.None, paidAfterDue);
+
+        result.IsSuccess.Should().BeTrue();
+        db.ClearTrackedEntities();
+        var storedBooking = (await db.Bookings.FindAsync(booking.Id))!;
+        storedBooking.Status.Should().Be(BookingStatus.Cancelled);
+        storedBooking.PaymentStatus.Should().Be(PaymentStatus.DepositForfeited);
+        storedBooking.CancelReason.Should().Be(Booking.BalanceOverdueCancelReason);
+        (await db.TourSchedules.FindAsync(schedule.Id))!.ReservedCapacity.Should().Be(0);
+        (await db.Tickets.CountAsync(t => t.BookingId == booking.Id)).Should().Be(0);
+        (await db.Itineraries.CountAsync(i => i.SourceBookingId == booking.Id)).Should().Be(0);
+
+        var storedTx = (await db.PaymentTransactions.FindAsync(balanceTx.Id))!;
+        storedTx.Status.Should().Be(PaymentTransactionStatus.Expired);
+        storedTx.GatewayTransactionRef.Should().Be("REF-LATE-BAL");
+
+        var refunds = await db.DirectRefundCases.Where(r => r.BookingId == booking.Id).ToListAsync();
+        refunds.Should().ContainSingle();
+        refunds[0].SourceType.Should().Be(DirectRefundCase.SourceLatePayment);
+        refunds[0].SourceRefId.Should().Be(balanceTx.Id);
+        refunds[0].RefundAmountVnd.Should().Be(1_750_000L);
+        (await db.AuditLogs.AnyAsync(a => a.ActionType == AuditActionTypes.BookingBalanceOverdueCancelled
+            && a.AffectedEntityId == booking.Id)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task BalancePayment_PaidBeforeBalanceDueAtUtcWithDelayedWebhookWhileStillDepositPaid_ConfirmsBooking()
+    {
+        await using var db = CreateDbContext();
+        var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        SeedBookableTourWithStops(db, booking.TourScheduleId, Now.AddDays(10));
+        var balanceDueAt = Now.AddMinutes(-1);
+        booking.ConfigureDepositPlan(
+            depositPercent: 30m, depositAmount: 750_000m, balanceAmount: 1_750_000m,
+            balanceDueAtUtc: balanceDueAt);
+        booking.MarkDepositPaid(750_000m, Now.AddDays(-3));
+
+        var balanceTx = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS,
+            1_750_000m, 88904, Now.AddMinutes(-10), installmentType: PaymentInstallmentType.Balance);
+        db.PaymentTransactions.Add(balanceTx);
+        await db.SaveChangesAsync();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        var paidBeforeDue = balanceDueAt.AddSeconds(-30);
+        var result = await processor.CompleteAsync(balanceTx.Id, null,
+            PaymentTransactionStatus.Success, "REF-ONTIME-BAL", "raw", 1_750_000m, "VND",
+            CancellationToken.None, paidBeforeDue);
+
+        result.IsSuccess.Should().BeTrue();
+        db.ClearTrackedEntities();
+        var storedBooking = (await db.Bookings.FindAsync(booking.Id))!;
+        storedBooking.Status.Should().Be(BookingStatus.Confirmed);
+        storedBooking.PaymentStatus.Should().Be(PaymentStatus.Paid);
+        (await db.Tickets.CountAsync(t => t.BookingId == booking.Id)).Should().Be(1);
+        (await db.DirectRefundCases.CountAsync(r => r.BookingId == booking.Id)).Should().Be(0);
+    }
+
+    // ── P1-TM74-2: CancelPaymentLinkCommandHandler OperatorDirect unit tests ──
+
+    [Fact]
+    public async Task CancelPaymentLink_OnOperatorDirectBooking_CancelsViaOperatorGatewayAndMarksTransactionCancelled()
+    {
+        await using var db = CreateDbContext();
+        var (travelerId, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        booking.StampPaymentFlow(PaymentFlow.OperatorDirect);
+        SeedBookableTourWithStops(db, booking.TourScheduleId, Now.AddDays(7));
+        var channel = OperatorPaymentChannel.Create(7L, Now);
+        channel.SetCredentialRefs("ref:client-1", "ref:api-1", "ref:checksum-1",
+            "123456789", "TO Holder", "VCB", Now);
+        channel.MarkReady("123456789", "TO Holder", "VCB", "https://hook.test/webhook", Now);
+        db.OperatorPaymentChannels.Add(channel);
+        var tx = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS, booking.TotalAmount,
+            88905, Now, paymentLinkId: "op-link-1");
+        db.PaymentTransactions.Add(tx);
+        await db.SaveChangesAsync();
+
+        var platformGateway = new TestUtilities.FakePaymentGateway();
+        var operatorGateway = new TestUtilities.FakePaymentGateway();
+        var operatorFactory = new FakeOperatorPaymentGatewayFactory { GatewayToReturn = operatorGateway };
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        var handler = new CancelPaymentLinkCommandHandler(
+            db, new TestCurrentUserService(travelerId), processor, platformGateway,
+            operatorFactory, new FakePaymentCredentialProtector(), new PaymentOptions(),
+            NullLogger<CancelPaymentLinkCommandHandler>.Instance);
+
+        var result = await handler.Handle(new CancelPaymentLinkCommand(booking.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        operatorFactory.LastSnapshot.Should().NotBeNull();
+        operatorGateway.CancelCallCount.Should().Be(1);
+        platformGateway.CancelCallCount.Should().Be(0);
+        (await db.PaymentTransactions.FindAsync(tx.Id))!.Status.Should().Be(PaymentTransactionStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task CancelPaymentLink_OnOperatorDirectBooking_WhenOperatorGatewayThrows_FailsClosedAndKeepsPending()
+    {
+        await using var db = CreateDbContext();
+        var (travelerId, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        booking.StampPaymentFlow(PaymentFlow.OperatorDirect);
+        SeedBookableTourWithStops(db, booking.TourScheduleId, Now.AddDays(7));
+        var channel = OperatorPaymentChannel.Create(7L, Now);
+        channel.SetCredentialRefs("ref:client-1", "ref:api-1", "ref:checksum-1",
+            "123456789", "TO Holder", "VCB", Now);
+        channel.MarkReady("123456789", "TO Holder", "VCB", "https://hook.test/webhook", Now);
+        db.OperatorPaymentChannels.Add(channel);
+        var tx = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS, booking.TotalAmount,
+            88906, Now, paymentLinkId: "op-link-2");
+        db.PaymentTransactions.Add(tx);
+        await db.SaveChangesAsync();
+
+        var operatorGateway = new TestUtilities.FakePaymentGateway { ThrowOnCancel = new HttpRequestException("PayOS down") };
+        var operatorFactory = new FakeOperatorPaymentGatewayFactory { GatewayToReturn = operatorGateway };
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        var handler = new CancelPaymentLinkCommandHandler(
+            db, new TestCurrentUserService(travelerId), processor, new TestUtilities.FakePaymentGateway(),
+            operatorFactory, new FakePaymentCredentialProtector(), new PaymentOptions(),
+            NullLogger<CancelPaymentLinkCommandHandler>.Instance);
+
+        var result = await handler.Handle(new CancelPaymentLinkCommand(booking.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(PaymentErrorCodes.PaymentGatewayUnavailable);
+        (await db.PaymentTransactions.FindAsync(tx.Id))!.Status.Should().Be(PaymentTransactionStatus.Pending);
+    }
+
+    // ── P2-TM74-1: currency-mismatch rejection must be audited, like amount-mismatch already is ──
+
+    [Fact]
+    public async Task CurrencyMismatch_AuditsTheTransactionWithoutCompletingIt()
+    {
+        await using var db = CreateDbContext();
+        var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        var transaction = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS,
+            booking.TotalAmount, 88890, Now.AddMinutes(-1));
+        db.PaymentTransactions.Add(transaction);
+        await db.SaveChangesAsync();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        var result = await processor.CompleteAsync(transaction.Id, null, PaymentTransactionStatus.Success,
+            "REF", "raw", booking.TotalAmount, "USD", CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(PaymentErrorCodes.PaymentCallbackInvalid);
+        var storedTransaction = (await db.PaymentTransactions.FindAsync(transaction.Id))!;
+        storedTransaction.Status.Should().Be(PaymentTransactionStatus.Pending);
+        var audit = await db.AuditLogs.SingleAsync();
+        audit.ActionType.Should().Be(AuditActionTypes.PaymentCallbackRejected);
+        audit.AffectedEntityId.Should().Be(transaction.Id);
+        audit.Result.Should().Be(AuditOutcome.Failure);
     }
 
     private static Task<Result<PaymentCompletionResult>> CompleteAsync(PaymentCompletionProcessor processor,
