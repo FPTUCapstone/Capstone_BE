@@ -3,7 +3,9 @@ using FluentAssertions;
 using Microsoft.Extensions.Options;
 
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Application.Features.Scheduling.Csp;
 using TripMate.Application.Features.Scheduling.Personalization;
+using TripMate.Application.Features.Scheduling.TimeOfDay;
 using TripMate.Application.UnitTests.Features.Scheduling.Benchmarks.Shadow;
 using TripMate.Domain.Constants;
 using TripMate.Domain.Enums;
@@ -164,33 +166,52 @@ public sealed class ShippedPaceCalibrationTests
                     .GroupBy(id => PoiCategoryNames.GetDiversityGroup(scenario.Candidates.Single(c => c.Id == id).CategoryName), StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
                 var remainingMin = fast.AvailableMinutes - fast.PlanMinutes;
-                var allAvailableGroupsVisited = autoSchedulableGroups.All(g =>
-                {
-                    var cap = Math.Max(0, configuration.Generation.DiversityCaps.GetBaseCap(g, PoiCategoryNames.IsDiversityGroupLoved(g, loved)) - mandatoryCountByGroup.GetValueOrDefault(g));
-                    return cap == 0 || usedByGroup.GetValueOrDefault(g) > 0;
-                });
-                var onlyFarSecondGroupStopFits = allAvailableGroupsVisited
-                    && scenario.Candidates
-                        .Where(c => !visitedIds.Contains(c.Id)
-                            && !mandatoryIds.Contains(c.Id)
-                            && !PoiCategoryNames.IsFoodAndDrink(c.CategoryName)
-                            && !ItineraryScheduleEvaluator.IsRestOnlyCandidate(c))
-                        .Where(c =>
+                var ctx = CspItinerarySolver.CreatePrimaryContext(
+                    scenario.Input, scenario.Matrix, scenario.Candidates, scenario.Indices, configuration.Generation);
+                var timeFit = new RealTimeFitProvider(ctx, sunriseFactor: 0.6, configuration.TimeFit);
+                var nodeOf = ctx.Nodes.Select((node, idx) => (node.Candidate.Id, Index: idx)).ToDictionary(x => x.Id, x => x.Index);
+                var onlyFarOrAvoidWindowStopsRemain = scenario.Candidates
+                    .Where(c => !visitedIds.Contains(c.Id)
+                        && !mandatoryIds.Contains(c.Id)
+                        && !PoiCategoryNames.IsFoodAndDrink(c.CategoryName)
+                        && !ItineraryScheduleEvaluator.IsRestOnlyCandidate(c))
+                    .Where(c =>
+                    {
+                        var g = PoiCategoryNames.GetDiversityGroup(c.CategoryName);
+                        var cap = Math.Max(0, configuration.Generation.DiversityCaps.GetBaseCap(g, PoiCategoryNames.IsDiversityGroupLoved(g, loved)) - mandatoryCountByGroup.GetValueOrDefault(g));
+                        return usedByGroup.GetValueOrDefault(g) < cap;
+                    })
+                    .All(c =>
+                    {
+                        var minDetour = scenario.Matrix.GetMinutes(0, scenario.Indices[c.Id])
+                            + scenario.Matrix.GetMinutes(scenario.Indices[c.Id], scenario.Matrix.PointCount - 1);
+                        if (c.VisitDurationMinutes + minDetour + configuration.Generation.TransitionBufferMinutes > remainingMin
+                            || minDetour >= 30)
                         {
-                            var g = PoiCategoryNames.GetDiversityGroup(c.CategoryName);
-                            var cap = Math.Max(0, configuration.Generation.DiversityCaps.GetBaseCap(g, PoiCategoryNames.IsDiversityGroupLoved(g, loved)) - mandatoryCountByGroup.GetValueOrDefault(g));
-                            return usedByGroup.GetValueOrDefault(g) < cap;
-                        })
-                        .All(c =>
-                        {
-                            var minDetour = scenario.Matrix.GetMinutes(0, scenario.Indices[c.Id])
-                                + scenario.Matrix.GetMinutes(scenario.Indices[c.Id], scenario.Matrix.PointCount - 1);
-                            return c.VisitDurationMinutes + minDetour + configuration.Generation.TransitionBufferMinutes > remainingMin
-                                || minDetour >= 30;
-                        });
+                            return true;
+                        }
 
-                (dayFull || atDiversityCap || onlyFarSecondGroupStopFits).Should().BeTrue(
-                    "{0} gets no extra stop on Fast only when the day is full ({1}/{2} min), C7 caps all groups ({3}/{4} optional), or every remaining uncapped second-group POI is too long/far for {5} min (visited=[{6}])",
+                        // Under ADR-004, an outdoor profiled stop (e.g. 120m Beach in 08:00-16:00) that is
+                        // penalized at every feasible time slot in the day is intentionally skipped even on Fast.
+                        if (nodeOf.TryGetValue(c.Id, out var node))
+                        {
+                            var maxFeasibleFactor = 0.0;
+                            foreach (var (open, close) in ctx.OpenWindows(node))
+                            {
+                                for (var start = open; start + c.VisitDurationMinutes <= close; start += 5)
+                                {
+                                    maxFeasibleFactor = Math.Max(maxFeasibleFactor, timeFit.Factor(node, start, start + c.VisitDurationMinutes));
+                                }
+                            }
+
+                            return maxFeasibleFactor < 0.70;
+                        }
+
+                        return false;
+                    });
+
+                (dayFull || atDiversityCap || onlyFarOrAvoidWindowStopsRemain).Should().BeTrue(
+                    "{0} gets no extra stop on Fast only when the day is full ({1}/{2} min), C7 caps all groups ({3}/{4} optional), or every remaining uncapped POI is too long/far or avoid-window penalized for {5} min (visited=[{6}])",
                     persona.Id, fast.PlanMinutes, fast.AvailableMinutes, fast.OptionalVisitPoiIds.Count, maxC7OptionalStops, remainingMin, string.Join(',', fast.VisitPoiIds));
             }
         }

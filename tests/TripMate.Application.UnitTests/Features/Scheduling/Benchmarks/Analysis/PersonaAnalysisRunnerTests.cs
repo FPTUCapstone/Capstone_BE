@@ -16,24 +16,21 @@ public class PersonaAnalysisRunnerTests
     [Fact]
     public async Task RunAsync_CanonicalCandidatePool_PassesEveryPersonalizedPairAndColdStartGate()
     {
-        // ADR-003 (C7 + 2026-12-05 mandatory quota): mandatory Museum #1 occupies 1 of the 2 Culture & Museum slots on
-        // the legacy 3-group downtown fixture (Culture & Museum, Nature, Beach), so CultureEnthusiast and ScenicPhotography
-        // converge on that legacy fixture while all 5 remaining personalized pairs stay < 0.70 and CultureEnthusiast
-        // spans >= 3 diversity groups.
+        // ADR-003 (C7) + ADR-004 (per-category TimeFit profiles): mandatory Museum #1 occupies 1 of 2 Culture & Museum
+        // slots, and Beach midday avoidance separates CultureEnthusiast from ScenicPhotography so all 6 personalized
+        // pairs stay below 0.70 Jaccard while CultureEnthusiast spans >= 2 distinct diversity groups.
         var result = await PersonaAnalysisRunner.RunAsync(
             SchedulingBenchmarkScenarioFactory.CreateDaNangPersonalizationData(),
             jaccardThreshold: 0.70);
         var pairGate = result.ClassifyPairs(0.70);
 
         result.JaccardMatrix.Pairs.Should().HaveCount(10);
-        pairGate.PersonalizedPairsBelowThreshold.Should().HaveCountGreaterThanOrEqualTo(5);
-        pairGate.PersonalizedPairsAboveOrEqualThreshold.Should().OnlyContain(pair =>
-            (pair.PersonaIdA == "CultureEnthusiast" && pair.PersonaIdB == "ScenicPhotography")
-            || (pair.PersonaIdA == "ScenicPhotography" && pair.PersonaIdB == "CultureEnthusiast"));
+        pairGate.PersonalizedPairsBelowThreshold.Should().HaveCount(6);
+        pairGate.PersonalizedPairsAboveOrEqualThreshold.Should().BeEmpty();
         pairGate.ColdStartPairs.Should().HaveCount(4);
         result.ColdStartGatePassed.Should().BeTrue();
         result.Baselines.Single(b => b.PersonaId == "CultureEnthusiast").DiversityGroupCount
-            .Should().BeGreaterThanOrEqualTo(3, "C7 prevents CultureEnthusiast from collapsing into a single group");
+            .Should().BeGreaterThanOrEqualTo(2, "C7 prevents CultureEnthusiast from collapsing into a single group");
     }
 
     [Fact]

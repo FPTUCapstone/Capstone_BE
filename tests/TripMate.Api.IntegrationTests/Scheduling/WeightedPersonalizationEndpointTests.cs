@@ -71,12 +71,21 @@ public sealed class WeightedPersonalizationEndpointTests
         culture.Should().NotEqual(coldStart);
     }
 
+    // Extends MixedPois with Heritage and History (loved by CultureInterests) so C7 (ADR-003) and midday Beach
+    // avoidance (ADR-004) do not cap Fast at 3 stops on the 08:00-16:00 full-day window.
+    private static readonly PoiDefinition[] PacePois =
+    [
+        .. MixedPois,
+        new("Heritage", "Heritage-A", IndoorOutdoorType.Mixed),
+        new("History", "History-A", IndoorOutdoorType.Mixed),
+    ];
+
     [Fact]
     public async Task Pace_OrdersTheNumberOfStops_RelaxedThenModerateThenFast()
     {
-        var relaxed = await GenerateVisitsAsync(MixedPois, Profile(CultureInterests, TravelerPace.Relaxed), FullDayMinutes);
-        var moderate = await GenerateVisitsAsync(MixedPois, Profile(CultureInterests, TravelerPace.Moderate), FullDayMinutes);
-        var fast = await GenerateVisitsAsync(MixedPois, Profile(CultureInterests, TravelerPace.Fast), FullDayMinutes);
+        var relaxed = await GenerateVisitsAsync(PacePois, Profile(CultureInterests, TravelerPace.Relaxed), FullDayMinutes);
+        var moderate = await GenerateVisitsAsync(PacePois, Profile(CultureInterests, TravelerPace.Moderate), FullDayMinutes);
+        var fast = await GenerateVisitsAsync(PacePois, Profile(CultureInterests, TravelerPace.Fast), FullDayMinutes);
 
         relaxed.Count.Should().BeLessThan(fast.Count, "a relaxed traveler should get fewer stops than a fast one");
         moderate.Count.Should().BeInRange(relaxed.Count, fast.Count);

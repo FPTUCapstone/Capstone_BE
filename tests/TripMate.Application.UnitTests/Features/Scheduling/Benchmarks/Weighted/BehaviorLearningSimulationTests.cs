@@ -40,11 +40,15 @@ public sealed class BehaviorLearningSimulationTests
     [Fact]
     public async Task WithBehavior_TheAiReceivesWhatTheTravelerRemovedAndVisited_FromTheSecondTrip()
     {
+        // On the 08:00-16:00 fixture after ADR-004 drops midday Beach #9, Day 1 optional stops are both tagged
+        // "architecture" (#5 Dragon Bridge with "sightseeing", #8 APEC Park with "relaxation"); hating "sightseeing"
+        // ensures Day 1 yields both a removed stop (Disliked) and a visited stop (Liked) for the second trip.
+        var traveler = MuseumLover with { HatedTags = ["sightseeing", "shopping"] };
         var requests = new List<PoiRankingRequest>();
 
         var rounds = await BehaviorLearningSimulation.RunAsync(
             Scenario,
-            MuseumLover,
+            traveler,
             Configuration,
             BehaviorLearningMode.AiWithBehavior,
             rounds: 3,
@@ -66,9 +70,9 @@ public sealed class BehaviorLearningSimulationTests
             .ToArray();
         PoiRankingBehavior profile = requests[1].Context.Behavior!;
         profile.Disliked.Select(poi => poi.PoiId).Should().BeEquivalentTo(
-            firstTripStops.Where(stop => BehaviorLearningSimulation.IsHated(stop, MuseumLover)).Select(stop => stop.Id));
+            firstTripStops.Where(stop => BehaviorLearningSimulation.IsHated(stop, traveler)).Select(stop => stop.Id));
         profile.Liked.Select(poi => poi.PoiId).Should().BeEquivalentTo(
-            firstTripStops.Where(stop => !BehaviorLearningSimulation.IsHated(stop, MuseumLover)).Select(stop => stop.Id));
+            firstTripStops.Where(stop => !BehaviorLearningSimulation.IsHated(stop, traveler)).Select(stop => stop.Id));
         // A removed stop is a full dislike; a visited one a weak like, already a day old at the next trip.
         profile.Disliked.Should().OnlyContain(poi => poi.Weight > 0.9m && poi.Weight <= 1.0m);
         profile.Liked.Should().OnlyContain(poi => poi.Weight > 0.25m && poi.Weight <= 0.3m);
