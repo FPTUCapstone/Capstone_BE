@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf.IO;
 
+using SkiaSharp;
+
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Operator.Contracts.Common;
 
@@ -21,7 +23,8 @@ public sealed class ContractPdfSignatureStamper : IContractPdfSignatureStamper
             var prepared = FlattenSignatureWidget(unsignedPdf);
             using var document = PdfReader.Open(new MemoryStream(prepared), PdfDocumentOpenMode.Modify);
             if (document.PageCount is 0 or > 100) return Invalid();
-            using var image = XImage.FromStream(new MemoryStream(signature.PngBytes));
+            var opaquePng = FlattenOntoWhite(signature.PngBytes);
+            using var image = XImage.FromStream(new MemoryStream(opaquePng));
             foreach (var placement in placements)
             {
                 if (placement.PageNumber < 1 || placement.PageNumber > document.PageCount) return Invalid();
@@ -65,6 +68,23 @@ public sealed class ContractPdfSignatureStamper : IContractPdfSignatureStamper
             form.FlattenFields();
         }
         return output.ToArray();
+    }
+
+    private static byte[] FlattenOntoWhite(byte[] pngBytes)
+    {
+        using var decoded = SKBitmap.Decode(pngBytes);
+        if (decoded is null) return pngBytes;
+        var info = new SKImageInfo(decoded.Width, decoded.Height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        using var flattened = new SKBitmap(info);
+        using (var canvas = new SKCanvas(flattened))
+        using (var sourceImage = SKImage.FromBitmap(decoded))
+        {
+            canvas.Clear(SKColors.White);
+            canvas.DrawImage(sourceImage, 0, 0, SKSamplingOptions.Default);
+        }
+        using var image = SKImage.FromBitmap(flattened);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
     }
 
     private static Result<SignedContractPdf> Invalid() => Result.Failure<SignedContractPdf>(
