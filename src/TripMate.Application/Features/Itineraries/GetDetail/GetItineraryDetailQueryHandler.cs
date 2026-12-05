@@ -65,6 +65,11 @@ public sealed class GetItineraryDetailQueryHandler(
             access.SchedulingRequestId,
             dateTimeProvider.UtcNow,
             cancellationToken);
+        var isRouteFinished = itinerary.Status != Domain.Entities.Itinerary.CancelledStatus
+            && await ItineraryNavigationLock.IsRouteFinishedAsync(
+                dbContext,
+                access.SchedulingRequestId,
+                cancellationToken);
         var context = await ItineraryDetailContext.LoadAsync(dbContext, access.SchedulingRequestId, cancellationToken);
 
         var response = ToResponse(
@@ -73,6 +78,10 @@ public sealed class GetItineraryDetailQueryHandler(
             context.Request,
             context.EndPoi,
             isNavigationInProgress);
+        if (isRouteFinished)
+        {
+            response = response with { Status = Domain.Entities.Itinerary.CompletedStatus };
+        }
         if (bookedServiceReader is not null)
         {
             response = response with

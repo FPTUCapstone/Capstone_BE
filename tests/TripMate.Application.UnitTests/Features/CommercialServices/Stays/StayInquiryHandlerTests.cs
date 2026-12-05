@@ -27,8 +27,10 @@ public sealed class StayInquiryHandlerTests
         await using var db = TestDbContext.Create();
         var traveler = new User
         {
-            FullName = "Traveler", Email = "traveler@example.test",
-            Role = UserRole.Traveler, Status = AccountStatus.Active,
+            FullName = "Traveler",
+            Email = "traveler@example.test",
+            Role = UserRole.Traveler,
+            Status = AccountStatus.Active,
         };
         db.Users.Add(traveler);
         await db.SaveChangesAsync();
@@ -49,8 +51,10 @@ public sealed class StayInquiryHandlerTests
         await using var db = TestDbContext.Create();
         var lockedProvider = new User
         {
-            FullName = "Locked Provider", Email = "locked@example.test",
-            Role = UserRole.ServiceProvider, Status = AccountStatus.Locked,
+            FullName = "Locked Provider",
+            Email = "locked@example.test",
+            Role = UserRole.ServiceProvider,
+            Status = AccountStatus.Locked,
         };
         db.Users.Add(lockedProvider);
         await db.SaveChangesAsync();
@@ -68,8 +72,11 @@ public sealed class StayInquiryHandlerTests
         await using var db = TestDbContext.Create();
         var provider = new User
         {
-            FullName = "Onboarding Provider", Email = "onboarding@example.test",
-            Role = UserRole.ServiceProvider, Status = AccountStatus.Active, MustChangePassword = true,
+            FullName = "Onboarding Provider",
+            Email = "onboarding@example.test",
+            Role = UserRole.ServiceProvider,
+            Status = AccountStatus.Active,
+            MustChangePassword = true,
         };
         db.Users.Add(provider);
         await db.SaveChangesAsync();
