@@ -48,13 +48,39 @@ internal sealed class FirebaseChatPushNotifier(
                 return;
             }
 
-            var devices = protectedTokens
-                .Select(protectedToken => new
+            var corruptedProtectedTokens = new List<string>();
+            var decryptedDevices = new List<(string ProtectedToken, string Token)>();
+            foreach (var protectedToken in protectedTokens)
+            {
+                try
                 {
-                    ProtectedToken = protectedToken,
-                    Token = protector.Unprotect(protectedToken),
-                })
-                .Where(device => !string.IsNullOrWhiteSpace(device.Token))
+                    var plainToken = protector.Unprotect(protectedToken);
+                    if (!string.IsNullOrWhiteSpace(plainToken))
+                    {
+                        decryptedDevices.Add((protectedToken, plainToken));
+                    }
+                    else
+                    {
+                        corruptedProtectedTokens.Add(protectedToken);
+                    }
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    corruptedProtectedTokens.Add(protectedToken);
+                }
+            }
+
+            if (corruptedProtectedTokens.Count > 0)
+            {
+                logger.LogWarning(
+                    "Deactivating {Count} undecryptable push device token(s) for {ConversationKind}:{ConversationId}.",
+                    corruptedProtectedTokens.Count,
+                    payload.ConversationKind,
+                    payload.ConversationId);
+                await DeactivateTokensAsync(corruptedProtectedTokens, cancellationToken);
+            }
+
+            var devices = decryptedDevices
                 .DistinctBy(device => device.Token, StringComparer.Ordinal)
                 .ToArray();
             if (devices.Length == 0)
@@ -92,7 +118,18 @@ internal sealed class FirebaseChatPushNotifier(
                     {
                         ChannelId = ChatPushMessageFormatter.AndroidChannelId,
                         Tag = tag,
+                        Sound = "tripmate_chat_chime",
+                        DefaultVibrateTimings = true,
+                        Priority = NotificationPriority.MAX,
+                        Visibility = NotificationVisibility.PUBLIC,
                         EventTimestamp = DateTime.UtcNow,
+                    },
+                },
+                Apns = new ApnsConfig
+                {
+                    Aps = new Aps
+                    {
+                        Sound = "default",
                     },
                 },
             };
@@ -115,13 +152,7 @@ internal sealed class FirebaseChatPushNotifier(
 
             if (invalidProtectedTokens.Length > 0)
             {
-                var now = clock.UtcNow;
-                await dbContext.PushDeviceTokens
-                    .Where(token => token.DeactivatedAtUtc == null
-                        && invalidProtectedTokens.Contains(token.ProtectedToken))
-                    .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(token => token.DeactivatedAtUtc, now)
-                        .SetProperty(token => token.UpdatedAtUtc, now), cancellationToken);
+                await DeactivateTokensAsync(invalidProtectedTokens, cancellationToken);
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -132,5 +163,27 @@ internal sealed class FirebaseChatPushNotifier(
                 payload.ConversationId,
                 exception.GetType().Name);
         }
+    }
+
+    private async Task DeactivateTokensAsync(
+        IReadOnlyCollection<string> protectedTokens,
+        CancellationToken cancellationToken)
+    {
+        var distinctTokens = protectedTokens
+            .Where(token => !string.IsNullOrWhiteSpace(token))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (distinctTokens.Length == 0)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        await dbContext.PushDeviceTokens
+            .Where(token => token.DeactivatedAtUtc == null
+                && distinctTokens.Contains(token.ProtectedToken))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(token => token.DeactivatedAtUtc, now)
+                .SetProperty(token => token.UpdatedAtUtc, now), cancellationToken);
     }
 }
