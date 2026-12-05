@@ -53,6 +53,35 @@ public sealed class DeleteOperatorTourCommandHandler(
                     "A tour with descendant revisions cannot be deleted.");
             }
 
+            var schedules = await dbContext.TourSchedules
+                .Where(schedule => schedule.TourId == tour.Id)
+                .ToListAsync(transactionCancellationToken);
+            var scheduleIds = schedules.Select(schedule => schedule.Id).ToArray();
+
+            bool hasHistoricalReferences =
+                (scheduleIds.Length > 0 && (
+                    await dbContext.Bookings.AsNoTracking().AnyAsync(
+                        booking => scheduleIds.Contains(booking.TourScheduleId),
+                        transactionCancellationToken)
+                    || await dbContext.EmergencyTourCancellationOperations.AsNoTracking().AnyAsync(
+                        op => scheduleIds.Contains(op.TourScheduleId),
+                        transactionCancellationToken)))
+                || await dbContext.Itineraries.AsNoTracking().AnyAsync(
+                    itinerary => itinerary.SourceTourId == tour.Id,
+                    transactionCancellationToken)
+                || await dbContext.TripReviews.AsNoTracking().AnyAsync(
+                    review => review.TourId == tour.Id,
+                    transactionCancellationToken)
+                || await dbContext.RevenueExports.AsNoTracking().AnyAsync(
+                    export => export.TourId == tour.Id,
+                    transactionCancellationToken);
+            if (hasHistoricalReferences)
+            {
+                return Result.Failure(
+                    OperatorTourErrorCodes.InvalidState,
+                    "A tour referenced by bookings, itineraries, reviews, or operational records cannot be deleted.");
+            }
+
             DateTimeOffset now = clock.UtcNow;
 
             var createOps = await dbContext.TourPackageCreateOperations
@@ -61,6 +90,34 @@ public sealed class DeleteOperatorTourCommandHandler(
             if (createOps.Count > 0)
             {
                 dbContext.TourPackageCreateOperations.RemoveRange(createOps);
+            }
+
+            var departureCreateOps = await dbContext.TourDepartureCreateOperations
+                .Where(op => op.TourId == tour.Id
+                    || (scheduleIds.Length > 0 && op.ScheduleId.HasValue && scheduleIds.Contains(op.ScheduleId.Value)))
+                .ToListAsync(transactionCancellationToken);
+            if (departureCreateOps.Count > 0)
+            {
+                dbContext.TourDepartureCreateOperations.RemoveRange(departureCreateOps);
+            }
+
+            if (scheduleIds.Length > 0)
+            {
+                var weatherReviews = await dbContext.WeatherSafetyReviews
+                    .Where(review => scheduleIds.Contains(review.TourScheduleId))
+                    .ToListAsync(transactionCancellationToken);
+                if (weatherReviews.Count > 0)
+                {
+                    dbContext.WeatherSafetyReviews.RemoveRange(weatherReviews);
+                }
+            }
+
+            var recommendationLogs = await dbContext.TourRecommendationLogs
+                .Where(log => log.TourId == tour.Id)
+                .ToListAsync(transactionCancellationToken);
+            if (recommendationLogs.Count > 0)
+            {
+                dbContext.TourRecommendationLogs.RemoveRange(recommendationLogs);
             }
 
             var activeMediaPublicIds = await dbContext.TourMedia
@@ -84,12 +141,18 @@ public sealed class DeleteOperatorTourCommandHandler(
             if (tour.VersionRootTourId == tour.Id)
             {
                 tour.ClearVersionRootForDelete();
-                await dbContext.SaveChangesAsync(transactionCancellationToken);
             }
+
+            // Flush dependent NO ACTION records (and version root clearance) before removing
+            // schedules and the tour itself so SQL Server executes deletes in valid FK order.
+            await dbContext.SaveChangesAsync(transactionCancellationToken);
 
             // Schedules deliberately use a database NO ACTION relation because a sold schedule must
             // never disappear. Draft/rejected schedules have no bookings and are removed explicitly.
-            dbContext.TourSchedules.RemoveRange(dbContext.TourSchedules.Where(schedule => schedule.TourId == tour.Id));
+            if (schedules.Count > 0)
+            {
+                dbContext.TourSchedules.RemoveRange(schedules);
+            }
             dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(
                 operatorId, AuditActionTypes.TourDeleted, AuditEntityTypes.Tour, tour.Id, now,
                 AuditOutcome.Success,
