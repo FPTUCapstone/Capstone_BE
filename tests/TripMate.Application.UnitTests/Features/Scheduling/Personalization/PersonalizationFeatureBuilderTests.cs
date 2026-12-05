@@ -9,6 +9,24 @@ namespace TripMate.Application.UnitTests.Features.Scheduling.Personalization;
 public sealed class PersonalizationFeatureBuilderTests
 {
     [Fact]
+    public void Build_VietnamesePoiTagsMatchEnglishInterestsWithoutDoubleCountingAliases()
+    {
+        var result = Build(["history", "photography"], "Museum",
+            ["Lịch sử", "history", "Chụp ảnh"]);
+
+        result.TagAffinity.Should().Be(2m / 3m);
+    }
+
+    [Fact]
+    public void Build_VietnameseCategoryTagDoesNotRepeatCategoryAffinity()
+    {
+        var result = Build(["nature"], "Nature", ["Thiên nhiên"]);
+
+        result.CategoryAffinity.Should().Be(1m);
+        result.TagAffinity.Should().Be(0m);
+    }
+
+    [Fact]
     public void Build_WithExactCategoryPreference_ReturnsCategoryAffinityOne()
     {
         PersonalizationPoiFeatures result = Build(["culture"], "culture", []);
@@ -327,6 +345,21 @@ public sealed class PersonalizationFeatureBuilderTests
             nameof(PersonalizationPoiFeatures.TagAffinity),
             nameof(PersonalizationPoiFeatures.ScenicQuality),
             nameof(PersonalizationPoiFeatures.PhotoQuality));
+    }
+
+    [Theory]
+    [InlineData("Bãi biển", "Beach", "beach")]
+    [InlineData("Văn hóa", "Culture", "culture")]
+    [InlineData("Ẩm thực", "Food & Drink", "culinary")]
+    [InlineData("Bảo tàng", "Museum", "museum")]
+    [InlineData("Thiên nhiên", "Nature", "nature")]
+    [InlineData("Điểm tham quan thiên nhiên", "Natural attraction", "natural attraction")]
+    [InlineData("Công viên chủ đề", "Theme park", "theme park")]
+    [InlineData("Công viên nước", "Water park", "water park")]
+    public void Build_TranslatedCategory_PreservesRankingFeatures(string vietnamese, string english, string preference)
+    {
+        Build([preference], vietnamese, []).Should().Be(Build([preference], english, []));
+        Build([preference], vietnamese, []).CategoryAffinity.Should().Be(1m);
     }
 
     private static PersonalizationPoiFeatures Build(

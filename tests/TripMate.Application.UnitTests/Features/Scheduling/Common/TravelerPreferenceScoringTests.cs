@@ -8,6 +8,29 @@ namespace TripMate.Application.UnitTests.Features.Scheduling.Common;
 public class TravelerPreferenceScoringTests
 {
     [Theory]
+    [InlineData("adventure", "Phiêu lưu")]
+    [InlineData("architecture", "Kiến trúc")]
+    [InlineData("beach", "Biển")]
+    [InlineData("culinary", "Ẩm thực")]
+    [InlineData("culture", "Văn hóa")]
+    [InlineData("heritage", "Di sản")]
+    [InlineData("history", "Lịch sử")]
+    [InlineData("museum", "Bảo tàng")]
+    [InlineData("nature", "Thiên nhiên")]
+    [InlineData("photography", "Chụp ảnh")]
+    [InlineData("relaxation", "Thư giãn")]
+    [InlineData("shopping", "Mua sắm")]
+    public void CalculatePreferenceScore_EnglishInterestMatchesVietnamesePoiTag(
+        string interest, string tag)
+    {
+        var poi = CreatePoi("Unmatched", tag);
+        var preferences = TravelerPreferenceScoring.ParsePreferenceTokens(
+            System.Text.Json.JsonSerializer.Serialize(new[] { interest }));
+
+        TravelerPreferenceScoring.CalculatePreferenceScore(poi, preferences).Should().Be(100);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
@@ -98,6 +121,61 @@ public class TravelerPreferenceScoringTests
 
         secondTokens.Should().BeEquivalentTo(firstTokens);
         secondScore.Should().Be(firstScore).And.Be(200);
+    }
+
+    [Theory]
+    [InlineData("Bãi biển", "Beach", "beach")]
+    [InlineData("Văn hóa", "Culture", "culture")]
+    [InlineData("Ẩm thực", "Food & Drink", "culinary")]
+    [InlineData("Bảo tàng", "Museum", "museum")]
+    [InlineData("Thiên nhiên", "Nature", "nature")]
+    [InlineData("Điểm tham quan thiên nhiên", "Natural attraction", "natural attraction")]
+    [InlineData("Công viên chủ đề", "Theme park", "theme park")]
+    [InlineData("Công viên nước", "Water park", "water park")]
+    public void CalculatePreferenceScore_TranslatedCategory_PreservesEnglishScore(string vietnamese, string english, string interest)
+    {
+        var preferences = new HashSet<string> { interest };
+        TravelerPreferenceScoring.CalculatePreferenceScore(CreatePoi(vietnamese), preferences)
+            .Should().Be(TravelerPreferenceScoring.CalculatePreferenceScore(CreatePoi(english), preferences)).And.Be(100);
+    }
+
+    [Fact]
+    public void CalculatePreferenceScore_GeneralTagRepeatingCategory_DoesNotCountInterestTwice()
+    {
+        var poi = CreatePoi("Ẩm thực", "Ẩm thực", "Hải sản", "Nhậu", "Địa phương");
+        TravelerPreferenceScoring.CalculatePreferenceScore(poi, new HashSet<string> { "culinary" })
+            .Should().Be(100);
+    }
+
+    [Fact]
+    public void CalculatePreferenceScore_TagAliases_CountEachMatchedInterestOnce()
+    {
+        var poi = CreatePoi("Nature", "Ẩm thực", "Culinary", "food & drink", "Chụp ảnh", "Photography");
+        TravelerPreferenceScoring.CalculatePreferenceScore(poi, new HashSet<string> { "culinary", "photography" })
+            .Should().Be(200);
+    }
+
+    [Fact]
+    public void CalculatePreferenceScore_AdditionalUnmatchedDetails_DoNotIncreaseScore()
+    {
+        var preferences = new HashSet<string> { "culinary" };
+        var general = CreatePoi("Nature", "Ẩm thực");
+        var detailed = CreatePoi("Nature", "Ẩm thực", "Hải sản", "Nhậu", "Cơm", "Địa phương");
+        TravelerPreferenceScoring.CalculatePreferenceScore(detailed, preferences)
+            .Should().Be(TravelerPreferenceScoring.CalculatePreferenceScore(general, preferences)).And.Be(100);
+    }
+
+    [Theory]
+    [InlineData("Địa phương", "dia phuong")]
+    [InlineData("Hải sản", "hai san")]
+    [InlineData("Đặc sản", "dac san")]
+    [InlineData("Ẩm thực", "culinary")]
+    public void ParsePreferenceTokens_DatabaseTagVocabularyMatchesPoiNormalization(string tag, string expected)
+    {
+        var tokens = TravelerPreferenceScoring.ParsePreferenceTokens(
+            System.Text.Json.JsonSerializer.Serialize(new[] { tag }));
+        tokens.Should().Equal(expected);
+        TravelerPreferenceScoring.CalculatePreferenceScore(CreatePoi("Unmatched", tag), tokens).Should().Be(100);
     }
 
     private static PointOfInterest CreatePoi(string categoryName, params string[] tagNames)
