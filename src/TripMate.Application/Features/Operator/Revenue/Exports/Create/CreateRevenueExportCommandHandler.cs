@@ -28,11 +28,25 @@ public sealed class CreateRevenueExportCommandHandler(
         CreateRevenueExportCommand request, CancellationToken ct)
     {
         if (currentUser.UserId is not long operatorId ||
-            currentUser.Role != nameof(UserRole.TourOperator) ||
-            request.EndDate < request.StartDate)
+            currentUser.Role != nameof(UserRole.TourOperator))
         {
             return Result.Failure<RevenueExportResponseDto>(
                 RevenueExportErrorCodes.AccessRequired, "An active approved Tour Operator account is required.");
+        }
+
+        var active = await db.OperatorProfiles.AnyAsync(
+            p => p.UserId == operatorId && p.ApprovalStatus == OperatorApprovalStatus.Approved
+                && p.User.Status == AccountStatus.Active, ct);
+        if (!active)
+        {
+            return Result.Failure<RevenueExportResponseDto>(
+                RevenueExportErrorCodes.AccessRequired, "An active approved Tour Operator account is required.");
+        }
+
+        if (request.EndDate < request.StartDate)
+        {
+            return Result.Failure<RevenueExportResponseDto>(
+                RevenueExportErrorCodes.ValidationFailed, "End date must not be earlier than start date.");
         }
 
         if (!OperatorRevenueAggregator.IsValidGranularity(request.Granularity))
@@ -52,15 +66,6 @@ public sealed class CreateRevenueExportCommandHandler(
         {
             return Result.Failure<RevenueExportResponseDto>(
                 RevenueExportErrorCodes.ValidationFailed, "Scope must be 'summary' or 'summary_and_details'.");
-        }
-
-        var active = await db.OperatorProfiles.AnyAsync(
-            p => p.UserId == operatorId && p.ApprovalStatus == OperatorApprovalStatus.Approved
-                && p.User.Status == AccountStatus.Active, ct);
-        if (!active)
-        {
-            return Result.Failure<RevenueExportResponseDto>(
-                RevenueExportErrorCodes.AccessRequired, "An active approved Tour Operator account is required.");
         }
 
         string? tourName = null;

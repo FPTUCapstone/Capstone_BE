@@ -117,7 +117,7 @@ public static class DependencyInjection
         services.AddScoped<IApplicationDbContext>(sp =>
             sp.GetRequiredService<ApplicationDbContext>());
 
-        services.AddScoped<IAccountProvisioningEmailSender, SmtpAccountProvisioningEmailSender>();
+        services.AddScoped<IAccountProvisioningEmailSender, AccountProvisioningEmailSender>();
         services.AddScoped<IAccountProvisioningLock, SqlServerAccountProvisioningLock>();
         services.AddScoped<TripMate.Application.Features.PointsOfInterest.Deactivate.IPoiDeactivationLock, SqlServerPoiDeactivationLock>();
         services.AddScoped<IAccountProvisioningPersistenceErrors, SqlServerAccountProvisioningPersistenceErrors>();
@@ -198,6 +198,7 @@ public static class DependencyInjection
         });
         services.AddScoped<AlertDeliveryQueue>();
         services.AddScoped<FirebaseTripAlertPushSender>();
+        services.AddScoped<IChatPushNotifier, FirebaseChatPushNotifier>();
         services.AddHostedService<TripAlertScanBackgroundService>();
         services.AddHostedService<TripAlertDeliveryBackgroundService>();
         services.AddSingleton<IOperatorRegistrationConstraintClassifier,
@@ -380,6 +381,7 @@ public static class DependencyInjection
         services.AddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IOptions<TourBookingOptions>>().Value);
         services.AddHostedService<PendingBookingExpiryBackgroundService>();
+        services.AddHostedService<BalancePaymentLifecycleBackgroundService>();
         services.AddScoped<TripMate.Application.Features.Coupons.Lifecycle.VoucherExpirationTrackerProcessor>();
         services.AddHostedService<VoucherExpirationTrackerBackgroundService>();
 

@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Complaints;
 using TripMate.Application.Features.Traveler.PostTripComplaints.Common;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
@@ -92,15 +93,8 @@ public sealed class SubmitPostTripComplaintCommandHandler(
                     .SingleOrDefaultAsync(item => item.BookingId == lockedBooking.Id, token);
                 if (concurrent is not null) return Result.Success(ToResponse(concurrent, isReplay: true));
 
-                decimal verifiedPaid = await dbContext.PaymentTransactions.AsNoTracking()
-                    .Where(item => item.BookingId == lockedBooking.Id && item.Status == PaymentTransactionStatus.Success)
-                    .SumAsync(item => (decimal?)item.Amount, token) ?? 0m;
-                // Snapshot the refund ceiling at submission. A later payment or refund state
-                // change must not alter what UC-69/UC-75 can decide for this complaint.
-                decimal committedRefunds = await dbContext.Refunds.AsNoTracking()
-                    .Where(item => item.BookingId == lockedBooking.Id && item.Status != RefundStatus.Rejected)
-                    .SumAsync(item => (decimal?)item.Amount, token) ?? 0m;
-                decimal refundable = Math.Max(0m, verifiedPaid - committedRefunds);
+                // Snapshot the ceiling so subsequent changes cannot increase the complaint's approved amount.
+                var (_, refundable) = await ComplaintRefundBalance.ReadAsync(dbContext, lockedBooking.Id, token);
                 var complaint = PostTripComplaint.Create(lockedBooking.Id, travelerId, request.ReasonCategory,
                     request.ReasonDetail, transactionNow, transactionNow.AddDays(OperatorResponseCalendarDays), refundable);
                 dbContext.PostTripComplaints.Add(complaint);

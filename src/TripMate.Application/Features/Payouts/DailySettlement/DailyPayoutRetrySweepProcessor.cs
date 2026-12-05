@@ -16,6 +16,11 @@ public enum ManualRetryOutcome
     FailedAfterRetry,
     RefusedOperatorLocked,
     RefusedMissingBankAccount,
+    /// <summary>QA-P0-TM82-TM106-TM110 (TM-110 finding D-01): another request (a concurrent Retry
+    /// or Resolve) already changed this batch's row_version between this call's read and its
+    /// claim-to-Processing save — the gateway was never called. The batch's current state belongs
+    /// to whichever request won; the caller surfaces this as a 409, not a retry failure.</summary>
+    RefusedConcurrentModification,
 }
 
 /// <summary>
@@ -118,6 +123,20 @@ public sealed class DailyPayoutRetrySweepProcessor(
         }
 
         batch.MarkProcessing(nowUtc);
+        try
+        {
+            // Same claim-then-call ordering as ManualRetryAsync (QA-P0-TM82-TM106-TM110, TM-110
+            // finding D-01): commits the Scheduled -> Processing transition, and its RowVersion
+            // bump, before the gateway is ever called. Guards against two sweep workers (or a
+            // sweep and the initial DailyPayoutRunProcessor attempt) racing the same Scheduled
+            // batch — whichever claim loses never reaches SendAsync.
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false; // Another attempt already claimed this batch; no state change here.
+        }
+
         var sendResult = await gateway.SendAsync(reference, batch.TourOperatorUserId, batch.TotalAmount, ct);
         db.PayoutSettlementAttempts.Add(PayoutSettlementAttempt.Create(
             batch.Id, batch.AttemptCount, nowUtc, reference,
@@ -161,8 +180,18 @@ public sealed class DailyPayoutRetrySweepProcessor(
     /// definition, having reached SettlementFailed). Unlike the automatic budget in
     /// <see cref="AttemptAsync"/>, a failure after an actual resend goes straight back to
     /// <c>SettlementFailed</c> (MSG176) rather than waiting for another hourly attempt — this is
-    /// the Administrator's own single retry, not a step of the automatic 3-retry sequence. Does
-    /// not call <c>SaveChangesAsync</c>; the caller controls the transaction.</summary>
+    /// the Administrator's own single retry, not a step of the automatic 3-retry sequence.
+    ///
+    /// QA-P0-TM82-TM106-TM110 (TM-110 finding D-01): this now calls <c>SaveChangesAsync</c> itself
+    /// exactly once, immediately after claiming the batch (<see cref="PayoutBatch.Retry"/>,
+    /// <c>SettlementFailed -> Processing</c>) and before ever calling the gateway's
+    /// <c>SendAsync</c>. That claim-then-save is what makes a second, concurrent call on the same
+    /// batch fail on <see cref="PayoutBatch.RowVersion"/> instead of also reaching the gateway —
+    /// without it, two concurrent Administrator clicks could both pass every precondition check
+    /// and both send a real transfer. The caller still owns the transaction and performs its own
+    /// final <c>SaveChangesAsync</c> for the audit log entry and (on <see cref="ManualRetryOutcome.Settled"/>
+    /// or <see cref="ManualRetryOutcome.FailedAfterRetry"/> reached via the PD-7a lookup path, which
+    /// never claims) the resulting state.</summary>
     public async Task<ManualRetryOutcome> ManualRetryAsync(PayoutBatch batch, DateTimeOffset nowUtc, CancellationToken ct)
     {
         if (batch.Status != PayoutSettlementStatus.SettlementFailed)
@@ -179,7 +208,8 @@ public sealed class DailyPayoutRetrySweepProcessor(
         // PD-7a: the batch already has at least one attempt (it reached SettlementFailed) — look
         // up the real outcome before ever resending, exactly as AttemptAsync does for any retry
         // beyond the first (PayoutBatch.Retry's own doc comment calls this out as the caller's
-        // responsibility).
+        // responsibility). A lookup never claims the batch — it's a read against the gateway, not
+        // a resend — so it carries no race to guard against here.
         var lookup = await gateway.LookupAsync(reference, ct);
         if (lookup.Outcome == PayoutTransferOutcome.Succeeded)
         {
@@ -196,6 +226,19 @@ public sealed class DailyPayoutRetrySweepProcessor(
         // Otherwise (Failed/Timeout): unresolved, fall through to resend.
 
         batch.Retry(nowUtc); // SettlementFailed -> Processing
+        try
+        {
+            // Claim the batch now, before the gateway is ever called. A concurrent second
+            // ManualRetryAsync (or a MarkPayoutBatchResolvedCommandHandler racing it) that read
+            // the same SettlementFailed row before this commit will fail right here on
+            // RowVersion, never reaching SendAsync.
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ManualRetryOutcome.RefusedConcurrentModification;
+        }
+
         var sendResult = await gateway.SendAsync(reference, batch.TourOperatorUserId, batch.TotalAmount, ct);
         db.PayoutSettlementAttempts.Add(PayoutSettlementAttempt.Create(
             batch.Id, batch.AttemptCount, nowUtc, reference,

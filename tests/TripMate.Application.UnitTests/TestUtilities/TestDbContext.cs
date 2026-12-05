@@ -26,6 +26,17 @@ public class TestDbContext(
         return Task.CompletedTask;
     }
 
+    public Task AcquireBookingLockAsync(long bookingId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!HasActiveTransaction && !IsExecutingSerializableTransaction)
+            throw new InvalidOperationException("A test transaction is required.");
+        return Task.CompletedTask;
+    }
+
+    public Task ReloadBookingAsync(Booking booking, CancellationToken cancellationToken) =>
+        Entry(booking).ReloadAsync(cancellationToken);
+
     public Task<TripMate.Application.Common.Models.Result<T>> ExecuteInSerializableResultTransactionAsync<T>(
         Func<CancellationToken, Task<TripMate.Application.Common.Models.Result<T>>> operation,
         CancellationToken cancellationToken) => ExecuteInSerializableTransactionAsync(async token =>
@@ -561,6 +572,14 @@ public class TestDbContext(
             .HasOne(tour => tour.OperatorProfile)
             .WithMany()
             .HasForeignKey(tour => tour.OperatorUserId);
+
+        // Mirrors TourConfiguration: a removed schedule is never deleted by cascade/orphan rules, so a
+        // handler must Remove it explicitly (TM-82 amendment 1 — the production approve 500).
+        modelBuilder.Entity<Tour>()
+            .HasMany(tour => tour.Schedules)
+            .WithOne(schedule => schedule.Tour)
+            .HasForeignKey(schedule => schedule.TourId)
+            .OnDelete(DeleteBehavior.NoAction);
 
         modelBuilder.Entity<OperatorProfile>()
             .HasOne(profile => profile.Reviewer)

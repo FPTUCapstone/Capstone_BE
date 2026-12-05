@@ -34,6 +34,11 @@ public sealed class RejectPendingChangeCommandHandler(
             return Result.Failure<PendingChangeDecisionResponse>(
                 OperatorTourErrorCodes.AdminAccessRequired, "Staff access is required.");
         }
+        if (!await StaffReviewAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
+        {
+            return Result.Failure<PendingChangeDecisionResponse>(
+                OperatorTourErrorCodes.AdminAccessRequired, "Staff access is required.");
+        }
         long adminUserId = currentUser.UserId.Value;
 
         if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > Tour.RejectionReasonMaxLength)

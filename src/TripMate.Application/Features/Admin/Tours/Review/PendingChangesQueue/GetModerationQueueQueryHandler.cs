@@ -23,7 +23,7 @@ public sealed class GetModerationQueueQueryHandler(IApplicationDbContext dbConte
     public async Task<Result<ModerationQueueResponse>> Handle(
         GetModerationQueueQuery request, CancellationToken cancellationToken)
     {
-        if (!await TourReviewReadAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
+        if (!await StaffReviewAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
         {
             return Result.Failure<ModerationQueueResponse>(
                 OperatorTourErrorCodes.AdminAccessRequired, "Active Staff access is required.");

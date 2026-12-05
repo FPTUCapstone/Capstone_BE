@@ -39,6 +39,11 @@ public sealed class QuoteTourBookingQueryHandler(
             return Result.Failure<QuoteTourBookingResponse>(
                 TourBookingErrorCodes.ScheduleNotFound, "The selected tour departure was not found.");
 
+        if (schedule.Status == TourScheduleStatus.Scheduled && schedule.IsWithinBookingCutoff(now))
+            return Result.Failure<QuoteTourBookingResponse>(
+                TourBookingErrorCodes.BookingCutoffReached,
+                "Bookings for this departure are closed. Bookings close 72 hours before departure.");
+
         if (!schedule.IsOpenForBooking(now))
             return Result.Failure<QuoteTourBookingResponse>(
                 TourBookingErrorCodes.ScheduleNotOpen, "This tour departure is no longer open for booking.");
@@ -84,6 +89,18 @@ public sealed class QuoteTourBookingQueryHandler(
             .Select(line => new QuotePriceBreakdownLine(line.ParticipantType, line.Quantity, line.UnitPrice, line.LineAmount))
             .ToList();
 
+        var depositQuote = TourBookingDepositCalculator.Evaluate(
+            schedule.Tour, schedule, pricing.Value.TotalAmount, now);
+        var selectedPlan = request.PaymentPlan == BookingPaymentPlan.Deposit && depositQuote.DepositEligible
+            ? BookingPaymentPlan.Deposit
+            : BookingPaymentPlan.Full;
+        var amountDueNow = selectedPlan == BookingPaymentPlan.Deposit
+            ? depositQuote.DepositAmount!.Value
+            : pricing.Value.TotalAmount;
+        var balanceAmount = selectedPlan == BookingPaymentPlan.Deposit
+            ? depositQuote.BalanceAmount
+            : 0m;
+
         return Result.Success(new QuoteTourBookingResponse(
             schedule.TourId.ToString(),
             schedule.Id.ToString(),
@@ -94,7 +111,17 @@ public sealed class QuoteTourBookingQueryHandler(
             pricing.Value.DiscountAmount,
             pricing.Value.TotalAmount,
             schedule.RemainingCapacity,
-            pricing.Value.AppliedVoucherCode is null ? null : new QuoteAppliedVoucher(pricing.Value.AppliedVoucherCode)));
+            pricing.Value.AppliedVoucherCode is null ? null : new QuoteAppliedVoucher(pricing.Value.AppliedVoucherCode),
+            AllowDeposit: depositQuote.AllowDeposit,
+            DepositEligible: depositQuote.DepositEligible,
+            DepositIneligibleReason: depositQuote.DepositIneligibleReason,
+            DepositPercent: depositQuote.DepositPercent,
+            BalanceDueDaysBeforeDeparture: depositQuote.BalanceDueDaysBeforeDeparture,
+            BalanceDueAtUtc: depositQuote.BalanceDueAtUtc,
+            SelectedPaymentPlan: selectedPlan.ToString(),
+            AmountDueNow: amountDueNow,
+            DepositAmount: depositQuote.DepositAmount,
+            BalanceAmount: balanceAmount));
     }
 
     private static List<ParticipantType> ExpandParticipantTypes(QuoteParticipantCounts counts)

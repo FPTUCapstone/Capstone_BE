@@ -39,6 +39,8 @@ public class PayoutBatch : BaseEntity
 
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
+    public byte[] RowVersion { get; private set; } = [];
+
     public IReadOnlyCollection<PayoutSettlement> Settlements => _settlements;
 
     public static PayoutBatch Create(DateOnly runDate, long tourOperatorUserId, DateTimeOffset createdAtUtc) => new()

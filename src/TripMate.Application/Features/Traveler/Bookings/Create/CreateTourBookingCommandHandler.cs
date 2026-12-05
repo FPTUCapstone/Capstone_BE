@@ -86,6 +86,10 @@ public sealed class CreateTourBookingCommandHandler(
                 || !await TourVisibility.IsPublicAsync(dbContext.Tours, schedule.TourId, now, transactionCancellationToken))
                 return Result.Failure<CreateTourBookingResponse>(
                     TourBookingErrorCodes.ScheduleNotFound, "The selected tour departure was not found.");
+            if (schedule.Status == TourScheduleStatus.Scheduled && schedule.IsWithinBookingCutoff(now))
+                return Result.Failure<CreateTourBookingResponse>(
+                    TourBookingErrorCodes.BookingCutoffReached,
+                    "Bookings for this departure are closed. Bookings close 72 hours before departure.");
             if (!schedule.IsOpenForBooking(now))
                 return Result.Failure<CreateTourBookingResponse>(
                     TourBookingErrorCodes.ScheduleNotOpen, "This tour departure is no longer open for booking.");
@@ -150,6 +154,24 @@ public sealed class CreateTourBookingCommandHandler(
             if (pricing.IsFailure)
                 return Result.Failure<CreateTourBookingResponse>(pricing.ErrorCode!, pricing.ErrorMessage!);
 
+            var depositQuote = TourBookingDepositCalculator.Evaluate(
+                schedule.Tour, schedule, pricing.Value.TotalAmount, now);
+            if (request.PaymentPlan == BookingPaymentPlan.Deposit && !depositQuote.DepositEligible)
+                return Result.Failure<CreateTourBookingResponse>(
+                    TourBookingErrorCodes.DepositNotEligible,
+                    "Deposit payment is not available for this departure; please pay the full amount.");
+
+            var paymentExpiresAtUtc = TourBookingDepositCalculator.ComputeInitialPaymentExpiresAt(
+                now,
+                options.PaymentExpiry,
+                schedule.BookingCutoffAtUtc,
+                request.PaymentPlan,
+                depositQuote.BalanceDueAtUtc);
+            if (paymentExpiresAtUtc <= now)
+                return Result.Failure<CreateTourBookingResponse>(
+                    TourBookingErrorCodes.BookingCutoffReached,
+                    "Bookings for this departure are closed. Bookings close 72 hours before departure.");
+
             // Booking codes are unique document numbers. Their sequence must be derived from
             // the code prefix, rather than BookedAtUtc: financial/test backfills may correct a
             // booking timestamp without changing its already-issued document number.
@@ -177,7 +199,15 @@ public sealed class CreateTourBookingCommandHandler(
             var effectiveAdultPrice = schedule.GetEffectivePrice(ParticipantType.Adult, schedule.Tour.BasePrice);
             var booking = Booking.Create(bookingCode, travelerId, scheduleId, voucher?.Id, effectiveAdultPrice,
                 pricing.Value.DiscountAmount, pricing.Value.TotalAmount, participants, now,
-                now.Add(options.PaymentExpiry));
+                paymentExpiresAtUtc);
+            if (request.PaymentPlan == BookingPaymentPlan.Deposit)
+            {
+                booking.ConfigureDepositPlan(
+                    depositQuote.DepositPercent!.Value,
+                    depositQuote.DepositAmount!.Value,
+                    depositQuote.BalanceAmount,
+                    depositQuote.BalanceDueAtUtc!.Value);
+            }
 
             var hasReadyChannel = await dbContext.OperatorPaymentChannels
                 .AnyAsync(c => c.TourOperatorUserId == schedule.Tour.OperatorUserId
@@ -227,7 +257,15 @@ public sealed class CreateTourBookingCommandHandler(
         booking.DiscountAmount,
         booking.TotalAmount,
         booking.PaymentExpiresAtUtc ?? booking.BookedAtUtc,
-        booking.BookedAtUtc)
+        booking.BookedAtUtc,
+        PaymentPlan: booking.PaymentPlan.ToString(),
+        AmountDueNow: booking.PaymentPlan == BookingPaymentPlan.Deposit && booking.DepositAmount.HasValue
+            ? booking.DepositAmount.Value
+            : booking.TotalAmount,
+        DepositAmount: booking.DepositAmount,
+        BalanceAmount: booking.BalanceAmount,
+        PaidAmount: booking.PaidAmount,
+        BalanceDueAtUtc: booking.BalanceDueAtUtc)
     { IsReplay = isReplay };
 
     private static string ComputeFingerprint(CreateTourBookingCommand request)
@@ -235,6 +273,7 @@ public sealed class CreateTourBookingCommandHandler(
         byte[] canonicalPayload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             request.TourScheduleId,
+            request.PaymentPlan,
             Participants = request.Participants.Select(participant => new
             {
                 FullName = participant.FullName.Trim(),

@@ -47,6 +47,7 @@ public static class AuditActionTypes
     public const string WeatherSafetyReviewAcknowledged = "WEATHER_SAFETY_REVIEW_ACKNOWLEDGED";
     public const string WeatherSafetyReviewEscalated = "WEATHER_SAFETY_REVIEW_ESCALATED";
     public const string BookingItineraryMaterializationFailed = "BOOKING_ITINERARY_MATERIALIZATION_FAILED";
+    public const string BookingBalanceOverdueCancelled = "BOOKING_BALANCE_OVERDUE_CANCELLED";
 
     // UC-05 Sign Out
     public const string AuthSignOut = "AUTH_SIGN_OUT";
@@ -57,6 +58,7 @@ public static class AuditActionTypes
     public const string AlgorithmParametersUpdate = "UpdateAlgorithmParameters";
     public const string BookingCancel = "CancelBooking";
     public const string PaymentCallbackRejected = "PaymentCallbackRejected";
+    public const string PaymentCallbackUnmatched = "PaymentCallbackUnmatched";
     public const string TravelGroupMemberRemoved = "TravelGroupMemberRemoved";
     public const string TravelGroupRenamed = "TravelGroupRenamed";
     // UC-59 BR-130: Administrator access to active trip details

@@ -20,7 +20,8 @@ public sealed record CreateTourBookingCommand(
     string TourScheduleId,
     IReadOnlyList<CreateTourBookingParticipantRequest> Participants,
     string? VoucherCode,
-    Guid IdempotencyKey = default) : IRequest<Result<CreateTourBookingResponse>>;
+    Guid IdempotencyKey = default,
+    BookingPaymentPlan PaymentPlan = BookingPaymentPlan.Full) : IRequest<Result<CreateTourBookingResponse>>;
 
 public sealed record CreateTourBookingResponse(
     string BookingId,
@@ -32,7 +33,13 @@ public sealed record CreateTourBookingResponse(
     decimal DiscountAmount,
     decimal TotalAmount,
     [property: JsonPropertyName("paymentExpiresAt")] DateTimeOffset PaymentExpiresAtUtc,
-    [property: JsonPropertyName("createdAt")] DateTimeOffset CreatedAtUtc)
+    [property: JsonPropertyName("createdAt")] DateTimeOffset CreatedAtUtc,
+    string PaymentPlan = nameof(BookingPaymentPlan.Full),
+    decimal AmountDueNow = 0m,
+    decimal? DepositAmount = null,
+    decimal BalanceAmount = 0m,
+    decimal PaidAmount = 0m,
+    DateTimeOffset? BalanceDueAtUtc = null)
 {
     /// <summary>Not serialized; tells the controller whether to answer 201 or 200.</summary>
     [JsonIgnore]

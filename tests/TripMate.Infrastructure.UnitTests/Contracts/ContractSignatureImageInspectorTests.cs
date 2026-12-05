@@ -29,6 +29,11 @@ public sealed class ContractSignatureImageInspectorTests
         result.Value.CanonicalSha256.Should().HaveLength(64);
         using var decoded = SKBitmap.Decode(result.Value.PngBytes);
         decoded.Should().NotBeNull();
+        var corner = decoded!.GetPixel(0, 0);
+        corner.Alpha.Should().Be(255);
+        corner.Red.Should().Be(255);
+        corner.Green.Should().Be(255);
+        corner.Blue.Should().Be(255);
     }
 
     [Fact]

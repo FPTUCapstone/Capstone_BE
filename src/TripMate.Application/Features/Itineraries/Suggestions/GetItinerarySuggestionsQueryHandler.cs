@@ -257,8 +257,10 @@ public sealed class GetItinerarySuggestionsQueryHandler(
 
         if (!string.IsNullOrEmpty(category))
         {
+            var categoryAliases = PoiCategoryNames.GetAcceptedNames(category)
+                .Select(alias => alias.ToLowerInvariant()).ToArray();
             var sameCategoryPlaces = await baseQuery
-                .Where(poi => poi.Category.Name == category)
+                .Where(poi => categoryAliases.Contains(poi.Category.Name.Trim().ToLower()))
                 .ToListAsync(cancellationToken);
             var eligibleSame = FilterReady(sameCategoryPlaces);
             if (eligibleSame.Count > 0)

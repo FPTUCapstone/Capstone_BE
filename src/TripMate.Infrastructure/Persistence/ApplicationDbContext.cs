@@ -23,6 +23,10 @@ public class ApplicationDbContext(
 
     public DbSet<ItineraryShare> ItineraryShares => Set<ItineraryShare>();
 
+    public DbSet<ConversationLocationSession> ConversationLocationSessions => Set<ConversationLocationSession>();
+
+    public DbSet<LocationShare> LocationShares => Set<LocationShare>();
+
     public async Task<TripMate.Application.Common.Models.Result<T>> ExecuteInSerializableResultTransactionAsync<T>(
         Func<CancellationToken, Task<TripMate.Application.Common.Models.Result<T>>> operation,
         CancellationToken cancellationToken)
@@ -50,6 +54,14 @@ public class ApplicationDbContext(
         if (!HasActiveTransaction) throw new InvalidOperationException("Chat group lock requires a transaction.");
         await ChatGroups.FromSqlInterpolated($"SELECT * FROM social.ChatGroups WITH (UPDLOCK, HOLDLOCK) WHERE group_id = {groupId}").LoadAsync(ct);
     }
+
+    public async Task AcquireBookingLockAsync(long bookingId, CancellationToken ct)
+    {
+        if (!HasActiveTransaction) throw new InvalidOperationException("Booking lock requires a transaction.");
+        await Bookings.FromSqlInterpolated($"SELECT * FROM commerce.Bookings WITH (UPDLOCK, HOLDLOCK) WHERE booking_id = {bookingId}").LoadAsync(ct);
+    }
+
+    public Task ReloadBookingAsync(Booking booking, CancellationToken ct) => Entry(booking).ReloadAsync(ct);
 
     public DbSet<ChatGroup> ChatGroups => Set<ChatGroup>();
     public DbSet<ChatGroupMember> ChatGroupMembers => Set<ChatGroupMember>();
