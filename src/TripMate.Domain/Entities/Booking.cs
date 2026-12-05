@@ -215,6 +215,9 @@ public class Booking : BaseEntity
     public bool IsPaymentDeadlineReached(DateTimeOffset nowUtc) =>
         PaymentExpiresAtUtc is { } deadline && deadline <= nowUtc;
 
+    public bool IsBalanceDeadlineReached(DateTimeOffset nowUtc) =>
+        BalanceDueAtUtc is { } due && due <= nowUtc.ToUniversalTime();
+
     /// <summary>
     /// Moves an unpaid booking out of its soft-reservation state at its server-owned payment
     /// deadline. The caller releases the same number of seats from its schedule in
@@ -321,6 +324,9 @@ public class Booking : BaseEntity
             return false;
 
         if (Status != BookingStatus.DepositPaid || PaymentStatus != PaymentStatus.DepositPaid)
+            return false;
+
+        if (IsBalanceDeadlineReached(nowUtc))
             return false;
 
         if (amount != BalanceAmount || amount <= 0m)

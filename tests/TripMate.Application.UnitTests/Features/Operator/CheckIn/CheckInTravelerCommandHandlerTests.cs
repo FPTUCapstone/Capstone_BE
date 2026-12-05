@@ -446,6 +446,65 @@ public sealed class CheckInTravelerCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenRevokedQrScannedOnAlreadyUsedTicket_ReturnsInvalidQrNotAlreadyUsed()
+    {
+        await SeedOperatorProfileAsync(OperatorUserId);
+        var schedule = await SeedTourScheduleAsync(OperatorUserId, DepartureStartUtc);
+        var (booking, ticket, qr) = await SeedBookingAndTicketAsync(schedule.Id, BookingStatus.Confirmed, PaymentStatus.Paid);
+        var revokedQrContent = ticketQrCodec.ContentFor(qr.QrToken, qr.Signature);
+
+        // Revoke the original QR while the ticket is still Valid, then check in via booking code.
+        qr.Revoke();
+        await dbContext.SaveChangesAsync();
+        var checkInResult = await handler.Handle(
+            new CheckInTravelerCommand(schedule.Id, BookingCode: booking.BookingCode),
+            CancellationToken.None);
+        checkInResult.IsSuccess.Should().BeTrue();
+
+        clock.UtcNow = InWindowUtc.AddMinutes(5);
+
+        // Scanning the revoked original QR against the already-used ticket must not disclose
+        // AlreadyUsed + passenger/booking identifying data.
+        var result = await handler.Handle(
+            new CheckInTravelerCommand(schedule.Id, QrContent: revokedQrContent),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(CheckInErrorCodes.InvalidQr);
+        result.ErrorMetadata.Should().NotContainKey("passengerName");
+        result.ErrorMetadata.Should().NotContainKey("bookingCode");
+
+        auditJournal.Events.Should().Contain(e =>
+            e.EventType == CheckInAuditEventType.Rejected
+            && e.ReasonCode == CheckInErrorCodes.InvalidQr);
+    }
+
+    [Fact]
+    public async Task Handle_WhenRepeatScanOfOwnConsumedQr_StillReturnsAlreadyUsed()
+    {
+        await SeedOperatorProfileAsync(OperatorUserId);
+        var schedule = await SeedTourScheduleAsync(OperatorUserId, DepartureStartUtc);
+        var (_, _, qr) = await SeedBookingAndTicketAsync(schedule.Id, BookingStatus.Confirmed, PaymentStatus.Paid);
+        var qrContent = ticketQrCodec.ContentFor(qr.QrToken, qr.Signature);
+
+        var firstResult = await handler.Handle(
+            new CheckInTravelerCommand(schedule.Id, QrContent: qrContent),
+            CancellationToken.None);
+        firstResult.IsSuccess.Should().BeTrue();
+
+        clock.UtcNow = InWindowUtc.AddMinutes(5);
+
+        // Re-scanning the same QR that performed the successful check-in (Consumed, not Revoked)
+        // must still return AlreadyUsed, not InvalidQr.
+        var result = await handler.Handle(
+            new CheckInTravelerCommand(schedule.Id, QrContent: qrContent),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(CheckInErrorCodes.AlreadyUsed);
+    }
+
+    [Fact]
     public async Task Handle_WhenAuthenticQrSignatureIsTampered_RejectsWithoutMutation()
     {
         await SeedOperatorProfileAsync(OperatorUserId);

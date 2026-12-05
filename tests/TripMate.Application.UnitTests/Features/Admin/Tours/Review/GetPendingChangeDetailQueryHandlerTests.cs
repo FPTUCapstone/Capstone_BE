@@ -80,7 +80,7 @@ public sealed class GetPendingChangeDetailQueryHandlerTests
             changeSet.Inclusions, changeSet.Exclusions, changeSet.Highlights, changeSet.TravellerRequirements,
             changeSet.TimeZoneId, changeSet.DestinationIdsJson, changeSet.DestinationSummary,
             changeSet.CancellationPolicyTemplateId, changeSet.ItineraryItemsJson, changeSet.SchedulesJson,
-            Now.AddHours(1));
+            Now.AddHours(1), transportMode: TransportMode.Car);
         changeSet.Submit(Now.AddHours(2));
         await db.SaveChangesAsync();
 
@@ -95,6 +95,7 @@ public sealed class GetPendingChangeDetailQueryHandlerTests
         result.IsSuccess.Should().BeTrue();
         result.Value.Title.Should().Be("Proposed title");
         result.Value.BasePrice.Should().Be(1_200_000m);
+        result.Value.TransportMode.Should().Be(TransportMode.Car);
     }
 
     private static async Task<User> SeedStaffAsync(TestDbContext db)

@@ -110,8 +110,10 @@ public sealed class PaymentCompletionProcessor(
         if (!string.IsNullOrWhiteSpace(verifiedCurrency) &&
             !string.Equals(verifiedCurrency.Trim(), transaction.Currency, StringComparison.OrdinalIgnoreCase))
         {
+            await PaymentCallbackAudit.RecordRejectionAsync(
+                dbContext, transaction.Id, clock.UtcNow, PaymentCallbackAudit.CurrencyMismatch, cancellationToken);
             return Result.Failure<PaymentCompletionResult>(
-                PaymentErrorCodes.PaymentCallbackInvalid, "Gateway currency does not match transaction currency.");
+                PaymentErrorCodes.PaymentCallbackInvalid, PaymentCallbackAudit.CurrencyMismatch);
         }
 
         var now = clock.UtcNow;
@@ -119,16 +121,30 @@ public sealed class PaymentCompletionProcessor(
         var acceptedPayment = false;
         long? operatorUserId = null;
 
+        var effectivePaidAt = verifiedPaidAtUtc ?? now;
+        bool isBookingExpired = booking.Status == BookingStatus.Expired;
+        bool isTransactionExpired = transaction.Status == PaymentTransactionStatus.Expired
+            && booking.Status != BookingStatus.Cancelled;
+        bool isPendingPastDeadline = booking.Status == BookingStatus.PendingPayment
+            && (booking.IsPaymentDeadlineReached(effectivePaidAt)
+                || (transaction.InstallmentType == PaymentInstallmentType.Deposit
+                    && booking.IsBalanceDeadlineReached(effectivePaidAt)));
+
         if (outcome == PaymentTransactionStatus.Success
             && booking.PaymentFlow == PaymentFlow.OperatorDirect
-            && booking.Status is BookingStatus.PendingPayment or BookingStatus.Expired
-            && verifiedPaidAtUtc is { } paidAt
-            && booking.IsPaymentDeadlineReached(paidAt)
+            && (isBookingExpired || isTransactionExpired || isPendingPastDeadline)
             && verifiedAmount is { } amount && amount > 0 && amount == decimal.Truncate(amount)
-            && amount <= long.MaxValue && verifiedCurrency == "VND")
+            && amount <= long.MaxValue
+            && string.Equals(verifiedCurrency, PaymentTransaction.DefaultCurrency, StringComparison.OrdinalIgnoreCase))
         {
-            if (booking.Status == BookingStatus.PendingPayment)
-                await BookingExpiryEffects.ExpireAsync(dbContext, booking, paidAt, cancellationToken);
+            if (isPendingPastDeadline)
+            {
+                DateTimeOffset expireStamp = booking.PaymentExpiresAtUtc is { } holdDeadline
+                    && holdDeadline > effectivePaidAt
+                    ? holdDeadline
+                    : effectivePaidAt;
+                await BookingExpiryEffects.ExpireAsync(dbContext, booking, expireStamp, cancellationToken);
+            }
 
             var exists = await dbContext.DirectRefundCases.AnyAsync(
                 item => item.BookingId == booking.Id
@@ -148,6 +164,54 @@ public sealed class PaymentCompletionProcessor(
         switch (outcome)
         {
             case PaymentTransactionStatus.Success:
+                if (transaction.InstallmentType == PaymentInstallmentType.Balance
+                    && booking.Status == BookingStatus.DepositPaid
+                    && booking.IsBalanceDeadlineReached(effectivePaidAt))
+                {
+                    if (booking.ForfeitDepositOnOverdue(effectivePaidAt))
+                    {
+                        var overdueSchedule = await dbContext.TourSchedules
+                            .SingleOrDefaultAsync(candidate => candidate.Id == booking.TourScheduleId, cancellationToken);
+                        if (overdueSchedule is not null && overdueSchedule.ReservedCapacity >= booking.Quantity)
+                            overdueSchedule.ReleaseCapacity(booking.Quantity);
+
+                        dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(
+                            actorUserId: null,
+                            AuditActionTypes.BookingBalanceOverdueCancelled,
+                            AuditEntityTypes.Booking,
+                            booking.Id,
+                            now,
+                            AuditOutcome.Success,
+                            Booking.BalanceOverdueCancelReason));
+                        statusChanged = true;
+                    }
+
+                    if (transaction.MarkExpired(rawResponse, now))
+                        statusChanged = true;
+
+                    transaction.RecordLateGatewayNotification(gatewayRef, rawResponse, now);
+
+                    if (verifiedAmount is { } overdueBalanceAmount && overdueBalanceAmount > 0
+                        && overdueBalanceAmount == decimal.Truncate(overdueBalanceAmount)
+                        && overdueBalanceAmount <= long.MaxValue
+                        && string.Equals(verifiedCurrency, PaymentTransaction.DefaultCurrency, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var overdueRefundExists = await dbContext.DirectRefundCases.AnyAsync(
+                            item => item.BookingId == booking.Id
+                                && item.SourceType == DirectRefundCase.SourceLatePayment
+                                && item.SourceRefId == transaction.Id, cancellationToken);
+                        if (!overdueRefundExists)
+                        {
+                            dbContext.DirectRefundCases.Add(DirectRefundCase.Create(
+                                booking.Id, DirectRefundCase.SourceLatePayment,
+                                (long)overdueBalanceAmount, (long)overdueBalanceAmount, now, transaction.Id));
+                            statusChanged = true;
+                        }
+                    }
+
+                    break;
+                }
+
                 if (transaction.Status == PaymentTransactionStatus.Pending)
                 {
                     var operatorDetails = await dbContext.TourSchedules
@@ -198,7 +262,7 @@ public sealed class PaymentCompletionProcessor(
                 else if (acceptedPayment && transaction.InstallmentType == PaymentInstallmentType.Balance
                     && booking.Status == BookingStatus.DepositPaid)
                 {
-                    if (booking.MarkBalancePaid(transaction.Amount, now))
+                    if (booking.MarkBalancePaid(transaction.Amount, effectivePaidAt))
                     {
                         booking.IssueTicket(now);
                         AddConfirmationNotice(booking, booking.TravelerUserId, now);

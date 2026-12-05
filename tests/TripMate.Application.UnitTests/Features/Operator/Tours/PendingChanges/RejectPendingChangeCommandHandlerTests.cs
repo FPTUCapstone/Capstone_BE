@@ -98,11 +98,15 @@ public sealed class RejectPendingChangeCommandHandlerTests
         var changeSet = await CreateSubmittedDraftAsync(db, actor, tour);
         var handler = BuildHandler(db);
 
-        await handler.Handle(new RejectPendingChangeCommand(changeSet.Id, "A valid reason"), CancellationToken.None);
+        await handler.Handle(new RejectPendingChangeCommand(changeSet.Id, "  A valid reason  "), CancellationToken.None);
 
-        db.Notifications.Should().ContainSingle(notification =>
-            notification.UserId == actor.Id
-            && notification.Type == Notification.TourPendingChangeRejectedType);
+        var notification = db.Notifications.Should().ContainSingle(item =>
+            item.UserId == actor.Id
+            && item.Type == Notification.TourPendingChangeRejectedType).Subject;
+        notification.Title.Should().Be(Notification.TourPendingChangeRejectedTitle);
+        notification.Body.Should().NotBeNullOrWhiteSpace();
+        notification.Body.Should().Contain(tour.Title);
+        notification.Body.Should().Contain("A valid reason");
     }
 
     private static RejectPendingChangeCommandHandler BuildHandler(

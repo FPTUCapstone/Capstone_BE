@@ -441,6 +441,22 @@ public interface IApplicationDbContext
     bool IsContractTemplatePublicationConflict(Exception exception) => false;
 
     /// <summary>
+    /// True when the exception, or one of its inner exceptions, is the SQL Server unique-index
+    /// violation (2601/2627) on catalog.RouteSegments' (from_poi_id, to_poi_id, transport_mode)
+    /// constraint — meaning a concurrent request already created the same route and this one lost
+    /// the race the pre-check (AnyAsync) could not atomically prevent. Maps to DuplicateRoute (409),
+    /// not the generic persistence-unavailable (503) path.
+    /// </summary>
+    bool IsRouteUniqueConflict(Exception exception) => false;
+
+    /// <summary>
+    /// True when the exception, or one of its inner exceptions, is the SQL Server unique-index
+    /// violation (2601/2627) on catalog.RouteSegments' (created_by, idempotency_key) constraint.
+    /// Maps to DuplicateSubmission (409), not the generic persistence-unavailable (503) path.
+    /// </summary>
+    bool IsRouteSubmissionUniqueConflict(Exception exception) => false;
+
+    /// <summary>
     /// Removes durable document-cleanup reservations while the caller's database transaction
     /// is still open. SQL Server implementations serialize this operation with the cleanup
     /// worker by public ID, so a committed document can never reference an asset the worker
