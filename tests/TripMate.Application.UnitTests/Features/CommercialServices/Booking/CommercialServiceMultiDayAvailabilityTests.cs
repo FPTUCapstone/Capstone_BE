@@ -27,8 +27,10 @@ public sealed class CommercialServiceMultiDayAvailabilityTests
 
         var providerUser = new User
         {
-            FullName = "Moto Provider", Email = "moto@example.test",
-            Role = UserRole.ServiceProvider, Status = AccountStatus.Active,
+            FullName = "Moto Provider",
+            Email = "moto@example.test",
+            Role = UserRole.ServiceProvider,
+            Status = AccountStatus.Active,
         };
         db.Users.Add(providerUser);
         await db.SaveChangesAsync();
@@ -60,13 +62,17 @@ public sealed class CommercialServiceMultiDayAvailabilityTests
 
         var travelerOne = new User
         {
-            FullName = "Traveler One", Email = "traveler1@example.test",
-            Role = UserRole.Traveler, Status = AccountStatus.Active,
+            FullName = "Traveler One",
+            Email = "traveler1@example.test",
+            Role = UserRole.Traveler,
+            Status = AccountStatus.Active,
         };
         var travelerTwo = new User
         {
-            FullName = "Traveler Two", Email = "traveler2@example.test",
-            Role = UserRole.Traveler, Status = AccountStatus.Active,
+            FullName = "Traveler Two",
+            Email = "traveler2@example.test",
+            Role = UserRole.Traveler,
+            Status = AccountStatus.Active,
         };
         db.Users.AddRange(travelerOne, travelerTwo);
 
