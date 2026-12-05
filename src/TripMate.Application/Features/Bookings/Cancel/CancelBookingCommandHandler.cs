@@ -93,8 +93,11 @@ public sealed class CancelBookingCommandHandler(
                     }
 
                     var nowUtc = clock.UtcNow;
-                    PaymentTransaction? successfulPayment = await BookingCancellationPaymentVerifier
-                        .FindSuccessfulPaymentAsync(dbContext, booking, transactionCancellationToken);
+                    VerifiedBookingPayments verifiedPayments = await BookingCancellationPaymentVerifier
+                        .GetVerifiedPaymentsAsync(dbContext, booking, transactionCancellationToken);
+                    PaymentTransaction? successfulPayment = verifiedPayments.IsAmountMatched
+                        ? verifiedPayments.LatestPayment
+                        : null;
                     var decision = BookingCancellationRefundRules.Evaluate(booking,
                         actor == BookingCancellationActor.Traveler, nowUtc, request.Confirmed, successfulPayment);
                     if (decision.ErrorCode is not null)
@@ -106,12 +109,9 @@ public sealed class CancelBookingCommandHandler(
                     // blocks the cancellation itself (BR-137 covers only the atomicity of the
                     // cancellation + capacity release + refund-request creation, not whether a
                     // refund exists at all) — it only changes what, if anything, gets created.
-                    PaymentTransaction? anyPaymentIfMismatched = null;
-                    if (decision.RefundAmount > 0m && successfulPayment is null)
-                    {
-                        anyPaymentIfMismatched = await BookingCancellationPaymentVerifier
-                            .FindAnySuccessfulPaymentAsync(dbContext, booking, transactionCancellationToken);
-                    }
+                    PaymentTransaction? anyPaymentIfMismatched = decision.RefundAmount > 0m && successfulPayment is null
+                        ? verifiedPayments.LatestPayment
+                        : null;
 
                     decimal refundAmount = successfulPayment is null && anyPaymentIfMismatched is null
                         ? 0m // 6.a1: no verified payment at all — nothing to refund, MSG136.
@@ -173,7 +173,7 @@ public sealed class CancelBookingCommandHandler(
                                 : DirectRefundCase.SourcePolicyCancellation;
                             var caseResult = await DirectRefundCaseCreator.CreateAsync(
                                 dbContext, booking.Id, sourceType,
-                                (long)Math.Round(refundAmount), (long)successfulPayment.Amount,
+                                (long)Math.Round(refundAmount), (long)Math.Round(verifiedPayments.VerifiedPaidAmount),
                                 nowUtc, operation.Id, transactionCancellationToken, piiProtector);
                             // Cap exceeded is unexpected on first obligation; fall back to admin review.
                             if (!caseResult.IsSuccess)
