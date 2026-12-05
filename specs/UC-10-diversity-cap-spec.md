@@ -98,3 +98,34 @@ To ensure C7 never produces an empty itinerary or drops all optional stops when 
   not. `GammaLoved = 0.75` and `MiddayEnd = 16:00` bind cleanly from `appsettings.json`.
 - **AC9 (Downstream callers):** `ItineraryVersionService` (regenerate, stop edit, anchored reroute) and rerouting
   continue working cleanly; user-added stops are mandatory and therefore exempt from C7.
+
+## Addendum (2026-12-05): Per-category repeat limits for the 10-category POI taxonomy
+
+After evaluating the 10-category POI taxonomy (`Adventure`, `Architecture`, `Beach`, `Food & Drink`, `Heritage`,
+`History`, `Museum`, `Nature`, `Relaxation`, `Shopping`) on `TripMate_NewTaxonomy_20261205` with repeat-penalty tuning
+alone (`0.9/0.7`, `0.75/0.6`, `0.6/0.5`), narrow-radius pagoda clustering (S5) and single-interest bridge repetition (S7)
+still required hard per-group limits. Decisions updated on 2026-12-05:
+
+1. **Configurable per-group limits (`SchedulingGeneration:DiversityCaps`, D1):**
+   - `DefaultLoved = 2`, `DefaultOther = 1`.
+   - `GroupOverrides`: `Heritage`, `Beach`, and `Relaxation` are capped at **1** whether loved or not (`Loved = 1`, `Other = 1`).
+   - All limits are validated at startup via `SchedulingGenerationOptionsValidator` (any limit `< 1` fails startup).
+   - Code defaults in `DiversityCapOptions` match `appsettings.json`.
+2. **Mandatory stop quota accounting (D2 refinement):**
+   - Mandatory stops are never dropped or blocked by C7, and they count toward their diversity group's quota
+     (`optionalAllowance = max(0, cap + bonus - mandatoryCountInGroup)`). For example, 2 mandatory `Heritage` pagodas
+     are both kept while 0 extra auto-selected `Heritage` stops are added.
+   - The fallback ladder (`Personalized → Relaxed → Off`, D3) still guarantees C7 never produces an empty itinerary, and
+     only escalates on zero optional stops when at least one optional candidate still has a positive cap allowance.
+   - `Food & Drink`, rest stops, and `General` remain exempt.
+3. **Diversity groups (D4):**
+   - `PoiCategoryNames.AllCanonical` adds `Adventure`, `Architecture`, `Heritage`, `History`, `Relaxation`, `Shopping`.
+   - Merged groups: `Nature` + `Natural attraction` (`NatureGroup`), `Adventure` + `Theme park` + `Water park`
+     (`AdventureGroup`), and legacy `Culture` + `Museum` (`CulturalGroup`, for old data only).
+   - `Heritage`, `History`, `Architecture`, and `Museum` are 4 distinct diversity groups and never merge.
+4. **Interest-to-category mapping & repeat penalty (D5, D6):**
+   - `SchedulingGeneration:Personalization:TagToCategory` maps the 11 sightseeing interests to both new and legacy
+     canonical categories while preserving existing keys.
+   - `SchedulingGeneration:Personalization:GammaDefault` is lowered from `0.7` to `0.6` (`GammaLoved` stays `0.75`).
+   - `PersonalizationFeatureBuilder` scoring remains unchanged (D7); `TimeFit:MiddayEnd = 16:00:00` is retained from
+     2026-12-04.

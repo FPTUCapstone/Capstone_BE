@@ -95,3 +95,28 @@ Nguyên nhân gốc nằm ở thiết kế, không phải lỗi lập trình:
     khác nhóm có điểm gốc thấp hơn — đúng mục tiêu đa dạng hóa.
   - Không lưu `DiversityCapLevel` xuống bảng `planning.Itineraries` trong đợt này (theo D5 không migration); mức áp dụng
     có sẵn trong `CspStatistics`, `GeneratedItineraryPlan.Provenance` và telemetry `SchedulingSolverOutcome`.
+
+---
+
+## 5. Phụ lục cập nhật (2026-12-05): Trần theo từng nhóm cho bộ phân loại 10 danh mục POI
+
+Kết quả thử nghiệm cấu hình phạt lặp `γ` thuần (`0.9/0.7`, `0.75/0.6`, `0.6/0.5`) trên DB taxonomy mới
+`TripMate_NewTaxonomy_20261205` cho thấy các trường hợp biên như bán kính 2 km (2 chùa) và hồ sơ chỉ chọn `Nature`
+(2 cầu) không thể chặn triệt để bằng hệ số `γ`. Các điều chỉnh chốt ngày 2026-12-05:
+
+1. **Đưa giới hạn C7 ra cấu hình `SchedulingGeneration:DiversityCaps` (D1):**
+   - Mặc định `DefaultLoved = 2`, `DefaultOther = 1`; ghi đè riêng `Heritage`, `Beach`, `Relaxation` ở mức tối đa `1`
+     kể cả khi nằm trong sở thích du khách (`Loved = 1`, `Other = 1`).
+   - `SchedulingGenerationOptionsValidator` kiểm tra mọi giới hạn phải `>= 1` ngay khi khởi động (`ValidateOnStart`).
+2. **Điểm bắt buộc tính vào hạn mức nhóm nhưng không bao giờ bị loại (D2):**
+   - Hạn mức điểm tự chọn còn lại của mỗi nhóm là `max(0, baseCap + bonus - mandatoryCountInGroup)`. Nhờ vậy, khi du
+     khách đã chọn sẵn 2 chùa bắt buộc (`Heritage`), cả 2 điểm đều được giữ nguyên và bộ giải không tự thêm chùa thứ 3.
+   - Thang dự phòng `Personalized → Relaxed (+1) → Off` (D3) giữ nguyên để tránh lịch rỗng, và không tự leo thang lên
+     `Off` chỉ vì các điểm bắt buộc đã lấp đầy hạn mức của mọi ứng viên tùy chọn.
+3. **Cập nhật nhóm đa dạng và ánh xạ sở thích (D4, D5, D6):**
+   - `PoiCategoryNames` bổ sung 6 danh mục mới (`Adventure`, `Architecture`, `Heritage`, `History`, `Relaxation`,
+     `Shopping`). Các nhóm gộp gồm `Nature` + `Natural attraction`, `Adventure` + `Theme park` + `Water park`, và
+     `Culture` + `Museum` (giữ tương thích dữ liệu cũ). `Heritage`, `History`, `Architecture` và `Museum` tách hoàn toàn.
+   - Cập nhật `SchedulingGeneration:Personalization:TagToCategory` cho 11 sở thích sang các danh mục mới, đồng thời hạ
+     `GammaDefault` từ `0.7` xuống `0.6` (`GammaLoved = 0.75`). Không thay đổi công thức chấm điểm của
+     `PersonalizationFeatureBuilder` (D7); giữ `TimeFit:MiddayEnd = 16:00:00` từ bản 2026-12-04.
