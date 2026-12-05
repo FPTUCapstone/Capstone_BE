@@ -85,7 +85,11 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
                 && b.Status == BookingStatus.Cancelled
                 && (b.PaymentStatus == PaymentStatus.Paid || b.PaymentStatus == PaymentStatus.PartiallyRefunded || b.PaymentStatus == PaymentStatus.Refunded)
                 && db.PaymentTransactions.Any(p => p.BookingId == b.Id && p.Status == PaymentTransactionStatus.Success))
-            .Select(b => new { b.Id, b.TotalAmount })
+            .Select(b => new
+            {
+                b.Id,
+                PaidAmount = b.PaidAmount > 0m ? b.PaidAmount : b.TotalAmount,
+            })
             .ToListAsync(cancellationToken);
 
         var cancelledIds = cancelledBookings.Select(b => b.Id).ToList();
@@ -99,7 +103,7 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
 
         foreach (var booking in cancelledBookings)
         {
-            if (loggedBookingIds.Contains(booking.Id) || processedRefunds.GetValueOrDefault(booking.Id) < booking.TotalAmount)
+            if (loggedBookingIds.Contains(booking.Id) || processedRefunds.GetValueOrDefault(booking.Id) < booking.PaidAmount)
                 continue;
 
             db.AuditLogs.Add(AuditLog.CreateRecordedOutcome(
@@ -130,16 +134,24 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
             {
                 b.Id,
                 OperatorUserId = b.TourSchedule.Tour.OperatorUserId,
-                PaidAmount = b.TotalAmount,
+                PaidAmount = db.PaymentTransactions
+                    .Where(p => p.BookingId == b.Id
+                        && p.TransactionType == PaymentTransaction.TypePayment
+                        && p.Status == PaymentTransactionStatus.Success)
+                    .Sum(p => (decimal?)p.Amount) ?? b.TotalAmount,
                 TourEndAtUtc = b.TourSchedule.EndAtUtc,
                 Rate = db.PaymentTransactions
-                    .Where(p => p.BookingId == b.Id && p.Status == PaymentTransactionStatus.Success)
-                    .OrderBy(p => p.SucceededAtUtc ?? p.CreatedAtUtc)
+                    .Where(p => p.BookingId == b.Id
+                        && p.TransactionType == PaymentTransaction.TypePayment
+                        && p.Status == PaymentTransactionStatus.Success)
+                    .OrderByDescending(p => p.SucceededAtUtc ?? p.CreatedAtUtc)
                     .Select(p => p.CommissionRateApplied)
                     .FirstOrDefault(),
                 OrderKey = db.PaymentTransactions
-                    .Where(p => p.BookingId == b.Id && p.Status == PaymentTransactionStatus.Success)
-                    .OrderBy(p => p.SucceededAtUtc ?? p.CreatedAtUtc)
+                    .Where(p => p.BookingId == b.Id
+                        && p.TransactionType == PaymentTransaction.TypePayment
+                        && p.Status == PaymentTransactionStatus.Success)
+                    .OrderByDescending(p => p.SucceededAtUtc ?? p.CreatedAtUtc)
                     .Select(p => p.SucceededAtUtc ?? p.CreatedAtUtc)
                     .FirstOrDefault(),
             })
@@ -190,16 +202,24 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
         var cancelled = await db.Bookings.AsNoTracking()
             .Where(b => b.PaymentFlow == PaymentFlow.PlatformCollectedLegacy
                 && b.Status == BookingStatus.Cancelled
-                && db.PaymentTransactions.Any(p => p.BookingId == b.Id && p.Status == PaymentTransactionStatus.Success))
+                && db.PaymentTransactions.Any(p => p.BookingId == b.Id
+                    && p.TransactionType == PaymentTransaction.TypePayment
+                    && p.Status == PaymentTransactionStatus.Success))
             .Select(b => new
             {
                 b.Id,
                 OperatorUserId = b.TourSchedule.Tour.OperatorUserId,
-                PaidAmount = b.TotalAmount,
+                PaidAmount = db.PaymentTransactions
+                    .Where(p => p.BookingId == b.Id
+                        && p.TransactionType == PaymentTransaction.TypePayment
+                        && p.Status == PaymentTransactionStatus.Success)
+                    .Sum(p => (decimal?)p.Amount) ?? (b.PaidAmount > 0m ? b.PaidAmount : b.TotalAmount),
                 CancelledAtUtc = b.CancelledAtUtc ?? nowUtc,
                 Rate = db.PaymentTransactions
-                    .Where(p => p.BookingId == b.Id && p.Status == PaymentTransactionStatus.Success)
-                    .OrderBy(p => p.SucceededAtUtc ?? p.CreatedAtUtc)
+                    .Where(p => p.BookingId == b.Id
+                        && p.TransactionType == PaymentTransaction.TypePayment
+                        && p.Status == PaymentTransactionStatus.Success)
+                    .OrderByDescending(p => p.SucceededAtUtc ?? p.CreatedAtUtc)
                     .Select(p => p.CommissionRateApplied)
                     .FirstOrDefault(),
             })

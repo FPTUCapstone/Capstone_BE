@@ -66,7 +66,7 @@ public static class EmergencyRefundHandoff
                 continue;
             }
 
-            bool alreadyRefunded = booking.PaymentStatus != PaymentStatus.Paid
+            bool alreadyRefunded = booking.PaymentStatus is not (PaymentStatus.Paid or PaymentStatus.DepositPaid)
                 || await dbContext.Refunds.AnyAsync(refund => refund.BookingId == booking.Id, cancellationToken)
                 || await dbContext.DirectRefundCases.AnyAsync(directCase => directCase.BookingId == booking.Id
                     && directCase.Status != DirectRefundCase.StatusDisputed, cancellationToken);
@@ -76,20 +76,21 @@ public static class EmergencyRefundHandoff
                 continue;
             }
 
-            PaymentTransaction? payment = await BookingCancellationPaymentVerifier
-                .FindSuccessfulPaymentAsync(dbContext, booking, cancellationToken);
-            if (payment is null)
+            VerifiedBookingPayments verified = await BookingCancellationPaymentVerifier
+                .GetVerifiedPaymentsAsync(dbContext, booking, cancellationToken);
+            if (!verified.IsAmountMatched || verified.LatestPayment is null)
             {
                 review.Add((booking, "chưa xác minh được giao dịch thanh toán"));
                 continue;
             }
 
+            decimal refundablePaidAmount = verified.VerifiedPaidAmount;
             var operation = BookingCancellationOperation.Create(booking.Id, operatorUserId,
                 BookingCancellationActor.TourOperator, DeriveIdempotencyKey(commandId, booking.Id),
                 Convert.ToHexString(Digest(commandId, booking.Id)).ToLowerInvariant(),
-                booking.TotalAmount, nameof(RefundStatus.Pending), nowUtc);
+                refundablePaidAmount, nameof(RefundStatus.Pending), nowUtc);
             dbContext.BookingCancellationOperations.Add(operation);
-            submitted.Add((booking, payment, operation));
+            submitted.Add((booking, verified.LatestPayment, operation));
         }
 
         if (submitted.Count > 0)
@@ -107,7 +108,7 @@ public static class EmergencyRefundHandoff
                     // OperatorDirect: TO handles refund directly via DirectRefundCase lifecycle.
                     var caseResult = await DirectRefundCaseCreator.CreateAsync(
                         dbContext, booking.Id, DirectRefundCase.SourceEmergencyEvent,
-                        (long)Math.Round(booking.TotalAmount), (long)payment.Amount,
+                        (long)Math.Round(operation.RefundAmount), (long)Math.Round(operation.RefundAmount),
                         nowUtc, null, cancellationToken, piiProtector);
                     if (!caseResult.IsSuccess)
                     {

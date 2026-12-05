@@ -54,6 +54,23 @@ public sealed class ChatGroup : BaseEntity
         if (HostUserId != actorId) throw new ArgumentException("Only the host may dissolve a group.");
         IsClosed = true;
     }
+    public IReadOnlyList<ChatGroupMember> AddMembers(long actorId, IEnumerable<long> userIds)
+    {
+        if (IsClosed || !Members.Any(m => m.UserId == actorId))
+            throw new ArgumentException("An active member of an open group is required.");
+        var existingIds = Members.Select(m => m.UserId).ToHashSet();
+        var toAdd = userIds.Where(id => id > 0 && !existingIds.Contains(id)).Distinct().ToArray();
+        if (Members.Count + toAdd.Length > MaxMembers)
+            throw new ArgumentException($"A chat group cannot exceed {MaxMembers} members.");
+        var added = toAdd.Select(id => new ChatGroupMember(this, id)).ToArray();
+        if (added.Length > 0)
+        {
+            var next = Members.ToList();
+            next.AddRange(added);
+            Members = next;
+        }
+        return added;
+    }
     public string GroupName { get; private set; } = string.Empty;
     public string InitialGroupName { get; private set; } = string.Empty;
     public bool IsClosed { get; private set; }

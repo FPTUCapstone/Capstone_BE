@@ -14,7 +14,7 @@ public static class BookingCancelEligibility
 
     public static (bool CanCancel, string? BlockedReason) Evaluate(BookingStatus status, bool hasUsedTicket)
     {
-        if (status is not (BookingStatus.PendingPayment or BookingStatus.Confirmed))
+        if (status is not (BookingStatus.PendingPayment or BookingStatus.DepositPaid or BookingStatus.Confirmed))
             return (false, BlockedInvalidStatus);
 
         return hasUsedTicket ? (false, BlockedCheckedIn) : (true, null);

@@ -11,6 +11,7 @@ using TripMate.Api.Common;
 using TripMate.Api.Controllers.V1.Requests;
 using TripMate.Api.Realtime;
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.TravelGroups.AddMembersFromFriends;
 using TripMate.Application.Features.TravelGroups.Chat;
 using TripMate.Application.Features.TravelGroups.CreateTravelGroup;
 using TripMate.Application.Features.TravelGroups.GetInvitation;
@@ -40,6 +41,41 @@ public class TravelGroupsController(
     IHubContext<GroupChatHub> hubContext,
     ILogger<TravelGroupsController> logger) : ApiControllerBase(sender)
 {
+    public sealed record AddTravelGroupMembersFromFriendsRequest(long[]? FriendUserIds);
+
+    [HttpPost("{groupId:long}/members/from-friends")]
+    [Authorize(Roles = nameof(UserRole.Traveler))]
+    [ProducesResponseType(typeof(AddTravelGroupMembersFromFriendsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> AddMembersFromFriends(
+        long groupId,
+        [FromBody] AddTravelGroupMembersFromFriendsRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!currentUserService.UserId.HasValue) return Unauthorized();
+
+        var result = await Sender.Send(
+            new AddTravelGroupMembersFromFriendsCommand(groupId, currentUserService.UserId.Value, request.FriendUserIds),
+            cancellationToken);
+        if (result.IsFailure) return HandleFailure(result);
+
+        try
+        {
+            var recipients = await Sender.Send(new GetGroupChatRecipientsQuery(groupId), cancellationToken);
+            await hubContext.Clients.Users(recipients).SendAsync(
+                "ConversationChanged", new { groupId }, cancellationToken);
+        }
+        catch (Exception)
+        {
+            logger.LogWarning("Travel group add-friends notification could not be delivered after persistence.");
+        }
+
+        return Ok(result.Value);
+    }
+
     [HttpPut("{groupId:long}/name")]
     [Authorize(Roles = nameof(UserRole.Traveler))]
     [ProducesResponseType(typeof(RenameTravelGroupResponse), StatusCodes.Status200OK)]
