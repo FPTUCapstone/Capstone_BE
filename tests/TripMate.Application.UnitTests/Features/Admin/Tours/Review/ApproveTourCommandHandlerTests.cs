@@ -25,6 +25,20 @@ public sealed class ApproveTourCommandHandlerTests
         PolicyCompliance: true,
         ItineraryFeasibility: true);
 
+    private static void SeedActiveStaff(TestDbContext db, long staffId)
+    {
+        if (db.Users.Find(staffId) is not null) return;
+        db.Users.Add(new User
+        {
+            Id = staffId,
+            Email = $"staff-{staffId}@test.local",
+            FullName = "Staff Reviewer",
+            Role = UserRole.Staff,
+            Status = AccountStatus.Active,
+        });
+        db.SaveChanges();
+    }
+
     [Fact]
     public async Task Handle_WhenCallerNotStaff_ReturnsForbidden()
     {
@@ -65,6 +79,7 @@ public sealed class ApproveTourCommandHandlerTests
     public async Task Handle_WhenChecklistNullOrIncomplete_ReturnsReviewChecklistIncomplete()
     {
         await using var db = TestDbContext.Create();
+        SeedActiveStaff(db, 99);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var handler = new ApproveTourCommandHandler(
             db,
@@ -90,6 +105,7 @@ public sealed class ApproveTourCommandHandlerTests
     public async Task Handle_WhenTourNotFound_ReturnsNotFound()
     {
         await using var db = TestDbContext.Create();
+        SeedActiveStaff(db, 99);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var handler = new ApproveTourCommandHandler(
             db,
@@ -114,6 +130,7 @@ public sealed class ApproveTourCommandHandlerTests
         await using var db = TestDbContext.Create();
         await PublicTourTestData.SeedOperatorAsync(db, 1);
         var tour = await PublicTourTestData.AddTourAsync(db, 1, nonPendingStatus);
+        SeedActiveStaff(db, 99);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var handler = new ApproveTourCommandHandler(
             db,
@@ -137,6 +154,7 @@ public sealed class ApproveTourCommandHandlerTests
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var staffId = 55L;
+        SeedActiveStaff(db, staffId);
         var handler = new ApproveTourCommandHandler(
             db,
             new FakeCurrentUserService { UserId = staffId, Role = nameof(UserRole.Staff) },
@@ -167,6 +185,7 @@ public sealed class ApproveTourCommandHandlerTests
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var staffId = 77L;
+        SeedActiveStaff(db, staffId);
         var note = "Internal note: high quality imagery and valid pricing.";
         var checklist = ValidChecklist();
         var handler = new ApproveTourCommandHandler(
@@ -210,6 +229,7 @@ public sealed class ApproveTourCommandHandlerTests
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var staffId = 88L;
+        SeedActiveStaff(db, staffId);
         var handler = new ApproveTourCommandHandler(
             db,
             new FakeCurrentUserService { UserId = staffId, Role = nameof(UserRole.Staff) },
@@ -246,6 +266,7 @@ public sealed class ApproveTourCommandHandlerTests
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var staffId = 55L;
+        SeedActiveStaff(db, staffId);
 
         var initialSaves = db.SaveChangesAsyncCallCount;
 
@@ -277,6 +298,7 @@ public sealed class ApproveTourCommandHandlerTests
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var staffId = 55L;
+        SeedActiveStaff(db, staffId);
 
         // On attempt 1, simulated deadlock happens while tour state reflects the concurrent winner's commit
         db.SerializableTransactionCompletionFailureFactory = attempt =>
@@ -305,6 +327,7 @@ public sealed class ApproveTourCommandHandlerTests
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var staffId = 55L;
+        SeedActiveStaff(db, staffId);
 
         // All attempts fail with deadlock before persisting
         db.SaveChangesFailureFactory = () => new SimulatedDeadlockException();
@@ -340,6 +363,7 @@ public sealed class ApproveTourCommandHandlerTests
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var staffId = 55L;
+        SeedActiveStaff(db, staffId);
 
         db.SaveChangesFailureFactory = () => new DbUpdateException("Simulated storage outage.");
 
@@ -374,6 +398,7 @@ public sealed class ApproveTourCommandHandlerTests
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var staffId = 55L;
+        SeedActiveStaff(db, staffId);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
@@ -397,6 +422,7 @@ public sealed class ApproveTourCommandHandlerTests
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
         var clock = new FakeDateTimeProvider { UtcNow = Now };
         var staffId = 55L;
+        SeedActiveStaff(db, staffId);
 
         // Unexpected programming error (not DbUpdateException / DbException / TimeoutException / deadlock)
         db.SaveChangesFailureFactory = () => new InvalidOperationException("Unexpected programming invariant failure.");
@@ -423,6 +449,7 @@ public sealed class ApproveTourCommandHandlerTests
         await using var db = TestDbContext.Create();
         await PublicTourTestData.SeedOperatorAsync(db, 1);
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
+        SeedActiveStaff(db, 55);
         var handler = new ApproveTourCommandHandler(
             db,
             new FakeCurrentUserService { UserId = 55, Role = nameof(UserRole.Staff) },
@@ -449,6 +476,7 @@ public sealed class ApproveTourCommandHandlerTests
         await using var db = TestDbContext.Create();
         await PublicTourTestData.SeedOperatorAsync(db, 1);
         var tour = await PublicTourTestData.AddTourAsync(db, 1, TourStatus.Pending);
+        SeedActiveStaff(db, 55);
         db.SaveChangesFailureFactory = () => new DbUpdateException("Simulated storage outage.");
         var handler = new ApproveTourCommandHandler(
             db,
@@ -470,6 +498,7 @@ public sealed class ApproveTourCommandHandlerTests
         await using var db = TestDbContext.Create();
         await PublicTourTestData.SeedOperatorAsync(db, 1);
         var tour = await PublicTourTestData.AddTourAsync(db, 1, status);
+        SeedActiveStaff(db, 55);
         var handler = new ApproveTourCommandHandler(
             db,
             new FakeCurrentUserService { UserId = 55, Role = nameof(UserRole.Staff) },
@@ -494,6 +523,7 @@ public sealed class ApproveTourCommandHandlerTests
         var now = Now;
         var clock = new FakeDateTimeProvider { UtcNow = now };
         var staffId = 55L;
+        SeedActiveStaff(db, staffId);
 
         // Create v1 tour in live status
         var v1 = await PublicTourTestData.AddTourAsync(db, 1, v1Status);
@@ -551,6 +581,7 @@ public sealed class ApproveTourCommandHandlerTests
         v2.SubmitForReview(now.AddDays(-1));
         db.Tours.Add(v2);
         await db.SaveChangesAsync();
+        SeedActiveStaff(db, 55);
 
         var handler = new ApproveTourCommandHandler(
             db,
@@ -582,6 +613,7 @@ public sealed class ApproveTourCommandHandlerTests
         v2.SubmitForReview(now.AddDays(-1));
         db.Tours.Add(v2);
         await db.SaveChangesAsync();
+        SeedActiveStaff(db, 55);
 
         var handler = new ApproveTourCommandHandler(
             db,

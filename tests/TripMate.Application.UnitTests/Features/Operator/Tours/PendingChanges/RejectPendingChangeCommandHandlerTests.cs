@@ -106,9 +106,24 @@ public sealed class RejectPendingChangeCommandHandlerTests
     }
 
     private static RejectPendingChangeCommandHandler BuildHandler(
-        TestDbContext db, string role = nameof(UserRole.Staff), long actingUserId = 500) =>
-        new(db, new FakeCurrentUserService { UserId = actingUserId, Role = role },
+        TestDbContext db, string role = nameof(UserRole.Staff), long actingUserId = 500)
+    {
+        if (role == nameof(UserRole.Staff) && db.Users.Find(actingUserId) is null)
+        {
+            db.Users.Add(new User
+            {
+                Id = actingUserId,
+                Email = $"{actingUserId}@staff.test.local",
+                FullName = "Staff Reviewer",
+                Role = UserRole.Staff,
+                Status = AccountStatus.Active,
+            });
+            db.SaveChanges();
+        }
+
+        return new(db, new FakeCurrentUserService { UserId = actingUserId, Role = role },
             new FakeDateTimeProvider { UtcNow = Now.AddHours(3) }, NullLogger<RejectPendingChangeCommandHandler>.Instance);
+    }
 
     private static async Task<(User Actor, Tour Tour)> SeedApprovedTourAsync(TestDbContext db)
     {

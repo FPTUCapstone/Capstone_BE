@@ -67,6 +67,52 @@ public sealed class PendingChangeFkValidationSqlServerTests
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
+    public async Task Save_WithNonexistentCancellationPolicyTemplateId_FailsWithCancellationPolicyUnavailable()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await SeedApprovedTourAsync(database);
+        await using var factory = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        using var operatorClient = factory.CreateAuthenticatedClient(seed.OperatorUserId, UserRole.TourOperator);
+
+        var pendingChangeId = await CreatePendingChangeAsync(operatorClient, seed.TourId);
+        var saveResponse = await operatorClient.PutAsJsonAsync(
+            $"/api/v1/operator/tours/{seed.TourId}/pending-changes/{pendingChangeId}",
+            BuildSaveBody(categoryId: null, poiId: seed.PoiId, destinationId: seed.DestinationId,
+                cancellationPolicyTemplateId: 999_999));
+
+        var saveBody = await saveResponse.Content.ReadAsStringAsync();
+        saveResponse.StatusCode.Should().Be(HttpStatusCode.NotFound, saveBody);
+        saveBody.Should().Contain("operator_tour.cancellation_policy_unavailable");
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Save_WithInactiveCancellationPolicyTemplateId_FailsWithCancellationPolicyUnavailable()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await SeedApprovedTourAsync(database);
+        await using (var deactivateContext = database.CreateDbContext())
+        {
+            var policy = await deactivateContext.CancellationPolicyTemplates.SingleAsync(p => p.Id == seed.PolicyTemplateId);
+            typeof(CancellationPolicyTemplate).GetProperty(nameof(CancellationPolicyTemplate.IsActive))!
+                .SetValue(policy, false);
+            await deactivateContext.SaveChangesAsync();
+        }
+        await using var factory = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        using var operatorClient = factory.CreateAuthenticatedClient(seed.OperatorUserId, UserRole.TourOperator);
+
+        var pendingChangeId = await CreatePendingChangeAsync(operatorClient, seed.TourId);
+        var saveResponse = await operatorClient.PutAsJsonAsync(
+            $"/api/v1/operator/tours/{seed.TourId}/pending-changes/{pendingChangeId}",
+            BuildSaveBody(categoryId: null, poiId: seed.PoiId, destinationId: seed.DestinationId));
+
+        var saveBody = await saveResponse.Content.ReadAsStringAsync();
+        saveResponse.StatusCode.Should().Be(HttpStatusCode.NotFound, saveBody);
+        saveBody.Should().Contain("operator_tour.cancellation_policy_unavailable");
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
     public async Task Submit_WhenPoiWasDeactivatedAfterSave_FailsWithPoiNotFound()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();
@@ -94,7 +140,7 @@ public sealed class PendingChangeFkValidationSqlServerTests
         (await submitResponse.Content.ReadAsStringAsync()).Should().Contain("operator_tour.poi_not_found");
     }
 
-    private object BuildSaveBody(int? categoryId, long poiId, long destinationId) => new
+    private object BuildSaveBody(int? categoryId, long poiId, long destinationId, long? cancellationPolicyTemplateId = null) => new
     {
         categoryId,
         title = "Updated title",
@@ -102,7 +148,7 @@ public sealed class PendingChangeFkValidationSqlServerTests
         basePrice = 1_500_000m,
         durationDays = 1,
         destinationIds = new[] { destinationId },
-        cancellationPolicyTemplateId = _policyTemplateId,
+        cancellationPolicyTemplateId = cancellationPolicyTemplateId ?? _policyTemplateId,
         itineraryItems = new[]
         {
             new { dayNo = 1, sequenceNo = 1, poiId, stayDurationMinutes = 60 },
@@ -130,7 +176,7 @@ public sealed class PendingChangeFkValidationSqlServerTests
         return created.GetProperty("id").GetInt64();
     }
 
-    private sealed record SeedResult(long OperatorUserId, long TourId, long PoiId, long DestinationId);
+    private sealed record SeedResult(long OperatorUserId, long TourId, long PoiId, long DestinationId, long PolicyTemplateId);
 
     private async Task<SeedResult> SeedApprovedTourAsync(SqlServerTestDatabase database)
     {
@@ -188,6 +234,6 @@ public sealed class PendingChangeFkValidationSqlServerTests
         tour.Approve(operatorUser.Id, Now);
         await context.SaveChangesAsync();
 
-        return new SeedResult(operatorUser.Id, tour.Id, poi.Id, destination.Id);
+        return new SeedResult(operatorUser.Id, tour.Id, poi.Id, destination.Id, policy.Id);
     }
 }

@@ -33,6 +33,11 @@ public sealed class ApprovePendingChangeCommandHandler(
             return Result.Failure<PendingChangeDecisionResponse>(
                 OperatorTourErrorCodes.AdminAccessRequired, "Staff access is required.");
         }
+        if (!await StaffReviewAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
+        {
+            return Result.Failure<PendingChangeDecisionResponse>(
+                OperatorTourErrorCodes.AdminAccessRequired, "Staff access is required.");
+        }
         long adminUserId = currentUser.UserId.Value;
 
         long submittedByUserId = 0;
