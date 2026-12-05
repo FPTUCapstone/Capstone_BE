@@ -5,6 +5,8 @@ public static class TourBookingErrorCodes
     public const string AccessRequired = "tour_booking.access_required";
     public const string ScheduleNotFound = "tour_booking.schedule_not_found";
     public const string ScheduleNotOpen = "tour_booking.schedule_not_open";
+    public const string BookingCutoffReached = "tour_booking.booking_cutoff_reached";
+    public const string DepositNotEligible = "tour_booking.deposit_not_eligible";
     public const string InsufficientCapacity = "tour_booking.insufficient_capacity";
     public const string VoucherNotFound = "tour_booking.voucher_not_found";
     public const string VoucherNotEligible = "tour_booking.voucher_not_eligible";

@@ -73,6 +73,12 @@ public static class TripCardHydrator
                 booking.Quantity,
                 booking.TotalAmount,
                 booking.Status,
+                booking.PaymentStatus,
+                booking.PaymentPlan,
+                booking.DepositAmount,
+                booking.BalanceAmount,
+                booking.PaidAmount,
+                booking.BalanceDueAtUtc,
                 booking.TourSchedule.Tour.Title,
             })
             .ToListAsync(cancellationToken);
@@ -123,6 +129,12 @@ public static class TripCardHydrator
                 row.Quantity,
                 row.TotalAmount,
                 row.Status,
+                row.PaymentStatus,
+                row.PaymentPlan,
+                row.DepositAmount,
+                row.BalanceAmount,
+                row.PaidAmount,
+                row.BalanceDueAtUtc,
                 row.Title,
                 tickets.TryGetValue(row.Id, out var ticketId) ? ticketId : null,
                 refunded.Contains(row.Id),
@@ -188,6 +200,12 @@ public static class TripCardHydrator
         int Quantity,
         decimal TotalAmount,
         BookingStatus Status,
+        PaymentStatus PaymentStatus,
+        BookingPaymentPlan PaymentPlan,
+        decimal? DepositAmount,
+        decimal BalanceAmount,
+        decimal PaidAmount,
+        DateTimeOffset? BalanceDueAtUtc,
         string Title,
         long? TicketId,
         bool HasRefund,
@@ -199,6 +217,10 @@ public static class TripCardHydrator
             // P6: only a Completed, not yet reviewed booking offers a review. P7: the e-ticket needs a
             // Confirmed or Completed booking. P8: the refund status needs a Cancelled booking with a refund.
             var canViewETicket = RefundStatus is null && (Status is BookingStatus.Confirmed or BookingStatus.Completed) && TicketId is not null;
+            var canPayBalance = RefundStatus is null
+                && Status == BookingStatus.DepositPaid
+                && PaymentStatus == PaymentStatus.DepositPaid;
+            var remainingAmount = Math.Max(0m, TotalAmount - PaidAmount);
             return new TripHistoryItemResponse
             {
                 Kind = TripRecordKinds.CommerceBooking,
@@ -213,13 +235,21 @@ public static class TripCardHydrator
                     CanReview: RefundStatus is null && Status == BookingStatus.Completed && Review is null,
                     CanViewETicket: canViewETicket,
                     TicketId: canViewETicket ? TicketId : null,
-                    CanViewRefund: (Status == BookingStatus.Cancelled || RefundStatus is not null) && HasRefund),
+                    CanViewRefund: (Status == BookingStatus.Cancelled || RefundStatus is not null) && HasRefund,
+                    CanPayBalance: canPayBalance),
                 Review = Review is { } review
                     ? new TripReviewStateResponse(true, review.Id, review.Rating)
                     : new TripReviewStateResponse(false, null, null),
                 BookingCode = BookingCode,
                 ParticipantCount = Quantity,
                 TotalAmount = TotalAmount,
+                PaymentPlan = PaymentPlan.ToString(),
+                PaymentStatus = PaymentStatus.ToString(),
+                DepositAmount = DepositAmount,
+                BalanceAmount = PaymentPlan == BookingPaymentPlan.Deposit ? BalanceAmount : null,
+                PaidAmount = PaidAmount,
+                RemainingAmount = remainingAmount,
+                BalanceDueAtUtc = BalanceDueAtUtc,
             };
         }
     }

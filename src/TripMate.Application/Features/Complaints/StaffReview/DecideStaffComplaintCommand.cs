@@ -55,14 +55,14 @@ public sealed class DecideStaffComplaintCommandHandler(IApplicationDbContext db,
                 if (refund)
                 {
                     var booking = await db.Bookings.SingleAsync(b => b.Id == c.BookingId, token);
-                    var payment = await BookingCancellationPaymentVerifier.FindSuccessfulPaymentAsync(db, booking, token);
-                    if (payment is null || payment.Amount <= 0 || payment.Amount != decimal.Truncate(payment.Amount))
+                    var verified = await BookingCancellationPaymentVerifier.GetVerifiedPaymentsAsync(db, booking, token);
+                    if (!verified.IsAmountMatched || verified.VerifiedPaidAmount <= 0 || verified.VerifiedPaidAmount != decimal.Truncate(verified.VerifiedPaidAmount))
                         return Result.Failure(StaffComplaintAccess.Conflict, "A verified whole-VND payment is required.");
                     decimal directReserved = await db.DirectRefundCases.Where(x => x.BookingId == c.BookingId)
                         .SumAsync(x => (decimal?)x.RefundAmountVnd, token) ?? 0;
                     decimal legacyReserved = await db.Refunds.Where(x => x.BookingId == c.BookingId && x.Status != RefundStatus.Rejected)
                         .SumAsync(x => (decimal?)x.Amount, token) ?? 0;
-                    decimal available = Math.Min(c.RefundableAmount, payment.Amount - directReserved - legacyReserved);
+                    decimal available = Math.Min(c.RefundableAmount, verified.VerifiedPaidAmount - directReserved - legacyReserved);
                     amount = request.Action == ComplaintStaffReviewEvent.RefundFull ? available : request.Amount;
                     if (amount is not > 0 || amount > available || amount != decimal.Truncate(amount.Value) ||
                         request.Action == ComplaintStaffReviewEvent.RefundPartial && amount >= available)
@@ -73,7 +73,7 @@ public sealed class DecideStaffComplaintCommandHandler(IApplicationDbContext db,
                     if (booking.PaymentFlow == PaymentFlow.OperatorDirect)
                     {
                         var created = await DirectRefundCaseCreator.CreateAsync(db, c.BookingId, DirectRefundCase.SourcePostTripComplaint,
-                            (long)amount.Value, (long)payment.Amount, clock.UtcNow, c.Id, token, protector);
+                            (long)amount.Value, (long)verified.VerifiedPaidAmount, clock.UtcNow, c.Id, token, protector);
                         if (created.IsFailure) return Result.Failure(created.ErrorCode!, created.ErrorMessage!);
                     }
                     else await legacyRefunds.CreateForAcceptedComplaintAsync(c.Id, c.BookingId, amount.Value, clock.UtcNow, token);

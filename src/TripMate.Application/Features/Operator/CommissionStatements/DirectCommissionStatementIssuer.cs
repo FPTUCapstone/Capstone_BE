@@ -15,7 +15,16 @@ namespace TripMate.Application.Features.Operator.CommissionStatements;
 /// </summary>
 internal static class DirectCommissionStatementIssuer
 {
-    private sealed record BookingRow(long Id, BookingStatus Status, decimal Amount, DateTimeOffset Start, DateTimeOffset End);
+    private sealed record BookingRow(
+        long Id,
+        BookingStatus Status,
+        PaymentStatus PaymentStatus,
+        BookingPaymentPlan PaymentPlan,
+        decimal Amount,
+        decimal PaidAmount,
+        DateTimeOffset Start,
+        DateTimeOffset End,
+        DateTimeOffset? CancelledAtUtc);
     private sealed record RefundRow(long Id, long BookingId, string SourceType, decimal Amount, bool Completed, DateTimeOffset? CompletedAt);
     private sealed record Line(long BookingId, string SourceType, long SourceId, long PaymentId, long Base, decimal Rate, long Fee, DateTimeOffset At);
 
@@ -56,11 +65,15 @@ internal static class DirectCommissionStatementIssuer
                 var rows = await (from b in db.Bookings.AsNoTracking()
                                   join s in db.TourSchedules.AsNoTracking() on b.TourScheduleId equals s.Id
                                   join t in db.Tours.AsNoTracking() on s.TourId equals t.Id
-                                  where t.OperatorUserId == tourOperatorUserId && b.PaymentFlow == PaymentFlow.OperatorDirect && s.EndAtUtc < periodEnd &&
-                                      (billedBookingIds.Contains(b.Id) ||
-                                          ((b.Status == BookingStatus.Completed || b.Status == BookingStatus.Confirmed) &&
-                                              s.Status != TourScheduleStatus.Cancelled && s.Status != TourScheduleStatus.EmergencyStopped))
-                                  select new BookingRow(b.Id, b.Status, b.TotalAmount, s.StartAtUtc, s.EndAtUtc)).ToListAsync(token);
+                                  where t.OperatorUserId == tourOperatorUserId && b.PaymentFlow == PaymentFlow.OperatorDirect &&
+                                      (billedBookingIds.Contains(b.Id)
+                                          || ((b.Status == BookingStatus.Completed || b.Status == BookingStatus.Confirmed)
+                                              && s.EndAtUtc < periodEnd
+                                              && s.Status != TourScheduleStatus.Cancelled && s.Status != TourScheduleStatus.EmergencyStopped)
+                                          || (b.Status == BookingStatus.Cancelled
+                                              && b.PaymentStatus == PaymentStatus.DepositForfeited
+                                              && b.CancelledAtUtc.HasValue && b.CancelledAtUtc.Value < periodEnd))
+                                  select new BookingRow(b.Id, b.Status, b.PaymentStatus, b.PaymentPlan, b.TotalAmount, b.PaidAmount, s.StartAtUtc, s.EndAtUtc, b.CancelledAtUtc)).ToListAsync(token);
                 var ids = rows.Select(b => b.Id).ToArray();
                 var payments = await db.PaymentTransactions.AsNoTracking().Where(p => ids.Contains(p.BookingId) &&
                     p.TransactionType == PaymentTransaction.TypePayment && p.Status == PaymentTransactionStatus.Success &&
@@ -90,18 +103,47 @@ internal static class DirectCommissionStatementIssuer
                     var pendingRefunds = sourceRefunds.Where(r => !ledger.Any(e => e.SourceType == r.SourceType && e.SourceId == r.Id)).ToList();
                     if (debit is not null && pendingRefunds.Count == 0) continue;
                     if (debit is null && baseline is { } cutover && booking.Start < cutover) { ambiguous++; continue; }
-                    var payment = debit is not null ? payments.SingleOrDefault(p => p.Id == debit.PaymentTransactionId)
-                        : payments.Where(p => p.BookingId == booking.Id && p.Amount == booking.Amount).OrderByDescending(p => p.SucceededAtUtc ?? p.CreatedAtUtc).ThenByDescending(p => p.Id).FirstOrDefault();
-                    if (payment is null || !Whole(payment.Amount) || payment.Amount != booking.Amount) continue;
-                    var effective = new[] { booking.End, payment.SucceededAtUtc ?? payment.CreatedAtUtc }.Max();
+                    var bookingPayments = payments
+                        .Where(p => p.BookingId == booking.Id)
+                        .OrderByDescending(p => p.SucceededAtUtc ?? p.CreatedAtUtc)
+                        .ThenByDescending(p => p.Id)
+                        .ToList();
+                    decimal expectedAmount = booking.PaymentStatus == PaymentStatus.DepositForfeited
+                        ? booking.PaidAmount
+                        : booking.Amount;
+                    PaymentTransaction? payment;
+                    decimal totalPaidAmount;
+                    if (debit is not null)
+                    {
+                        payment = payments.SingleOrDefault(p => p.Id == debit.PaymentTransactionId);
+                        totalPaidAmount = debit.BaseAmountVnd;
+                    }
+                    else if (booking.PaymentPlan == BookingPaymentPlan.Deposit)
+                    {
+                        bool validDepositCaptures = bookingPayments.Count > 0
+                            && bookingPayments.All(p => p.InstallmentType is PaymentInstallmentType.Deposit or PaymentInstallmentType.Balance)
+                            && bookingPayments.Select(p => p.InstallmentType).Distinct().Count() == bookingPayments.Count;
+                        payment = validDepositCaptures ? bookingPayments[0] : null;
+                        totalPaidAmount = validDepositCaptures ? bookingPayments.Sum(p => p.Amount) : 0m;
+                    }
+                    else
+                    {
+                        payment = bookingPayments.FirstOrDefault(p => p.Amount == expectedAmount);
+                        totalPaidAmount = payment?.Amount ?? 0m;
+                    }
+                    if (payment is null || !Whole(totalPaidAmount) || (debit is null && totalPaidAmount != expectedAmount)) continue;
+                    DateTimeOffset effectiveAnchor = booking.PaymentStatus == PaymentStatus.DepositForfeited && booking.CancelledAtUtc.HasValue
+                        ? booking.CancelledAtUtc.Value
+                        : booking.End;
+                    var effective = new[] { effectiveAnchor, payment.SucceededAtUtc ?? payment.CreatedAtUtc }.Max();
                     if (effective >= periodEnd) continue;
                     var bookingComplaints = complaints.Where(c => c.BookingId == booking.Id).ToList();
                     bool complaintPending = bookingComplaints.Any(c => c.Status is not (PostTripComplaintStatus.Approved or PostTripComplaintStatus.Rejected) ||
                         (resolvedAt.GetValueOrDefault(c.Id, c.RespondedAtUtc ?? c.SubmittedAtUtc) >= periodEnd));
                     if (complaintPending || sourceRefunds.Any(r => !r.Completed || r.CompletedAt is null || r.CompletedAt >= periodEnd)) { held++; continue; }
-                    if (sourceRefunds.Any(r => !Whole(r.Amount)) || sourceRefunds.Sum(r => r.Amount) > payment.Amount) { held++; continue; }
+                    if (sourceRefunds.Any(r => !Whole(r.Amount)) || sourceRefunds.Sum(r => r.Amount) > totalPaidAmount) { held++; continue; }
                     decimal originalRate = debit?.CommissionRate ?? rate;
-                    long revenue = debit?.BaseAmountVnd ?? (long)payment.Amount;
+                    long revenue = debit?.BaseAmountVnd ?? (long)totalPaidAmount;
                     long originalFee;
                     if (debit is not null) originalFee = debit.CommissionAmountVnd;
                     else
