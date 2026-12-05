@@ -37,3 +37,4 @@ public sealed record ChatGroupLeaveReceipt(long GroupId, string MembershipStatus
 public sealed record RenameChatGroup(long ActorId, long GroupId, string? Name) : IRequest<Result<ChatGroupConversationDto>>;
 public sealed record KickChatGroupMember(long ActorId, long GroupId, long UserId) : IRequest<Result<bool>>;
 public sealed record DissolveChatGroup(long ActorId, long GroupId) : IRequest<Result<bool>>;
+public sealed record AddChatGroupMembers(long ActorId, long GroupId, long[]? MemberUserIds) : IRequest<Result<ChatGroupMembersDto>>;
