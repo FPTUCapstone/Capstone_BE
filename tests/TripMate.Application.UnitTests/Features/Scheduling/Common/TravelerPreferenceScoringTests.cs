@@ -195,4 +195,27 @@ public class TravelerPreferenceScoringTests
 
         return poi;
     }
+
+    [Fact]
+    public void ParsePreferenceTokens_VietnameseNames_EqualEnglishKeys()
+    {
+        var vietnamese = TravelerPreferenceScoring.ParsePreferenceTokens("[\"Biển\",\"Thiên nhiên\",\"Chụp ảnh đẹp\"]");
+        var english = TravelerPreferenceScoring.ParsePreferenceTokens("[\"beach\",\"nature\",\"photography\"]");
+
+        vietnamese.Should().BeEquivalentTo(english);
+    }
+
+    [Fact]
+    public void CalculatePreferenceScore_VietnameseCategoryAndTags_ScoreLikeEnglish()
+    {
+        var vietnamesePoi = CreatePoi("Bãi biển", "Thư giãn", "Chụp ảnh");
+        var englishPoi = CreatePoi("Beach", "relaxation", "photography");
+
+        var vietnameseTokens = TravelerPreferenceScoring.ParsePreferenceTokens("[\"Biển\",\"Thư giãn\"]");
+        var englishTokens = TravelerPreferenceScoring.ParsePreferenceTokens("[\"beach\",\"relaxation\"]");
+
+        TravelerPreferenceScoring.CalculatePreferenceScore(vietnamesePoi, vietnameseTokens)
+            .Should().Be(TravelerPreferenceScoring.CalculatePreferenceScore(englishPoi, englishTokens))
+            .And.Be(200);
+    }
 }

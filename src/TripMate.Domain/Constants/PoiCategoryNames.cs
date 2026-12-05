@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace TripMate.Domain.Constants;
 
 public static class PoiCategoryNames
@@ -22,19 +25,34 @@ public static class PoiCategoryNames
     public const string CulturalGroup = "Culture & Museum";
     public const string NatureGroup = "Nature & Natural attraction";
 
-    private static readonly IReadOnlyDictionary<string, string> VietnameseAliases =
+    private static readonly IReadOnlyDictionary<string, string> VietnameseDisplayAliases =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Bãi biển"] = Beach,
             ["Biển"] = Beach,
-            ["Văn hóa"] = Culture,
-            ["Bảo tàng"] = Museum,
             ["Thiên nhiên"] = Nature,
             ["Điểm tham quan thiên nhiên"] = NaturalAttraction,
             ["Điểm tham quan tự nhiên"] = NaturalAttraction,
+            ["Thư giãn"] = Relaxation,
+            ["Danh lam & Di sản"] = Heritage,
+            ["Lịch sử"] = History,
+            ["Bảo tàng"] = Museum,
+            ["Kiến trúc"] = Architecture,
+            ["Mua sắm"] = Shopping,
+            ["Giải trí"] = Adventure,
             ["Công viên chủ đề"] = ThemePark,
             ["Công viên nước"] = WaterPark,
+            ["Văn hóa"] = Culture,
         };
+
+    /// <summary>
+    /// Vietnamese names stored in <c>catalog.POICategories</c> mapped to canonical names, keyed by <see cref="Fold"/>
+    /// so accents and case do not matter. "Lưu trú" (accommodation) is intentionally absent: it is not a visit category.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> VietnameseAliases =
+        VietnameseDisplayAliases
+            .GroupBy(entry => Fold(entry.Key), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Value, StringComparer.Ordinal);
 
     public static readonly IReadOnlySet<string> AllCanonical = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -124,7 +142,7 @@ public static class PoiCategoryNames
         }
 
         var trimmed = categoryName.Trim();
-        if (VietnameseAliases.TryGetValue(trimmed, out var translated))
+        if (VietnameseDisplayAliases.TryGetValue(trimmed, out var translated))
         {
             return translated;
         }
@@ -146,6 +164,11 @@ public static class PoiCategoryNames
             return NaturalAttraction;
         }
 
+        if (TryGetVietnameseCanonical(trimmed, out var vietnameseCanonical))
+        {
+            return vietnameseCanonical;
+        }
+
         return trimmed;
     }
 
@@ -154,12 +177,48 @@ public static class PoiCategoryNames
     {
         var canonical = NormalizeToCanonical(categoryName);
         if (canonical == FoodAndDrink) return FoodAndDrinkAliases.ToArray();
-        return VietnameseAliases.Where(alias => alias.Value == canonical)
+        return VietnameseDisplayAliases.Where(alias => alias.Value == canonical)
             .Select(alias => alias.Key)
             .Prepend(canonical)
             .Append(categoryName.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
+
+    /// <summary>Maps a Vietnamese category name (accent/case-insensitive) to its canonical name.</summary>
+    public static bool TryGetVietnameseCanonical(string? categoryName, out string canonical)
+    {
+        if (VietnameseAliases.TryGetValue(Fold(categoryName), out var found))
+        {
+            canonical = found;
+            return true;
+        }
+
+        canonical = string.Empty;
+        return false;
+    }
+
+    /// <summary>Lower-cases, trims and strips Vietnamese diacritics (including đ → d) for alias lookups.</summary>
+    public static string Fold(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var decomposed = value.Trim().Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(decomposed.Length);
+        foreach (var character in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark)
+            {
+                continue;
+            }
+
+            builder.Append(character is 'đ' or 'Đ' ? 'd' : character);
+        }
+
+        return builder.ToString().ToLowerInvariant();
     }
 
     /// <summary>

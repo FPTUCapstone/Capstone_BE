@@ -58,6 +58,23 @@ public sealed class TimeOfDayScorerTests
     }
 
     [Fact]
+    public void VietnameseBeachCategory_BehavesLikeBeach()
+    {
+        var vietnameseBeach = new TimeOfDayTraits(IndoorOutdoorType.Outdoor, false, "Bãi biển", 9m, []);
+
+        TimeOfDayScorer.IsSunriseSpot(vietnameseBeach).Should().BeTrue();
+        TimeOfDayScorer.Score(new TimeOnly(5, 0), vietnameseBeach).Should().Be(TimeOfDayScorer.Score(new TimeOnly(5, 0), Beach));
+    }
+
+    [Fact]
+    public void EnglishSunriseTag_IsASunriseSpot()
+    {
+        var viewpoint = new TimeOfDayTraits(IndoorOutdoorType.Outdoor, false, "Nature", 5m, ["sunrise"]);
+
+        TimeOfDayScorer.IsSunriseSpot(viewpoint).Should().BeTrue();
+    }
+
+    [Fact]
     public void Afternoon_IsNeutral()
     {
         TimeOfDayScorer.Score(new TimeOnly(15, 0), Mountain).Should().Be(0);

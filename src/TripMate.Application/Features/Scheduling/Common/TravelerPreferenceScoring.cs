@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
+using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.Scheduling.Common;
@@ -63,33 +64,36 @@ internal static class TravelerPreferenceScoring
     /// Keeps legacy interest aliases stable and normalizes detailed dictionary tags for ranking.
     /// </summary>
     internal static string NormalizePoiPreferenceToken(string value) =>
-        NormalizePreferenceToken(value).Replace('đ', 'd') switch
+        NormalizePreferenceToken(value) switch
         {
-            "phieu luu" => "adventure",
-            "kien truc" => "architecture",
-            "bien" => "beach",
-            "bai bien" => "beach",
-            "am thuc" or "food & drink" or "food and drink" => "culinary",
-            "van hoa" => "culture",
-            "di san" => "heritage",
-            "lich su" => "history",
-            "bao tang" => "museum",
-            "thien nhien" => "nature",
-            "diem tham quan thien nhien" or "diem tham quan tu nhien" => "natural attraction",
-            "cong vien chu de" => "theme park",
-            "cong vien nuoc" => "water park",
-            "chup anh" => "photography",
-            "thu gian" => "relaxation",
-            "mua sam" => "shopping",
+            "food & drink" or "food and drink" => "culinary",
             var token => token,
         };
 
-    internal static string NormalizePreferenceToken(string value) =>
-        new string(value
+    /// <summary>
+    /// Folds case and diacritics, then maps Vietnamese interest/tag names (InterestTagAliases) and Vietnamese
+    /// POI category names (PoiCategoryNames) to the English key, so "Biển" and "Bãi biển" both become "beach".
+    /// Names without an alias keep the plain folded form.
+    /// </summary>
+    internal static string NormalizePreferenceToken(string value)
+    {
+        var alias = InterestTagAliases.ToKey(value);
+        if (alias is not null)
+        {
+            return alias;
+        }
+
+        if (PoiCategoryNames.TryGetVietnameseCanonical(value, out var canonicalCategory))
+        {
+            return canonicalCategory.ToLowerInvariant();
+        }
+
+        return new string(value
             .Trim()
             .Normalize(NormalizationForm.FormD)
             .Where(character => CharUnicodeInfo.GetUnicodeCategory(character)
                 != UnicodeCategory.NonSpacingMark)
             .ToArray())
         .ToLowerInvariant();
+    }
 }

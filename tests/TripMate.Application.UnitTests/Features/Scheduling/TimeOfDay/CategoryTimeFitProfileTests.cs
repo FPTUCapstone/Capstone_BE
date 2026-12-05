@@ -91,6 +91,21 @@ public sealed class CategoryTimeFitProfileTests(ITestOutputHelper output)
             Tags: tags ?? []);
 
     [Fact]
+    public void VietnameseBeachCategory_GetsBeachProfile()
+    {
+        var beach = Candidate(1, "Bãi biển Mỹ Khê", "Bãi biển", IndoorOutdoorType.Outdoor, hasShelter: false, visitMinutes: 90);
+        var ctx = CreateSingleCandidateContext(beach, WinterDayStartUtc);
+        var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
+        var date = new DateOnly(2026, 12, 6);
+
+        var (midStart, midEnd) = LocalRange(ctx, date, new TimeOnly(9, 0), new TimeOnly(11, 0));
+        var (amStart, amEnd) = LocalRange(ctx, date, new TimeOnly(6, 0), new TimeOnly(8, 0));
+
+        provider.Factor(0, midStart, midEnd).Should().BeApproximately(0.30, 1e-4);
+        provider.Factor(0, amStart, amEnd).Should().BeApproximately(1.15, 1e-4);
+    }
+
+    [Fact]
     public void Beach_Outdoor_AvoidsMidday_AndPrefersMorningAndLateAfternoon()
     {
         var beach = Candidate(1, "Bãi biển Mỹ Khê", PoiCategoryNames.Beach, IndoorOutdoorType.Outdoor, hasShelter: false, visitMinutes: 120);

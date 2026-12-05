@@ -99,4 +99,66 @@ public class PoiCategoryNamesTests
         PoiCategoryNames.AllCanonical.Should().Contain(
             ["Adventure", "Architecture", "Heritage", "History", "Relaxation", "Shopping"]);
     }
+
+    [Theory]
+    [InlineData("Bãi biển", "Beach")]
+    [InlineData("bai bien", "Beach")]
+    [InlineData("Thiên nhiên", "Nature")]
+    [InlineData("Điểm tham quan thiên nhiên", "Natural attraction")]
+    [InlineData("Thư giãn", "Relaxation")]
+    [InlineData("Danh lam & Di sản", "Heritage")]
+    [InlineData("Lịch sử", "History")]
+    [InlineData("Bảo tàng", "Museum")]
+    [InlineData("Kiến trúc", "Architecture")]
+    [InlineData("Mua sắm", "Shopping")]
+    [InlineData("Giải trí", "Adventure")]
+    [InlineData("Công viên chủ đề", "Theme park")]
+    [InlineData("Công viên nước", "Water park")]
+    [InlineData("Văn hóa", "Culture")]
+    [InlineData("  BẢO TÀNG  ", "Museum")]
+    [InlineData("Ẩm thực", "Food & Drink")]
+    public void NormalizeToCanonical_VietnameseCatalogueName_ReturnsCanonicalName(string name, string expected)
+    {
+        PoiCategoryNames.NormalizeToCanonical(name).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("Lưu trú")]
+    [InlineData("Danh mục lạ")]
+    public void NormalizeToCanonical_AccommodationOrUnknownName_IsNotMapped(string name)
+    {
+        PoiCategoryNames.NormalizeToCanonical(name).Should().Be(name);
+    }
+
+    [Theory]
+    [InlineData("Bảo tàng", "Museum")]
+    [InlineData("Văn hóa", "Culture")]
+    [InlineData("Bãi biển", "Beach")]
+    [InlineData("Giải trí", "Theme park")]
+    public void GetDiversityGroup_VietnameseName_MatchesEnglishEquivalent(string vietnamese, string english)
+    {
+        PoiCategoryNames.GetDiversityGroup(vietnamese).Should().Be(PoiCategoryNames.GetDiversityGroup(english));
+    }
+
+    [Theory]
+    [InlineData("Biển", "beach")]
+    [InlineData("Chụp ảnh", "photography")]
+    [InlineData("Chụp ảnh đẹp", "photography")]
+    [InlineData("Ngắm bình minh", "sunrise")]
+    [InlineData("Đêm", "nightlife")]
+    [InlineData("Về đêm", "nightlife")]
+    [InlineData("Ẩm thực", "culinary")]
+    public void InterestTagAliases_VietnameseTag_ReturnsEnglishKey(string tag, string key)
+    {
+        InterestTagAliases.ToKey(tag).Should().Be(key);
+    }
+
+    [Theory]
+    [InlineData("Miễn phí")]
+    [InlineData("beach")]
+    [InlineData(null)]
+    public void InterestTagAliases_UnaliasedName_ReturnsNull(string? tag)
+    {
+        InterestTagAliases.ToKey(tag).Should().BeNull();
+    }
 }
