@@ -40,6 +40,7 @@ public sealed class RoutingContext
     private readonly int _transitionBuffer;
     private readonly int _finalReturnBuffer;
     private readonly RestShortcuts? _shortcuts;
+    private readonly int[] _mandatoryCountByDiversityGroup;
 
     private RoutingContext(
         GenerationInput input,
@@ -73,6 +74,7 @@ public sealed class RoutingContext
 
         var groupMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var groupNames = new List<string>();
+        var mandatoryCountByGroup = new List<int>();
         var diversityGroupIndex = new int[nodes.Length];
         var isDiversityCappedNode = new bool[nodes.Length];
         var hasAnyCapped = false;
@@ -86,25 +88,31 @@ public sealed class RoutingContext
                 groupIndex = groupMap.Count;
                 groupMap[groupName] = groupIndex;
                 groupNames.Add(groupName);
+                mandatoryCountByGroup.Add(0);
             }
 
             diversityGroupIndex[i] = groupIndex;
 
             var canonical = PoiCategoryNames.NormalizeToCanonical(candidate.CategoryName);
-            var capped = !nodes[i].IsMandatory
-                && !PoiCategoryNames.IsFoodAndDrink(candidate.CategoryName)
+            var isEligibleCategory = !PoiCategoryNames.IsFoodAndDrink(candidate.CategoryName)
                 && !ItineraryScheduleEvaluator.IsRestOnlyCandidate(candidate)
                 && !string.Equals(canonical, PoiCategoryNames.General, StringComparison.OrdinalIgnoreCase);
+            var capped = !nodes[i].IsMandatory && isEligibleCategory;
             isDiversityCappedNode[i] = capped;
             if (capped)
             {
                 hasAnyCapped = true;
+            }
+            else if (nodes[i].IsMandatory && isEligibleCategory)
+            {
+                mandatoryCountByGroup[groupIndex]++;
             }
         }
 
         if (groupNames.Count == 0)
         {
             groupNames.Add(PoiCategoryNames.General);
+            mandatoryCountByGroup.Add(0);
         }
 
         DiversityGroupIndex = diversityGroupIndex;
@@ -112,6 +120,7 @@ public sealed class RoutingContext
         DiversityGroupNames = groupNames.ToArray();
         IsDiversityCappedNode = isDiversityCappedNode;
         HasAnyDiversityCappedNode = hasAnyCapped;
+        _mandatoryCountByDiversityGroup = mandatoryCountByGroup.ToArray();
     }
 
     public GenerationInput Input { get; }
@@ -143,25 +152,53 @@ public sealed class RoutingContext
     public bool HasAnyDiversityCappedNode { get; }
 
     /// <summary>
-    /// Tính mảng trần C7 theo từng nhóm đa dạng cho mức <paramref name="level"/>. Trả về null khi C7 tắt hoặc
-    /// không có node nào thuộc phạm vi C7.
+    /// Tính mảng hạn mức điểm tự chọn C7 theo từng nhóm đa dạng cho mức <paramref name="level"/>.
+    /// Điểm bắt buộc được giữ nguyên nhưng tính vào hạn mức nhóm nên không tự thêm điểm cùng loại khi nhóm đã đầy.
+    /// Trả về null khi C7 tắt hoặc không có node nào thuộc phạm vi C7.
     /// </summary>
-    public int[]? BuildDiversityGroupCaps(IReadOnlySet<string>? lovedCategories, DiversityCapLevel level)
+    public int[]? BuildDiversityGroupCaps(
+        IReadOnlySet<string>? lovedCategories,
+        DiversityCapLevel level,
+        DiversityCapOptions? capOptions = null)
     {
         if (level == DiversityCapLevel.Off || !HasAnyDiversityCappedNode)
         {
             return null;
         }
 
+        var effectiveOptions = capOptions ?? DiversityCapOptions.Default;
         var bonus = level == DiversityCapLevel.Relaxed ? 1 : 0;
         var caps = new int[DiversityGroupCount];
         for (var g = 0; g < DiversityGroupCount; g++)
         {
-            var baseCap = PoiCategoryNames.IsDiversityGroupLoved(DiversityGroupNames[g], lovedCategories) ? 2 : 1;
-            caps[g] = baseCap + bonus;
+            var isLoved = PoiCategoryNames.IsDiversityGroupLoved(DiversityGroupNames[g], lovedCategories);
+            var baseCap = effectiveOptions.GetBaseCap(DiversityGroupNames[g], isLoved);
+            caps[g] = Math.Max(0, baseCap + bonus - _mandatoryCountByDiversityGroup[g]);
         }
 
         return caps;
+    }
+
+    /// <summary>
+    /// True khi có ít nhất một điểm tùy chọn còn hạn mức C7 dương (không bị các điểm bắt buộc lấp đầy hoàn toàn).
+    /// </summary>
+    public bool HasOptionalNodeWithPositiveCap(int[]? groupCaps)
+    {
+        if (groupCaps is null)
+        {
+            return OptionalNodes.Count > 0;
+        }
+
+        for (var i = 0; i < OptionalNodes.Count; i++)
+        {
+            var node = OptionalNodes[i];
+            if (!IsDiversityCappedNode[node] || groupCaps[DiversityGroupIndex[node]] > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Kiểm tra một dãy chỉ số node có thỏa ràng buộc C7 với <paramref name="groupCaps"/> hay không.</summary>

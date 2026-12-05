@@ -73,4 +73,30 @@ public class PoiCategoryNamesTests
     {
         PoiCategoryNames.IsFoodAndDrink(categoryName).Should().BeFalse();
     }
+
+    [Fact]
+    public void GetDiversityGroup_NewTaxonomyAndLegacyGroups_FollowDecisionD4()
+    {
+        var heritage = PoiCategoryNames.GetDiversityGroup("Heritage");
+        var history = PoiCategoryNames.GetDiversityGroup("History");
+        var architecture = PoiCategoryNames.GetDiversityGroup("Architecture");
+        var museum = PoiCategoryNames.GetDiversityGroup("Museum");
+
+        new[] { heritage, history, architecture, museum }
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Should().HaveCount(4, "Heritage, History, Architecture and Museum must not merge");
+
+        PoiCategoryNames.GetDiversityGroup("Nature")
+            .Should().Be(PoiCategoryNames.GetDiversityGroup("Natural attraction"));
+
+        PoiCategoryNames.GetDiversityGroup("Culture")
+            .Should().Be(museum, "legacy Culture and Museum remain one diversity group");
+
+        var adventure = PoiCategoryNames.GetDiversityGroup("Adventure");
+        PoiCategoryNames.GetDiversityGroup("Theme park").Should().Be(adventure);
+        PoiCategoryNames.GetDiversityGroup("Water park").Should().Be(adventure);
+
+        PoiCategoryNames.AllCanonical.Should().Contain(
+            ["Adventure", "Architecture", "Heritage", "History", "Relaxation", "Shopping"]);
+    }
 }

@@ -367,12 +367,12 @@ public sealed class ItineraryGenerationService(
     {
         var ctx = RoutingContext.Create(input, matrix, matrixCandidates, candidateMatrixIndices, _options, _options.MiniRouting);
         var lovedCategories = weighted?.Params.LovedCategories ?? input.LovedCategories;
-        if (ctx.SatisfiesDiversityCaps(ctx.BuildDiversityGroupCaps(lovedCategories, DiversityCapLevel.Personalized), visitPoiIds))
+        if (ctx.SatisfiesDiversityCaps(ctx.BuildDiversityGroupCaps(lovedCategories, DiversityCapLevel.Personalized, _options.DiversityCaps), visitPoiIds))
         {
             return DiversityCapLevel.Personalized;
         }
 
-        if (ctx.SatisfiesDiversityCaps(ctx.BuildDiversityGroupCaps(lovedCategories, DiversityCapLevel.Relaxed), visitPoiIds))
+        if (ctx.SatisfiesDiversityCaps(ctx.BuildDiversityGroupCaps(lovedCategories, DiversityCapLevel.Relaxed, _options.DiversityCaps), visitPoiIds))
         {
             return DiversityCapLevel.Relaxed;
         }

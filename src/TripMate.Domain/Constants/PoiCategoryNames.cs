@@ -2,16 +2,23 @@ namespace TripMate.Domain.Constants;
 
 public static class PoiCategoryNames
 {
+    public const string Adventure = "Adventure";
+    public const string Architecture = "Architecture";
     public const string Beach = "Beach";
     public const string Culture = "Culture";
     public const string FoodAndDrink = "Food & Drink";
     public const string General = "General";
+    public const string Heritage = "Heritage";
+    public const string History = "History";
     public const string Museum = "Museum";
     public const string NaturalAttraction = "Natural attraction";
     public const string Nature = "Nature";
+    public const string Relaxation = "Relaxation";
+    public const string Shopping = "Shopping";
     public const string ThemePark = "Theme park";
     public const string WaterPark = "Water park";
 
+    public const string AdventureGroup = "Adventure";
     public const string CulturalGroup = "Culture & Museum";
     public const string NatureGroup = "Nature & Natural attraction";
 
@@ -31,12 +38,18 @@ public static class PoiCategoryNames
 
     public static readonly IReadOnlySet<string> AllCanonical = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
+        Adventure,
+        Architecture,
         Beach,
         Culture,
         FoodAndDrink,
+        Heritage,
+        History,
         Museum,
         NaturalAttraction,
         Nature,
+        Relaxation,
+        Shopping,
         ThemePark,
         WaterPark,
     };
@@ -150,13 +163,13 @@ public static class PoiCategoryNames
     }
 
     /// <summary>
-    /// Returns the diversity discount group name for the given POI category.
-    /// Diminishing marginal utility discount (gamma) is shared across categories belonging to the same group.
-    /// Culture and Museum share "Culture &amp; Museum".
-    /// Nature and Natural attraction share "Nature &amp; Natural attraction".
-    /// Beach, Theme park, Water park, Food &amp; Drink are independent groups.
-    /// Null/whitespace category resolves to "General" (exempt from discount).
-    /// Unknown non-empty categories return their trimmed canonical name as an independent group.
+    /// Returns the diversity group name for the given POI category.
+    /// Diminishing marginal utility discount (gamma) and C7 caps are shared across categories in the same group:
+    /// - Legacy Culture and Museum share "Culture &amp; Museum" (Heritage, History, Architecture stay independent).
+    /// - Nature and Natural attraction share "Nature &amp; Natural attraction".
+    /// - Adventure, Theme park and Water park share "Adventure".
+    /// - Every other category (Beach, Heritage, History, Architecture, Relaxation, Shopping, Food &amp; Drink) is independent.
+    /// Null/whitespace category resolves to "General" (exempt from discount and C7).
     /// </summary>
     public static string GetDiversityGroup(string? categoryName)
     {
@@ -171,6 +184,13 @@ public static class PoiCategoryNames
             || string.Equals(canonical, NaturalAttraction, StringComparison.OrdinalIgnoreCase))
         {
             return NatureGroup;
+        }
+
+        if (string.Equals(canonical, Adventure, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(canonical, ThemePark, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(canonical, WaterPark, StringComparison.OrdinalIgnoreCase))
+        {
+            return AdventureGroup;
         }
 
         return canonical;

@@ -292,13 +292,17 @@ public sealed class CspItinerarySolver(
         var lovedCategories = weighted?.Params.LovedCategories ?? input.LovedCategories;
         var mandatorySet = input.MandatoryPoiIds.Count > 0 ? input.MandatoryPoiIds.ToHashSet() : null;
 
+        var personalizedCaps = ctx.BuildDiversityGroupCaps(lovedCategories, DiversityCapLevel.Personalized, _options.DiversityCaps);
         var (personalized, personalizedConstrained) = SolveAtDiversityLevel(
             input, matrix, matrixCandidates, candidateMatrixIndices, initialIncumbent, weighted,
             ctx, weightedInputs, rule, restApplies, evaluate, clock, deadline, budget,
             lovedCategories, DiversityCapLevel.Personalized, cancellationToken);
 
         if (personalized.Statistics.TimeLimitReached
-            || (personalized.Schedule is not null && (HasOptionalStop(personalized.Schedule, mandatorySet) || ctx.OptionalNodes.Count == 0))
+            || (personalized.Schedule is not null
+                && (HasOptionalStop(personalized.Schedule, mandatorySet)
+                    || ctx.OptionalNodes.Count == 0
+                    || !ctx.HasOptionalNodeWithPositiveCap(personalizedCaps)))
             || !personalizedConstrained)
         {
             return personalized;
@@ -407,7 +411,7 @@ public sealed class CspItinerarySolver(
         DiversityCapLevel level,
         CancellationToken cancellationToken)
     {
-        var groupCaps = ctx.BuildDiversityGroupCaps(lovedCategories, level);
+        var groupCaps = ctx.BuildDiversityGroupCaps(lovedCategories, level, _options.DiversityCaps);
         var search = new SearchRun(
             ctx, rule, _cspOptions, deadline, budget, restApplies, evaluate, cancellationToken, weightedInputs,
             CreateWeightedKernelForTest(weightedInputs), groupCaps);
@@ -459,7 +463,7 @@ public sealed class CspItinerarySolver(
                     relaxedRule = CspProductRule.BuildRankRuleFromBase(relaxedCtx, relaxedWeightedInputs.Base);
                 }
 
-                var relaxedGroupCaps = relaxedCtx.BuildDiversityGroupCaps(lovedCategories, level);
+                var relaxedGroupCaps = relaxedCtx.BuildDiversityGroupCaps(lovedCategories, level, _options.DiversityCaps);
                 relaxed = new SearchRun(
                     relaxedCtx, relaxedRule, _cspOptions, deadline, budget, restApplies, evaluate, cancellationToken,
                     relaxedWeightedInputs, CreateWeightedKernelForTest(relaxedWeightedInputs), relaxedGroupCaps);

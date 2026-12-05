@@ -263,7 +263,7 @@ public sealed class CspDiversityCapTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void MandatoryExemption_ThreeMandatoryPagodasWithLovedCulture_KeepsAllThreeAndCapsOptionalAtTwo()
+    public void MandatoryExemption_ThreeMandatoryPagodasWithLovedCulture_KeepsAllThreeAndAddsNoExtraOptionalCulture()
     {
         GenerationCandidate[] candidates =
         [
@@ -299,7 +299,7 @@ public sealed class CspDiversityCapTests(ITestOutputHelper output)
         result.Schedule!.VisitPoiIds.Should().Contain(mandatoryIds, "mandatory stops are never dropped by C7");
         var byId = candidates.ToDictionary(c => c.Id);
         CountOptionalInGroup(result.Schedule, byId, mandatoryIds.ToHashSet(), PoiCategoryNames.CulturalGroup)
-            .Should().BeLessThanOrEqualTo(2, "no extra optional Culture stop may be added beyond the loved cap of 2");
+            .Should().Be(0, "3 mandatory Culture stops already exceed the loved cap of 2, so no extra optional Culture stop is added");
     }
 
     [Fact]
@@ -614,6 +614,187 @@ public sealed class CspDiversityCapTests(ITestOutputHelper output)
 
         lexTimeoutResult.Statistics.TimeLimitReached.Should().BeTrue();
         lexTimeoutResult.TimeLimitFallback.Should().BeNull("a C7-violating heuristic incumbent must not become TimeLimitFallback");
+    }
+
+    [Fact]
+    public void LimitsFromDefaults_HeritageBeachRelaxationCappedAtOneEvenWhenLoved_HistoryTwoWhenLovedOneWhenNot()
+    {
+        GenerationCandidate[] candidates =
+        [
+            Candidate(1, "Chùa 1", "Heritage", 0.85m),
+            Candidate(2, "Bãi biển 1", "Beach", 0.85m),
+            Candidate(3, "Công viên 1", "Relaxation", 0.85m),
+            Candidate(4, "Thành cổ 1", "History", 0.85m),
+        ];
+        var allLoved = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Heritage", "Beach", "Relaxation", "History",
+        };
+        var input = new GenerationInput(
+            StartAtUtc, LocalTimeZone,
+            new RoutePoint(16.06m, 108.23m), new RoutePoint(16.06m, 108.23m),
+            360, TransportMode.Motorbike, RestPreference.None, null, candidates, [], allLoved);
+        var ctx = CspItinerarySolver.CreatePrimaryContext(
+            input, UniformMatrix(candidates.Length, 8), candidates, BuildIndices(candidates), DefaultGenerationOptions);
+
+        var lovedCaps = ctx.BuildDiversityGroupCaps(allLoved, DiversityCapLevel.Personalized)!;
+        var notLovedCaps = ctx.BuildDiversityGroupCaps(new HashSet<string>(), DiversityCapLevel.Personalized)!;
+
+        int CapFor(int[] caps, string category)
+        {
+            var group = PoiCategoryNames.GetDiversityGroup(category);
+            var idx = Array.FindIndex(ctx.DiversityGroupNames, g => string.Equals(g, group, StringComparison.OrdinalIgnoreCase));
+            return caps[idx];
+        }
+
+        CapFor(lovedCaps, "Heritage").Should().Be(1);
+        CapFor(notLovedCaps, "Heritage").Should().Be(1);
+        CapFor(lovedCaps, "Beach").Should().Be(1);
+        CapFor(notLovedCaps, "Beach").Should().Be(1);
+        CapFor(lovedCaps, "Relaxation").Should().Be(1);
+        CapFor(notLovedCaps, "Relaxation").Should().Be(1);
+        CapFor(lovedCaps, "History").Should().Be(2);
+        CapFor(notLovedCaps, "History").Should().Be(1);
+
+        var customOptions = new DiversityCapOptions
+        {
+            DefaultLoved = 3,
+            DefaultOther = 2,
+            GroupOverrides = new Dictionary<string, DiversityGroupCapLimit>(StringComparer.OrdinalIgnoreCase)
+            {
+                [PoiCategoryNames.History] = new() { Loved = 1, Other = 1 },
+            },
+        };
+        var customLovedCaps = ctx.BuildDiversityGroupCaps(allLoved, DiversityCapLevel.Personalized, customOptions)!;
+        CapFor(customLovedCaps, "History").Should().Be(1, "custom GroupOverrides must override DefaultLoved");
+        CapFor(customLovedCaps, "Heritage").Should().Be(3, "groups without an override in customOptions use DefaultLoved");
+    }
+
+    [Fact]
+    public void MandatoryExemption_TwoMandatoryHeritagePagodas_KeepsBothAndAddsNoExtraAutoPagoda()
+    {
+        GenerationCandidate[] candidates =
+        [
+            Candidate(1, "Chùa Bửu Đài Sơn", "Heritage", 0.85m, visitMinutes: 50),
+            Candidate(2, "Chùa Mỹ Khê", "Heritage", 0.84m, visitMinutes: 50),
+            Candidate(3, "Chùa Quan Thế Âm", "Heritage", 0.92m, visitMinutes: 50),
+            Candidate(4, "Chùa Linh Ứng", "Heritage", 0.91m, visitMinutes: 50),
+            Candidate(5, "Đình làng Hải Châu", "History", 0.72m, visitMinutes: 50),
+            Candidate(6, "Bảo tàng Đà Nẵng", "Museum", 0.70m, visitMinutes: 60),
+        ];
+        long[] mandatoryIds = [1L, 2L];
+        var loved = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Heritage", "History", "Museum", "Culture",
+        };
+        var input = new GenerationInput(
+            StartAtUtc, LocalTimeZone,
+            new RoutePoint(16.06m, 108.23m), new RoutePoint(16.06m, 108.23m),
+            480, TransportMode.Motorbike, RestPreference.None, null, candidates, mandatoryIds, loved);
+        var matrix = UniformMatrix(candidates.Length, 6);
+        var indices = BuildIndices(candidates);
+        var weighted = new WeightedRequestInputs(
+            candidates.ToDictionary(c => c.Id, c => (double)c.EffectiveDesirabilityScore!.Value),
+            ModerateParams(loved, gammaLoved: 0.75, gammaDefault: 0.60, maxStopsPerDay: 6),
+            new ConstantTimeFitFactory());
+        var solver = new CspItinerarySolver(
+            new ItineraryScheduleEvaluator(DefaultGenerationOptions),
+            DefaultGenerationOptions,
+            new CspOptions { Mode = ObjectiveMode.WeightedUtility, WeightedMaxNodes = 50_000 });
+
+        var result = solver.Solve(input, matrix, candidates, indices, initialIncumbent: null, weighted: weighted);
+
+        result.Schedule.Should().NotBeNull();
+        result.Statistics.DiversityCapLevel.Should().Be(DiversityCapLevel.Personalized);
+        result.Schedule!.VisitPoiIds.Should().Contain(mandatoryIds, "mandatory pagodas must both be kept");
+        var byId = candidates.ToDictionary(c => c.Id);
+        CountOptionalInGroup(result.Schedule, byId, mandatoryIds.ToHashSet(), "Heritage")
+            .Should().Be(0, "mandatory pagodas already fill the Heritage limit of 1, so no extra auto pagoda may be added");
+    }
+
+    [Fact]
+    public void Repro_NewTaxonomyPagodas_TwoKmSixHours_AtMostOneHeritageStop()
+    {
+        // Mirrors S5 on TripMate_NewTaxonomy_20261205 (2 km radius, 6h, 6 interests, multiple nearby Heritage POIs).
+        GenerationCandidate[] candidates =
+        [
+            Candidate(1, "Bãi biển Mỹ Khê", "Beach", 0.65m, visitMinutes: 120, tags: ["relaxation", "nature", "sunrise"], indoorOutdoor: IndoorOutdoorType.Outdoor, hasShelter: false),
+            Candidate(2, "Công viên Biển Đông", "Relaxation", 0.55m, visitMinutes: 45, tags: ["beach", "photography", "nature"], indoorOutdoor: IndoorOutdoorType.Outdoor, hasShelter: false),
+            Candidate(3, "Chùa Bửu Đài Sơn", "Heritage", 0.84m, visitMinutes: 50, tags: ["culture", "architecture", "photography"]),
+            Candidate(4, "Chùa Mỹ Khê", "Heritage", 0.84m, visitMinutes: 50, tags: ["culture", "architecture", "photography"]),
+            Candidate(5, "Chùa Quan Thế Âm", "Heritage", 0.83m, visitMinutes: 60, tags: ["culture", "architecture", "photography"]),
+            Candidate(6, "Đình làng Hải Châu", "History", 0.80m, visitMinutes: 50, tags: ["heritage", "culture", "architecture"]),
+            Candidate(7, "Cầu Rồng", "Architecture", 0.60m, visitMinutes: 30, tags: ["photography", "culture"], indoorOutdoor: IndoorOutdoorType.Outdoor, hasShelter: false),
+            Candidate(8, "Cầu Tình Yêu", "Architecture", 0.58m, visitMinutes: 30, tags: ["photography", "relaxation"], indoorOutdoor: IndoorOutdoorType.Outdoor, hasShelter: false),
+        ];
+        var loved = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Beach", "Culture", "Heritage", "History", "Museum", "Nature", "Natural attraction", "Architecture", "Relaxation",
+        };
+        var input = new GenerationInput(
+            StartAtUtc, LocalTimeZone,
+            new RoutePoint(16.069967m, 108.246066m), new RoutePoint(16.069967m, 108.246066m),
+            360, TransportMode.Motorbike, RestPreference.None, null, candidates, [], loved);
+        var matrix = UniformMatrix(candidates.Length, 5);
+        var indices = BuildIndices(candidates);
+        var weighted = new WeightedRequestInputs(
+            candidates.ToDictionary(c => c.Id, c => (double)c.EffectiveDesirabilityScore!.Value),
+            ModerateParams(loved, gammaLoved: 0.75, gammaDefault: 0.60),
+            new ConstantTimeFitFactory());
+        var solver = new CspItinerarySolver(
+            new ItineraryScheduleEvaluator(DefaultGenerationOptions),
+            DefaultGenerationOptions,
+            new CspOptions { Mode = ObjectiveMode.WeightedUtility, WeightedMaxNodes = 50_000 });
+
+        var result = solver.Solve(input, matrix, candidates, indices, initialIncumbent: null, weighted: weighted);
+
+        result.Schedule.Should().NotBeNull();
+        result.Statistics.DiversityCapLevel.Should().Be(DiversityCapLevel.Personalized);
+        var byId = candidates.ToDictionary(c => c.Id);
+        CountOptionalInGroup(result.Schedule!, byId, new HashSet<long>(), "Heritage")
+            .Should().BeLessThanOrEqualTo(1, "Heritage is capped at 1 even when loved");
+    }
+
+    [Fact]
+    public void Repro_NewTaxonomyBridges_NatureOnlyProfile_AtMostOneArchitectureStop()
+    {
+        // Mirrors S7 on TripMate_NewTaxonomy_20261205 (Nature-only interest, Sơn Trà mandatory, multiple Architecture bridges).
+        GenerationCandidate[] candidates =
+        [
+            Candidate(1, "Công viên Chân núi Sơn Trà", "Nature", 0.80m, visitMinutes: 75, tags: ["adventure", "photography", "relaxation"], indoorOutdoor: IndoorOutdoorType.Outdoor, hasShelter: false),
+            Candidate(2, "Cầu Sông Hàn", "Architecture", 0.75m, visitMinutes: 30, tags: ["photography", "culture"], indoorOutdoor: IndoorOutdoorType.Outdoor, hasShelter: false),
+            Candidate(3, "Cầu Tình Yêu", "Architecture", 0.74m, visitMinutes: 30, tags: ["photography", "relaxation"], indoorOutdoor: IndoorOutdoorType.Outdoor, hasShelter: false),
+            Candidate(4, "Cầu Rồng", "Architecture", 0.73m, visitMinutes: 30, tags: ["photography", "culture"], indoorOutdoor: IndoorOutdoorType.Outdoor, hasShelter: false),
+            Candidate(5, "Chùa Mỹ Khê", "Heritage", 0.65m, visitMinutes: 50, tags: ["culture", "architecture", "photography"]),
+            Candidate(6, "Công viên Biển Đông", "Relaxation", 0.70m, visitMinutes: 45, tags: ["beach", "photography", "nature"], indoorOutdoor: IndoorOutdoorType.Outdoor, hasShelter: false),
+            Candidate(7, "Bảo tàng 3D", "Museum", 0.62m, visitMinutes: 90, tags: ["photography", "culture", "relaxation"], indoorOutdoor: IndoorOutdoorType.Indoor, hasShelter: true),
+        ];
+        var loved = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Nature", "Natural attraction", "Relaxation",
+        };
+        var input = new GenerationInput(
+            StartAtUtc, LocalTimeZone,
+            new RoutePoint(16.069967m, 108.246066m), new RoutePoint(16.069967m, 108.246066m),
+            360, TransportMode.Motorbike, RestPreference.None, null, candidates, [1L], loved);
+        var matrix = UniformMatrix(candidates.Length, 6);
+        var indices = BuildIndices(candidates);
+        var weighted = new WeightedRequestInputs(
+            candidates.ToDictionary(c => c.Id, c => (double)c.EffectiveDesirabilityScore!.Value),
+            ModerateParams(loved, gammaLoved: 0.75, gammaDefault: 0.60),
+            new ConstantTimeFitFactory());
+        var solver = new CspItinerarySolver(
+            new ItineraryScheduleEvaluator(DefaultGenerationOptions),
+            DefaultGenerationOptions,
+            new CspOptions { Mode = ObjectiveMode.WeightedUtility, WeightedMaxNodes = 50_000 });
+
+        var result = solver.Solve(input, matrix, candidates, indices, initialIncumbent: null, weighted: weighted);
+
+        result.Schedule.Should().NotBeNull();
+        result.Statistics.DiversityCapLevel.Should().Be(DiversityCapLevel.Personalized);
+        var byId = candidates.ToDictionary(c => c.Id);
+        CountOptionalInGroup(result.Schedule!, byId, new HashSet<long> { 1L }, "Architecture")
+            .Should().BeLessThanOrEqualTo(1, "Architecture is not loved by a Nature-only traveler, so at most 1 bridge may be chosen");
     }
 
     private sealed class StaticMatrixProvider(RouteDurationMatrix matrix) : IRouteDurationProvider

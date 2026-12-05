@@ -55,6 +55,8 @@ public sealed class SchedulingGenerationOptions
 
     public CspOptions Csp { get; init; } = new();
 
+    public DiversityCapOptions DiversityCaps { get; init; } = new();
+
     public int EffectiveMaxMatrixCandidates => MaxMatrixCandidates >= MinimumMaxMatrixCandidates
         ? MaxMatrixCandidates
         : DefaultMaxMatrixCandidates;
