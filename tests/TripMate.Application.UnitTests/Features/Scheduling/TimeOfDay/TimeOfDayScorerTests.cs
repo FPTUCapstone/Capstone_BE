@@ -63,4 +63,30 @@ public sealed class TimeOfDayScorerTests
         TimeOfDayScorer.Score(new TimeOnly(15, 0), Mountain).Should().Be(0);
         TimeOfDayScorer.Reason(new TimeOnly(15, 0), Mountain).Should().BeNull();
     }
+
+    [Theory]
+    [InlineData("Beach", "Bãi biển")]
+    [InlineData("Beach", "Biển")]
+    public void SunriseAndSunset_VietnameseBeachNamesMatchCanonicalCategory(string canonical, string localized)
+    {
+        var english = Beach with { CategoryName = canonical, Tags = [], ScenicScore = 5m };
+        var vietnamese = english with { CategoryName = localized };
+
+        TimeOfDayScorer.Score(new TimeOnly(5, 0), vietnamese).Should().Be(TimeOfDayScorer.Score(new TimeOnly(5, 0), english));
+        TimeOfDayScorer.Reason(new TimeOnly(5, 0), vietnamese).Should().Be(TimeOfDayScorer.Reason(new TimeOnly(5, 0), english));
+        TimeOfDayScorer.Score(new TimeOnly(17, 0), vietnamese).Should().Be(TimeOfDayScorer.Score(new TimeOnly(17, 0), english));
+    }
+
+    [Theory]
+    [InlineData("Nature", "Thiên nhiên")]
+    [InlineData("Natural attraction", "Điểm tham quan tự nhiên")]
+    [InlineData("Natural attraction", "Điểm tham quan thiên nhiên")]
+    public void CoolMorning_VietnameseNatureNamesMatchCanonicalCategory(string canonical, string localized)
+    {
+        var english = Mountain with { CategoryName = canonical, IndoorOutdoor = IndoorOutdoorType.Indoor };
+        var vietnamese = english with { CategoryName = localized };
+
+        TimeOfDayScorer.Score(new TimeOnly(8, 0), vietnamese).Should().Be(TimeOfDayScorer.Score(new TimeOnly(8, 0), english));
+        TimeOfDayScorer.Reason(new TimeOnly(8, 0), vietnamese).Should().Be(TimeOfDayScorer.Reason(new TimeOnly(8, 0), english));
+    }
 }
