@@ -26,6 +26,19 @@ public interface IApplicationDbContext
     bool HasActiveTransaction => false;
     Task AcquireChatGroupLockAsync(long groupId, CancellationToken ct) => throw new NotSupportedException("Chat group transaction locking is required.");
 
+    /// <summary>Takes an UPDLOCK/HOLDLOCK on the given Booking row for the lifetime of the
+    /// current transaction, so a concurrent writer of the same row (e.g. a payment webhook)
+    /// cannot commit a conflicting change until this transaction finishes — closes the gap where
+    /// a plain re-read inside a SERIALIZABLE transaction still lets two non-conflicting writers
+    /// (one that only reads+inserts elsewhere, one that updates the Booking) both commit.</summary>
+    Task AcquireBookingLockAsync(long bookingId, CancellationToken ct) => throw new NotSupportedException("Booking transaction locking is required.");
+
+    /// <summary>Refreshes an already-tracked Booking's property values from the database. A plain
+    /// re-query for the same id returns the same tracked instance via EF Core's identity
+    /// resolution without updating its properties — this is required to actually observe a
+    /// concurrent writer's committed change on an entity this context already tracks.</summary>
+    Task ReloadBookingAsync(Booking booking, CancellationToken ct) => throw new NotSupportedException("Booking reload is required.");
+
     DbSet<ChatGroup> ChatGroups { get; }
     DbSet<ChatGroupMember> ChatGroupMembers { get; }
     DbSet<ChatGroupMessage> ChatGroupMessages { get; }

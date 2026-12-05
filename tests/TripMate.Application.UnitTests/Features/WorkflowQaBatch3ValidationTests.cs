@@ -1,5 +1,7 @@
 using FluentAssertions;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Authentication.PasswordReset;
 using TripMate.Application.Features.Authentication.Register;
@@ -48,7 +50,11 @@ public sealed class WorkflowQaBatch3ValidationTests
             db,
             new FakeCurrentUserService { UserId = 10, Role = nameof(UserRole.Traveler) },
             new UnusedCompletionProcessor(),
-            new UnusedPaymentGateway());
+            new UnusedPaymentGateway(),
+            new FakeOperatorPaymentGatewayFactory(),
+            new FakePaymentCredentialProtector(),
+            new PaymentOptions(),
+            NullLogger<CancelPaymentLinkCommandHandler>.Instance);
 
         var result = await handler.Handle(new CancelPaymentLinkCommand(0), CancellationToken.None);
 
