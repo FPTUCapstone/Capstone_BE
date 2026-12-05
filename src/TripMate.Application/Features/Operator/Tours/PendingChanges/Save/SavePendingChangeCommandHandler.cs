@@ -148,6 +148,24 @@ public sealed class SavePendingChangeCommandHandler(
                     "One or more selected destinations are unavailable.");
             }
 
+            if (request.CategoryId is { } categoryId
+                && !await dbContext.PoiCategories.AsNoTracking().AnyAsync(
+                    category => category.Id == categoryId, transactionCancellationToken))
+            {
+                return Result.Failure<PendingChangeSavedResponse>(
+                    OperatorTourErrorCodes.CategoryNotFound, "The selected category is unavailable.");
+            }
+
+            long[] poiIds = request.ItineraryItems.Select(item => item.PoiId).Distinct().ToArray();
+            int activePoiCount = await dbContext.PointsOfInterest.AsNoTracking().CountAsync(
+                poi => poiIds.Contains(poi.Id) && poi.Status == PointOfInterestStatus.Active,
+                transactionCancellationToken);
+            if (activePoiCount != poiIds.Length)
+            {
+                return Result.Failure<PendingChangeSavedResponse>(
+                    OperatorTourErrorCodes.PoiNotFound, "One or more selected points of interest are unavailable.");
+            }
+
             string destinationIdsJson = PendingChangePayload.SerializeDestinationIds(request.DestinationIds);
             string itineraryItemsJson = PendingChangePayload.SerializeItineraryItems(request.ItineraryItems);
             string schedulesJson = PendingChangePayload.SerializeSchedules(effectiveSchedules);
