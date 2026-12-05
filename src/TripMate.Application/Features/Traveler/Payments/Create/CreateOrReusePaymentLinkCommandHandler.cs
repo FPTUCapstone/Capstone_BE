@@ -233,6 +233,27 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        // The booking was read by ResolveGatewayAsync before this transaction opened — a
+        // concurrent webhook could have confirmed or cancelled it in between. Re-querying alone
+        // is not enough: this same booking instance is already tracked by this DbContext (it
+        // came from ResolveGatewayAsync on the same context), so EF Core's identity resolution
+        // hands back the *same, stale* in-memory object on a plain re-query instead of the row
+        // SQL Server just returned — an explicit ReloadAsync is required to actually refresh its
+        // property values. Nor is a plain re-read enough on its own for the race itself: if this
+        // path only reads the booking and writes elsewhere (the "reuse an existing link" branch
+        // touches no rows at all), there is no write-write conflict for SQL Server to serialize
+        // against, so a concurrent webhook's own Booking UPDATE can still commit on either side
+        // of this read without ever blocking it. Taking the UPDLOCK/HOLDLOCK explicitly forces
+        // exactly that conflict — this call blocks until any already-committed concurrent writer
+        // has finished, and holds the lock until this transaction ends.
+        await dbContext.AcquireBookingLockAsync(booking.Id, cancellationToken);
+        await dbContext.ReloadBookingAsync(booking, cancellationToken);
+        if (booking.Status != BookingStatus.PendingPayment || booking.PaymentStatus == PaymentStatus.Paid)
+        {
+            return Result.Failure<PaymentLinkClaim>(
+                PaymentErrorCodes.PaymentBookingNotEligible, "The booking is not eligible for payment.");
+        }
+
         // Expiry is checked inside the tx so its save is atomic with other booking state changes.
         if (booking.PaymentExpiresAtUtc.HasValue && booking.PaymentExpiresAtUtc.Value <= now)
         {
