@@ -69,6 +69,27 @@ public sealed class SubmitPendingChangeCommandHandler(
                     "departure schedule are required.");
             }
 
+            // The stored draft could have been valid when last Saved, but its referenced
+            // category/POI may have since been deleted or deactivated — re-check freshness here
+            // rather than letting a stale FK survive through to Approve.
+            if (changeSet.CategoryId != 0 && !await dbContext.PoiCategories.AsNoTracking().AnyAsync(
+                    category => category.Id == changeSet.CategoryId, transactionCancellationToken))
+            {
+                return Result.Failure<PendingChangeSubmittedResponse>(
+                    OperatorTourErrorCodes.CategoryNotFound, "The selected category is unavailable.");
+            }
+
+            long[] poiIds = PendingChangePayload.DeserializeItineraryItems(changeSet.ItineraryItemsJson)
+                .Select(item => item.PoiId).Distinct().ToArray();
+            int activePoiCount = await dbContext.PointsOfInterest.AsNoTracking().CountAsync(
+                poi => poiIds.Contains(poi.Id) && poi.Status == PointOfInterestStatus.Active,
+                transactionCancellationToken);
+            if (activePoiCount != poiIds.Length)
+            {
+                return Result.Failure<PendingChangeSubmittedResponse>(
+                    OperatorTourErrorCodes.PoiNotFound, "One or more selected points of interest are unavailable.");
+            }
+
             // spec §6.4 step 2: BR-61 is re-validated as part of submit's completeness check,
             // against the live tour's CURRENT ReservedCapacity — bookings may have been made
             // between save and submit, so the capacity check at save time is not sufficient.
