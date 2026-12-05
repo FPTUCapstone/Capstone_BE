@@ -97,6 +97,7 @@ internal sealed class GetLatestTourRecommendationsQueryHandler(
                     {
                         log.TourId,
                         log.SimilarityScore,
+                        log.MatchingReasonsJson,
                         log.Tour.Title,
                         log.Tour.BasePrice,
                         log.Tour.DurationDays,
@@ -187,7 +188,7 @@ internal sealed class GetLatestTourRecommendationsQueryHandler(
                         thumbnails.GetValueOrDefault(row.TourId),
                         TripReviewAggregateDto.Round(row.RawAverage)),
                     row.SimilarityScore,
-                    []);
+                    TourRecommendationLog.DeserializeMatchingReasons(row.MatchingReasonsJson));
             }).ToArray();
 
             return Result.Success(new TourRecommendationPageDto(
