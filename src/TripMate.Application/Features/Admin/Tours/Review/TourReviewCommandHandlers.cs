@@ -21,6 +21,8 @@ public sealed class ApproveTourCommandHandler(IApplicationDbContext dbContext, I
     {
         var access = AuthorizeStaff();
         if (access is not null) return access;
+        if (!await StaffReviewAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
+            return Result.Failure<TourReviewResponse>(OperatorTourErrorCodes.AdminAccessRequired, "Staff access is required.");
 
         if (request.Checklist is null ||
             !request.Checklist.ContentCompleteness ||
@@ -172,6 +174,8 @@ public sealed class RejectTourCommandHandler(IApplicationDbContext dbContext, IC
     public async Task<Result<TourReviewResponse>> Handle(RejectTourCommand request, CancellationToken cancellationToken)
     {
         if (currentUser.UserId is null || currentUser.Role != nameof(UserRole.Staff))
+            return Result.Failure<TourReviewResponse>(OperatorTourErrorCodes.AdminAccessRequired, "Staff access is required.");
+        if (!await StaffReviewAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
             return Result.Failure<TourReviewResponse>(OperatorTourErrorCodes.AdminAccessRequired, "Staff access is required.");
         if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > Tour.RejectionReasonMaxLength)
             return Result.Failure<TourReviewResponse>(OperatorTourErrorCodes.RejectionReasonInvalid, "A rejection reason of at most 500 characters is required.");

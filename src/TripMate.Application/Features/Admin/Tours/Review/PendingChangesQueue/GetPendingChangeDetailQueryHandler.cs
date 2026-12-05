@@ -17,7 +17,7 @@ public sealed class GetPendingChangeDetailQueryHandler(IApplicationDbContext dbC
     public async Task<Result<GetCurrentPendingChangeResponse>> Handle(
         GetPendingChangeDetailQuery request, CancellationToken cancellationToken)
     {
-        if (!await TourReviewReadAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
+        if (!await StaffReviewAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
         {
             return Result.Failure<GetCurrentPendingChangeResponse>(
                 OperatorTourErrorCodes.AdminAccessRequired, "Active Staff access is required.");

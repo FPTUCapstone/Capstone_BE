@@ -98,6 +98,7 @@ public sealed class ApproveTourEndpointTests
     public async Task Post_WhenTourDoesNotExist_ReturnsNotFound()
     {
         await using var factory = new TripMateApiFactory();
+        await SeedActiveStaffAsync(factory, 10);
         using var client = factory.CreateAuthenticatedClient(10, UserRole.Staff);
 
         var response = await client.PostAsJsonAsync(
@@ -118,6 +119,7 @@ public sealed class ApproveTourEndpointTests
     {
         await using var factory = new TripMateApiFactory();
         var tourId = await SeedTourAsync(factory, nonPendingStatus);
+        await SeedActiveStaffAsync(factory, 10);
         using var client = factory.CreateAuthenticatedClient(10, UserRole.Staff);
 
         var response = await client.PostAsJsonAsync(
@@ -136,6 +138,7 @@ public sealed class ApproveTourEndpointTests
     {
         await using var factory = new TripMateApiFactory();
         var tourId = await SeedTourAsync(factory, TourStatus.Pending);
+        await SeedActiveStaffAsync(factory, 10);
         using var client = factory.CreateAuthenticatedClient(10, UserRole.Staff);
 
         var response = await client.PostAsJsonAsync(
@@ -169,6 +172,7 @@ public sealed class ApproveTourEndpointTests
     {
         await using var factory = new TripMateApiFactory();
         var tourId = await SeedTourAsync(factory, TourStatus.Pending);
+        await SeedActiveStaffAsync(factory, 10);
         using var client = factory.CreateAuthenticatedClient(10, UserRole.Staff);
 
         var checklist = new TourReviewChecklistDto(
@@ -203,6 +207,7 @@ public sealed class ApproveTourEndpointTests
     {
         await using var factory = new TripMateApiFactory();
         var tourId = await SeedTourAsync(factory, TourStatus.Pending);
+        await SeedActiveStaffAsync(factory, 10);
         using var client = factory.CreateAuthenticatedClient(10, UserRole.Staff);
 
         var longNote = new string('x', 1001);
@@ -229,6 +234,7 @@ public sealed class ApproveTourEndpointTests
 
         // Staff approves the tour with valid checklist and internal review note
         const string internalNote = "All 5 review criteria verified. Approved for launch.";
+        await SeedActiveStaffAsync(factory, staffId);
         using var staffClient = factory.CreateAuthenticatedClient(staffId, UserRole.Staff);
 
         var approveResponse = await staffClient.PostAsJsonAsync(
@@ -292,6 +298,7 @@ public sealed class ApproveTourEndpointTests
     {
         await using var factory = new TripMateApiFactory();
         var tourId = await SeedTourAsync(factory, TourStatus.Pending);
+        await SeedActiveStaffAsync(factory, 11);
         using var client = factory.CreateAuthenticatedClient(11, UserRole.Staff);
 
         var first = await client.PostAsJsonAsync($"/api/v1/admin/tours/{tourId}/approve", new { checklist = ValidChecklist });
@@ -312,6 +319,7 @@ public sealed class ApproveTourEndpointTests
         var failingInterceptor = new FailOnTourApprovalSaveInterceptor();
         await using var factory = new TripMateApiFactory(saveChangesInterceptor: failingInterceptor);
         var tourId = await SeedTourAsync(factory, TourStatus.Pending);
+        await SeedActiveStaffAsync(factory, 12);
         using var client = factory.CreateAuthenticatedClient(12, UserRole.Staff);
 
         var response = await client.PostAsJsonAsync(
@@ -355,6 +363,28 @@ public sealed class ApproveTourEndpointTests
             return ValueTask.FromResult(result);
         }
     }
+
+    private static Task SeedActiveStaffAsync(TripMateApiFactory factory, long staffId) =>
+        factory.WithDbContextAsync(async db =>
+        {
+            if (await db.Users.FindAsync(staffId) is null)
+            {
+                var now = DateTimeOffset.UtcNow;
+                db.Users.Add(new User
+                {
+                    Id = staffId,
+                    Email = $"staff-{staffId}@test.local",
+                    FullName = "Staff Reviewer",
+                    Role = UserRole.Staff,
+                    Status = AccountStatus.Active,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now,
+                });
+                await db.SaveChangesAsync();
+            }
+
+            return true;
+        });
 
     private static Task<long> SeedTourAsync(TripMateApiFactory factory, TourStatus desiredStatus) =>
         factory.WithDbContextAsync(async db =>

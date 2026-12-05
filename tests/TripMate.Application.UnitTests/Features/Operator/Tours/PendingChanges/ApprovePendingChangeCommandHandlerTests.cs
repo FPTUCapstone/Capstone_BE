@@ -260,10 +260,25 @@ public sealed class ApprovePendingChangeCommandHandlerTests
     }
 
     private static ApprovePendingChangeCommandHandler BuildHandler(
-        TestDbContext db, string role = nameof(UserRole.Staff), long actingUserId = 500, TimeSpan? clockOffset = null) =>
-        new(db, new FakeCurrentUserService { UserId = actingUserId, Role = role },
+        TestDbContext db, string role = nameof(UserRole.Staff), long actingUserId = 500, TimeSpan? clockOffset = null)
+    {
+        if (role == nameof(UserRole.Staff) && db.Users.Find(actingUserId) is null)
+        {
+            db.Users.Add(new User
+            {
+                Id = actingUserId,
+                Email = $"{actingUserId}@staff.test.local",
+                FullName = "Staff Reviewer",
+                Role = UserRole.Staff,
+                Status = AccountStatus.Active,
+            });
+            db.SaveChanges();
+        }
+
+        return new(db, new FakeCurrentUserService { UserId = actingUserId, Role = role },
             new FakeDateTimeProvider { UtcNow = Now.AddHours(3) + (clockOffset ?? TimeSpan.Zero) },
             NullLogger<ApprovePendingChangeCommandHandler>.Instance);
+    }
 
     private static async Task<(User Actor, Tour Tour)> SeedApprovedTourAsync(
         TestDbContext db, bool publish = false, bool extraFutureSchedule = false)
