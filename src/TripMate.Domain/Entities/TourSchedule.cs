@@ -154,6 +154,14 @@ public class TourSchedule : BaseEntity
         ReservedCapacity -= participantCount;
     }
 
+    /// <summary>BR-154: bookings and payments close 72 hours before departure.</summary>
+    public static readonly TimeSpan BookingCutoffBeforeDeparture = TimeSpan.FromHours(72);
+
+    public DateTimeOffset BookingCutoffAtUtc => StartAtUtc - BookingCutoffBeforeDeparture;
+
+    public bool IsWithinBookingCutoff(DateTimeOffset nowUtc) =>
+        nowUtc.ToUniversalTime() >= BookingCutoffAtUtc;
+
     public bool IsOpenForBooking(DateTimeOffset nowUtc) =>
         Status == TourScheduleStatus.Scheduled &&
         (!RegistrationDeadlineAtUtc.HasValue || nowUtc < RegistrationDeadlineAtUtc.Value) &&

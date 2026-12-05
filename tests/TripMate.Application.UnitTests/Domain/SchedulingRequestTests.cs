@@ -69,6 +69,41 @@ public class SchedulingRequestTests
         action.Should().Throw<ArgumentException>();
     }
 
+    [Theory]
+    [InlineData(960, true)]
+    [InlineData(961, false)]
+    public void Create_AcceptsTripsOfAtMostSixteenHours(int availableMinutes, bool accepted)
+    {
+        var action = () => SchedulingRequest.Create(
+            travelerUserId: 42,
+            Guid.NewGuid(),
+            requestHash: new string('a', 64),
+            startAtUtc: DateTimeOffset.UtcNow,
+            timeZoneId: "Asia/Ho_Chi_Minh",
+            startLatitude: 16.0544m,
+            startLongitude: 108.2022m,
+            explorationLatitude: 16.0471m,
+            explorationLongitude: 108.2068m,
+            endPointOfInterestId: null,
+            returnToStart: true,
+            availableMinutes: availableMinutes,
+            transportMode: TransportMode.Motorbike,
+            searchRadiusKm: 10m,
+            budgetVnd: null,
+            mandatoryPoiIdsJson: "[]",
+            restPreference: RestPreference.Auto,
+            requestedAtUtc: DateTimeOffset.UtcNow);
+
+        if (accepted)
+        {
+            action.Should().NotThrow();
+        }
+        else
+        {
+            action.Should().Throw<ArgumentOutOfRangeException>();
+        }
+    }
+
     [Fact]
     public void ClaimGeneration_FromPending_AssignsOwnerLeaseAndFirstAttempt()
     {

@@ -173,9 +173,43 @@ public sealed class PaymentCompletionProcessor(
                     transaction.RecordLateGatewayNotification(gatewayRef, rawResponse, now);
                 }
 
-                // Decision 6 & 8: If booking is still eligible (PendingPayment and not expired), confirm it.
-                // If booking has already expired, keep booking Expired and do not reinstate.
-                if (acceptedPayment && booking.Status == BookingStatus.PendingPayment)
+                // Decision 6 & 8: If booking is still eligible, transition according to installment type.
+                // If booking has already expired or been cancelled, keep terminal and do not reinstate.
+                if (acceptedPayment && transaction.InstallmentType == PaymentInstallmentType.Deposit
+                    && booking.Status == BookingStatus.PendingPayment)
+                {
+                    if (booking.IsPaymentDeadlineReached(now)
+                        || (booking.BalanceDueAtUtc.HasValue && now >= booking.BalanceDueAtUtc.Value))
+                    {
+                        DateTimeOffset expireStamp = booking.PaymentExpiresAtUtc.HasValue && booking.PaymentExpiresAtUtc.Value > now
+                            ? booking.PaymentExpiresAtUtc.Value
+                            : now;
+                        await BookingExpiryEffects.ExpireAsync(dbContext, booking, expireStamp, cancellationToken);
+                    }
+                    else if (booking.MarkDepositPaid(transaction.Amount, now))
+                    {
+                        // D5: deposit reserves seats without issuing e-ticket QR or BookedTour itinerary.
+                        AddDepositConfirmationNotice(booking, booking.TravelerUserId, now);
+                        if (operatorUserId is > 0)
+                            AddDepositConfirmationNotice(booking, operatorUserId.Value, now);
+                        statusChanged = true;
+                    }
+                }
+                else if (acceptedPayment && transaction.InstallmentType == PaymentInstallmentType.Balance
+                    && booking.Status == BookingStatus.DepositPaid)
+                {
+                    if (booking.MarkBalancePaid(transaction.Amount, now))
+                    {
+                        booking.IssueTicket(now);
+                        AddConfirmationNotice(booking, booking.TravelerUserId, now);
+                        if (operatorUserId is > 0)
+                            AddConfirmationNotice(booking, operatorUserId.Value, now);
+                        statusChanged = true;
+                        await MaterializeBookedTourItineraryAsync(
+                            booking, now, cancellationToken);
+                    }
+                }
+                else if (acceptedPayment && booking.Status == BookingStatus.PendingPayment)
                 {
                     if (booking.IsPaymentDeadlineReached(verifiedPaidAtUtc ?? now))
                     {
@@ -234,6 +268,24 @@ public sealed class PaymentCompletionProcessor(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success(new PaymentCompletionResult(transaction, booking, statusChanged));
+    }
+
+    private void AddDepositConfirmationNotice(Booking booking, long recipientId, DateTimeOffset now)
+    {
+        string dueText = booking.BalanceDueAtUtc.HasValue
+            ? booking.BalanceDueAtUtc.Value.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
+            : string.Empty;
+        dbContext.Notifications.Add(new Notification
+        {
+            UserId = recipientId,
+            Channel = NotificationChannel.InApp,
+            Type = Notification.DepositConfirmedType,
+            Title = "Đã xác nhận đặt cọc",
+            Body = $"Đơn {booking.BookingCode} đã thanh toán cọc {booking.PaidAmount:N0} đ. Số dư còn lại {booking.BalanceAmount:N0} đ cần tất toán trước {dueText}.",
+            RelatedEntityType = Notification.BookingRelatedEntityType,
+            RelatedEntityId = booking.Id,
+            CreatedAtUtc = now,
+        });
     }
 
     private void AddConfirmationNotice(Booking booking, long recipientId, DateTimeOffset now)

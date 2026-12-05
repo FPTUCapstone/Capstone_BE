@@ -1245,7 +1245,7 @@ CREATE TABLE commerce.Bookings (
     discount_amount                               DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (discount_amount >= 0),
     total_amount                                    DECIMAL(12,2) NOT NULL CHECK (total_amount >= 0),
     status                                             VARCHAR(14) NOT NULL DEFAULT 'PendingPayment'
-        CONSTRAINT CK_Bookings_Status CHECK (status IN ('PendingPayment','Confirmed','Cancelled','Completed','Expired','Interrupted')),
+        CONSTRAINT CK_Bookings_Status CHECK (status IN ('PendingPayment','DepositPaid','Confirmed','Cancelled','Completed','Expired','Interrupted')),
     payment_status                                        VARCHAR(16) NOT NULL DEFAULT 'Unpaid'
         CHECK (payment_status IN ('Unpaid','Paid','Refunded','PartiallyRefunded')),
     booked_at                                                DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),

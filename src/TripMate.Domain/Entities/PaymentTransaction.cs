@@ -32,6 +32,8 @@ public class PaymentTransaction : BaseEntity
 
     public string TransactionType { get; private set; } = TypePayment;
 
+    public PaymentInstallmentType InstallmentType { get; private set; } = PaymentInstallmentType.Full;
+
     public PaymentTransactionStatus Status { get; private set; }
 
     public long OrderCode { get; private set; }
@@ -84,7 +86,8 @@ public class PaymentTransaction : BaseEntity
         string? checkoutUrl = null,
         string? paymentLinkId = null,
         string? qrCode = null,
-        string currency = DefaultCurrency)
+        string currency = DefaultCurrency,
+        PaymentInstallmentType installmentType = PaymentInstallmentType.Full)
     {
         if (bookingId <= 0) throw new ArgumentOutOfRangeException(nameof(bookingId));
         if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
@@ -97,6 +100,7 @@ public class PaymentTransaction : BaseEntity
             Amount = amount,
             Currency = string.IsNullOrWhiteSpace(currency) ? DefaultCurrency : currency.Trim().ToUpperInvariant(),
             TransactionType = TypePayment,
+            InstallmentType = installmentType,
             Status = PaymentTransactionStatus.Pending,
             OrderCode = orderCode,
             PaymentLinkId = paymentLinkId?.Trim(),

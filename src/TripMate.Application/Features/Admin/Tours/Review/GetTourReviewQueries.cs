@@ -49,15 +49,6 @@ public sealed class GetTourReviewQueueQueryValidator : AbstractValidator<GetTour
     }
 }
 
-internal static class TourReviewReadAccess
-{
-    public static Task<bool> IsActiveStaffAsync(IApplicationDbContext db, ICurrentUserService user, CancellationToken ct) =>
-        user.UserId.HasValue && user.Role == nameof(UserRole.Staff)
-            ? db.Users.AsNoTracking().AnyAsync(account => account.Id == user.UserId.Value
-                && account.Role == UserRole.Staff && account.Status == AccountStatus.Active, ct)
-            : Task.FromResult(false);
-}
-
 internal static class TourReviewKeyword
 {
     public const string LikeEscape = "\\";
@@ -81,7 +72,7 @@ public sealed class GetTourReviewQueueQueryHandler(IApplicationDbContext db, ICu
 {
     public async Task<Result<TourReviewQueueResponse>> Handle(GetTourReviewQueueQuery request, CancellationToken cancellationToken)
     {
-        if (!await TourReviewReadAccess.IsActiveStaffAsync(db, user, cancellationToken))
+        if (!await StaffReviewAccess.IsActiveStaffAsync(db, user, cancellationToken))
             return Result.Failure<TourReviewQueueResponse>(OperatorTourErrorCodes.AdminAccessRequired, "Active Staff access is required.");
         var pending = db.Tours.AsNoTracking().Where(tour => tour.Status == TourStatus.Pending);
         var pattern = TourReviewKeyword.ToLikePattern(request.Keyword);
@@ -122,7 +113,7 @@ public sealed class GetTourReviewDetailQueryHandler(
 {
     public async Task<Result<OperatorTourDetailDto>> Handle(GetTourReviewDetailQuery request, CancellationToken cancellationToken)
     {
-        if (!await TourReviewReadAccess.IsActiveStaffAsync(db, user, cancellationToken))
+        if (!await StaffReviewAccess.IsActiveStaffAsync(db, user, cancellationToken))
             return Result.Failure<OperatorTourDetailDto>(OperatorTourErrorCodes.AdminAccessRequired, "Active Staff access is required.");
         var result = await new GetOperatorTourQueryHandler(db, user, clock, warningService).ReadDetailAsync(request.TourId, null, cancellationToken);
         return result.IsSuccess ? Result.Success(result.Value with { CanSubmitForReview = false }) : result;

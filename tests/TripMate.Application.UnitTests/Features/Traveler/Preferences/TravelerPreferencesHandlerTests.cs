@@ -19,7 +19,7 @@ public sealed class TravelerPreferencesHandlerTests
     private static readonly DateTimeOffset Now = new(2026, 10, 13, 6, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task GetOptions_ReturnsTheFixedInterestContractRegardlessOfPoiData()
+    public async Task GetOptions_ReturnsEveryDatabaseTagWithStableLegacyKeysAndVietnameseLabels()
     {
         await using var db = CreateDbContext();
         var travelerId = await SeedTravelerAsync(db);
@@ -29,7 +29,7 @@ public sealed class TravelerPreferencesHandlerTests
             PoiCategory.Create("Hotel", null),
             PoiCategory.Create("Restaurant", null),
             PoiCategory.Create("Vehicle Rental", null));
-        db.Tags.AddRange(Tag.Create("street food"), Tag.Create("BEACH"));
+        db.Tags.AddRange(Tag.Create("Hải sản"), Tag.Create("Biển"), Tag.Create("Cơm"), Tag.Create("Ăn vặt"), Tag.Create("Nhậu"));
         await db.SaveChangesAsync();
 
         var result = await new GetTravelerPreferenceOptionsQueryHandler(db)
@@ -37,8 +37,9 @@ public sealed class TravelerPreferencesHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Interests.Select(option => option.Key).Should().Equal(
-            "adventure", "architecture", "beach", "culinary", "culture", "heritage",
-            "history", "museum", "nature", "photography", "relaxation", "shopping");
+            "beach", "Cơm", "Hải sản", "Nhậu", "Ăn vặt");
+        result.Value.Interests.Should().OnlyContain(option => option.Source == "Tag");
+        result.Value.Interests.Single(option => option.Key == "beach").Label.Should().Be("Biển");
         result.Value.PreferredTransportModes.Should().Equal("Walking", "Motorbike", "Car", "PublicTransit");
         result.Value.TravelPaces.Should().Equal("Relaxed", "Moderate", "Fast");
         result.Value.RiskTolerances.Should().Equal("Low", "Medium", "High");
@@ -46,7 +47,7 @@ public sealed class TravelerPreferencesHandlerTests
     }
 
     [Fact]
-    public async Task GetOptions_WithNoPoiData_StillReturnsTheFixedInterestContract()
+    public async Task GetOptions_WithNoTags_ReturnsNoSelectableInterests()
     {
         await using var db = CreateDbContext();
         var travelerId = await SeedTravelerAsync(db);
@@ -55,9 +56,7 @@ public sealed class TravelerPreferencesHandlerTests
             .Handle(new GetTravelerPreferenceOptionsQuery(travelerId), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Interests.Select(option => option.Key).Should().Equal(
-            "adventure", "architecture", "beach", "culinary", "culture", "heritage",
-            "history", "museum", "nature", "photography", "relaxation", "shopping");
+        result.Value.Interests.Should().BeEmpty();
     }
 
     [Fact]
@@ -117,7 +116,7 @@ public sealed class TravelerPreferencesHandlerTests
         await using var db = CreateDbContext();
         var travelerId = await SeedTravelerAsync(db);
         db.PoiCategories.Add(PoiCategory.Create("Beach", null));
-        db.Tags.Add(Tag.Create("Street food"));
+        db.Tags.AddRange(Tag.Create("Biển"), Tag.Create("Ẩm thực"));
         await db.SaveChangesAsync();
 
         var result = await CreateUpdateHandler(db).Handle(
@@ -199,7 +198,7 @@ public sealed class TravelerPreferencesHandlerTests
     {
         await using var db = CreateDbContext();
         var travelerId = await SeedTravelerAsync(db);
-        db.PoiCategories.Add(PoiCategory.Create("Beach", null));
+        db.Tags.Add(Tag.Create("Biển"));
         await db.SaveChangesAsync();
 
         var result = await CreateUpdateHandler(db).Handle(
@@ -250,6 +249,7 @@ public sealed class TravelerPreferencesHandlerTests
         var travelerId = await SeedTravelerAsync(db);
         var category = PoiCategory.Create("nature", null);
         db.PoiCategories.Add(category);
+        db.Tags.Add(Tag.Create("Thiên nhiên"));
         await db.SaveChangesAsync();
 
         (await CreateUpdateHandler(db).Handle(
@@ -263,6 +263,78 @@ public sealed class TravelerPreferencesHandlerTests
         var tokens = TravelerPreferenceScoring.ParsePreferenceTokens(json);
 
         TravelerPreferenceScoring.CalculatePreferenceScore(poi, tokens).Should().Be(100);
+    }
+
+    [Fact]
+    public async Task Update_DetailedTagsRoundTripAndAliasesDeduplicate()
+    {
+        await using var db = CreateDbContext();
+        var travelerId = await SeedTravelerAsync(db);
+        db.Tags.AddRange(Tag.Create("Ẩm thực"), Tag.Create("Hải sản"), Tag.Create("Địa phương"));
+        await db.SaveChangesAsync();
+
+        var result = await CreateUpdateHandler(db).Handle(
+            Update(travelerId, interests: ["Ẩm thực", "CULINARY", "hai san", "địa phương", "dia phuong"]),
+            CancellationToken.None);
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Interests.Should().Equal("culinary", "Hải sản", "Địa phương");
+        var read = await new GetTravelerPreferencesQueryHandler(db)
+            .Handle(new GetTravelerPreferencesQuery(travelerId), CancellationToken.None);
+        read.Value.Interests.Should().Equal(result.Value.Interests);
+        var stored = await db.TravelerProfiles.AsNoTracking().SingleAsync();
+        var tokens = TravelerPreferenceScoring.ParsePreferenceTokens(stored.InterestTagsJson);
+        var poi = PointOfInterest.Create(PoiCategory.Create("Ẩm thực", null), "Local seafood", 16m, 108m, travelerId, Now);
+        poi.AddTag(Tag.Create("Hải sản"));
+        poi.AddTag(Tag.Create("Địa phương"));
+        TravelerPreferenceScoring.CalculatePreferenceScore(poi, tokens).Should().Be(300);
+    }
+
+    [Fact]
+    public async Task Get_PreservesLegacyKeysWhenTagsAreMissingWithoutRewritingStorage()
+    {
+        await using var db = CreateDbContext();
+        var travelerId = await SeedTravelerAsync(db);
+        var json = System.Text.Json.JsonSerializer.Serialize(TravelerPreferenceKeys.InterestKeys);
+        db.TravelerProfiles.Add(TravelerProfile.Create(travelerId, json, Now));
+        await db.SaveChangesAsync();
+        var result = await new GetTravelerPreferencesQueryHandler(db)
+            .Handle(new GetTravelerPreferencesQuery(travelerId), CancellationToken.None);
+        result.Value.Interests.Should().Equal(TravelerPreferenceKeys.InterestKeys);
+        (await db.TravelerProfiles.AsNoTracking().SingleAsync()).InterestTagsJson.Should().Be(json);
+        var update = await CreateUpdateHandler(db).Handle(Update(travelerId, interests: ["museum"]), CancellationToken.None);
+        update.ErrorCode.Should().Be(TravelerPreferenceErrors.InvalidOption);
+        (await db.TravelerProfiles.AsNoTracking().SingleAsync()).InterestTagsJson.Should().Be(json);
+    }
+
+    [Theory]
+    [InlineData("adventure", "Phiêu lưu")]
+    [InlineData("architecture", "Kiến trúc")]
+    [InlineData("beach", "Biển")]
+    [InlineData("culinary", "Ẩm thực")]
+    [InlineData("culture", "Văn hóa")]
+    [InlineData("heritage", "Di sản")]
+    [InlineData("history", "Lịch sử")]
+    [InlineData("museum", "Bảo tàng")]
+    [InlineData("nature", "Thiên nhiên")]
+    [InlineData("photography", "Chụp ảnh")]
+    [InlineData("relaxation", "Thư giãn")]
+    [InlineData("shopping", "Mua sắm")]
+    public async Task LegacyEnglishKeys_RemainStableForVietnameseDictionaryTags(string key, string name)
+    {
+        await using var db = CreateDbContext();
+        var travelerId = await SeedTravelerAsync(db);
+        db.Tags.Add(Tag.Create(name));
+        await db.SaveChangesAsync();
+        var options = await new GetTravelerPreferenceOptionsQueryHandler(db)
+            .Handle(new GetTravelerPreferenceOptionsQuery(travelerId), CancellationToken.None);
+        options.Value.Interests.Should().Equal(new InterestOptionDto(key, "Tag", name));
+        var update = await CreateUpdateHandler(db).Handle(
+            Update(travelerId, interests: [key, name]), CancellationToken.None);
+        update.IsSuccess.Should().BeTrue();
+        update.Value.Interests.Should().Equal(key);
+        var read = await new GetTravelerPreferencesQueryHandler(db)
+            .Handle(new GetTravelerPreferencesQuery(travelerId), CancellationToken.None);
+        read.Value.Interests.Should().Equal(key);
     }
 
     private static UpdateTravelerPreferencesCommandHandler CreateUpdateHandler(ApplicationDbContext db) =>

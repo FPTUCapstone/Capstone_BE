@@ -324,6 +324,23 @@ public sealed partial class OperatorTourPackageSqlServerTests
         (await db.Notifications.CountAsync(notice => notice.Type == Notification.TourPendingChangeApprovedType)).Should().Be(0);
     }
 
+    [SqlServerFact]
+    public async Task Tm82_ApprovePersistenceFailureReturnsMsg127AndKeepsPendingState()
+    {
+        var failure = new Tm82DecisionFailure(failNotification: false, asDbUpdateException: true);
+        await using var scenario = await CreateTm82ScenarioAsync(failure: failure);
+        var draft = await Tm82OpenAsync(scenario);
+        await Tm82ExpectAsync(scenario.Operator.PutAsJsonAsync(draft.Path, Tm82SaveBody(draft.Data)), HttpStatusCode.OK);
+        await Tm82ExpectAsync(scenario.Operator.PostAsync(draft.Path + "/submit", null), HttpStatusCode.OK);
+        var body = await Tm82ExpectAsync(
+            scenario.Staff.PostAsync($"/api/v1/admin/tours/pending-changes/{draft.Id}/approve", null),
+            HttpStatusCode.ServiceUnavailable);
+        body.GetRawText().Should().Contain("MSG127");
+        await using var db = scenario.Database.CreateDbContext();
+        (await db.TourPendingChangeSets.SingleAsync(row => row.Id == draft.Id)).Status.Should().Be(TourPendingChangeStatus.PendingReview);
+        (await db.AuditLogs.CountAsync(log => log.AffectedEntityId == scenario.TourId && log.ActionType == AuditActionTypes.TourPendingChangeApproved)).Should().Be(0);
+    }
+
     private static async Task<Tm82Scenario> CreateTm82ScenarioAsync(bool pastDeparture = false, bool published = true,
         SaveChangesInterceptor? failure = null)
     {
@@ -429,7 +446,7 @@ public sealed partial class OperatorTourPackageSqlServerTests
         return json.RootElement.Clone();
     }
 
-    private sealed class Tm82DecisionFailure(bool failNotification) : SaveChangesInterceptor
+    private sealed class Tm82DecisionFailure(bool failNotification, bool asDbUpdateException = false) : SaveChangesInterceptor
     {
         public int Attempts { get; private set; }
 
@@ -443,7 +460,9 @@ public sealed partial class OperatorTourPackageSqlServerTests
             if (shouldFail)
             {
                 Attempts++;
-                throw new InvalidOperationException("TM-82 injected persistence failure.");
+                throw asDbUpdateException
+                    ? new DbUpdateException("TM-82 injected persistence failure.")
+                    : new InvalidOperationException("TM-82 injected persistence failure.");
             }
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }

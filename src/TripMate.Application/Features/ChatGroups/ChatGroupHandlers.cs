@@ -13,6 +13,7 @@ public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvide
     IRequestHandler<RenameChatGroup, Result<ChatGroupConversationDto>>,
     IRequestHandler<KickChatGroupMember, Result<bool>>,
     IRequestHandler<DissolveChatGroup, Result<bool>>,
+    IRequestHandler<AddChatGroupMembers, Result<ChatGroupMembersDto>>,
     IRequestHandler<GetChatGroupMembers, Result<ChatGroupMembersDto>>,
     IRequestHandler<CreateChatGroup, Result<ChatGroupConversationDto>>,
     IRequestHandler<ListChatGroups, Result<ChatGroupPage>>,
@@ -276,6 +277,63 @@ public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvide
             return Result.Success(Receipt(receipt));
         }, ct);
     }
+
+    public Task<Result<ChatGroupMembersDto>> Handle(AddChatGroupMembers r, CancellationToken ct) =>
+        InGroupTransaction(r.GroupId, async token =>
+        {
+            if (!await Active(r.ActorId, token)) return Forbidden<ChatGroupMembersDto>();
+            if (r.GroupId <= 0 || r.MemberUserIds is null) return Invalid<ChatGroupMembersDto>();
+            var candidateIds = r.MemberUserIds.Where(id => id > 0 && id != r.ActorId).Distinct().ToArray();
+            if (candidateIds.Length == 0 || candidateIds.Length > ChatGroup.MaxMembers)
+                return Invalid<ChatGroupMembersDto>();
+
+            var group = await Accessible(r.ActorId).Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == r.GroupId, token);
+            if (group is null) return Missing<ChatGroupMembersDto>();
+            if (group.IsClosed) return Closed<ChatGroupMembersDto>();
+
+            var existingIds = group.Members.Select(m => m.UserId).ToHashSet();
+            var toAdd = candidateIds.Where(id => !existingIds.Contains(id)).ToArray();
+            if (group.Members.Count + toAdd.Length > ChatGroup.MaxMembers)
+                return Result.Failure<ChatGroupMembersDto>(ChatGroupErrors.Conflict, $"A chat group cannot exceed {ChatGroup.MaxMembers} members.");
+
+            if (toAdd.Length > 0)
+            {
+                var activeCount = await db.Users.AsNoTracking()
+                    .CountAsync(u => toAdd.Contains(u.Id) && u.Status == AccountStatus.Active, token);
+                if (activeCount != toAdd.Length) return Invalid<ChatGroupMembersDto>();
+
+                var acceptedFriendCount = await db.Friendships.AsNoTracking()
+                    .CountAsync(f => f.Status == Friendship.Accepted
+                        && ((f.LowerUserId == r.ActorId && toAdd.Contains(f.UpperUserId))
+                            || (f.UpperUserId == r.ActorId && toAdd.Contains(f.LowerUserId))), token);
+                if (acceptedFriendCount != toAdd.Length)
+                    return Result.Failure<ChatGroupMembersDto>(ChatGroupErrors.Forbidden, "You can only add accepted friends to this chat group.");
+
+                var added = group.AddMembers(r.ActorId, toAdd);
+                foreach (var member in added) db.ChatGroupMembers.Add(member);
+                await db.SaveChangesAsync(token);
+            }
+
+            var updatedMembers = await db.ChatGroupMembers.AsNoTracking()
+                .Include(m => m.User)
+                .Where(m => m.GroupId == r.GroupId)
+                .OrderByDescending(m => m.UserId == group.HostUserId)
+                .ThenBy(m => m.User.FullName)
+                .Select(m => new ChatGroupMemberDto(
+                    m.UserId,
+                    m.User.FullName,
+                    m.User.AvatarUrl,
+                    m.UserId == group.HostUserId,
+                    m.UserId != group.HostUserId && m.User.Status == AccountStatus.Active))
+                .ToListAsync(token);
+
+            return Result.Success(new ChatGroupMembersDto(
+                group.Id,
+                group.GroupName,
+                updatedMembers.Count,
+                updatedMembers,
+                group.IsClosed));
+        }, ct);
 
     private static ChatGroupLeaveReceipt Receipt(ChatGroupLeaveOperation operation) => new(operation.GroupId,
         ChatGroupLeaveOperation.LeftStatus, operation.NewHostUserId, operation.LeftAtUtc);

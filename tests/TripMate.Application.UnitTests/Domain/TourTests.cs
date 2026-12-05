@@ -398,6 +398,30 @@ public sealed class TourTests
     }
 
     [Fact]
+    public void ApplyPendingChange_KeepsAnOmittedZeroSoldScheduleWhenItsIdIsProtected()
+    {
+        var tour = NewDraft();
+        tour.SubmitForReview(Now);
+        tour.Approve(2, Now);
+        var existingSchedule = tour.Schedules.Single();
+        existingSchedule.Id = 501;
+        var newSchedule = TourSchedule.Create(
+            Now.AddDays(30), Now.AddDays(31), null, 10, Now, adultPrice: 500000m);
+
+        tour.ApplyPendingChange(
+            categoryId: 1, title: "T", description: "D", basePrice: 500000m, durationDays: 1,
+            inclusions: null, exclusions: null, highlights: null, travellerRequirements: null,
+            timeZoneId: Tour.DefaultTimeZoneId, destinationIds: [1], destinationSummary: "Da Nang",
+            cancellationPolicy: TourAuthoringTestData.NewPolicy(),
+            itineraryItems: [TourItineraryItem.Create(1, 1, 5, null, 60, null)],
+            schedules: [newSchedule], appliedAtUtc: Now.AddDays(1), protectedScheduleIds: [501]);
+
+        tour.Schedules.Should().Contain(schedule => schedule.Id == 501,
+            "a schedule referenced elsewhere is kept even when the draft omits it");
+        tour.Schedules.Should().HaveCount(2);
+    }
+
+    [Fact]
     public void ApplyPendingChange_AddsANewScheduleWithANewIdAlongsideExistingOnes()
     {
         var tour = NewDraft();

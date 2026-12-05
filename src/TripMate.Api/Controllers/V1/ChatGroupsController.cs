@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.ChatGroups;
+using TripMate.Application.Features.Messaging;
+using TripMate.Domain.Entities;
 
 namespace TripMate.Api.Controllers.V1;
 
@@ -13,13 +15,14 @@ namespace TripMate.Api.Controllers.V1;
 [Authorize]
 [Route("api/v1/chat-groups")]
 public sealed class ChatGroupsController(ISender sender, ICurrentUserService user,
-    IChatGroupNotifier notifier) : ControllerBase
+    IChatGroupNotifier notifier, IChatPushNotifier chatPush) : ControllerBase
 {
     public sealed record CreateChatGroupRequest(string? Name, long[]? MemberUserIds, Guid ClientRequestId);
     public sealed record SendChatGroupRequest(string? Content, Guid ClientMessageId);
     public sealed record LeaveChatGroupRequest(long? ReplacementHostUserId);
     public sealed record ReadChatGroupRequest(long ThroughMessageId);
     public sealed record RenameChatGroupRequest(string? Name);
+    public sealed record AddChatGroupMembersRequest(long[]? MemberUserIds);
 
     private IActionResult HandleFailure(Result result) => Problem(title: result.ErrorMessage,
         statusCode: result.ErrorCode switch
@@ -56,6 +59,16 @@ public sealed class ChatGroupsController(ISender sender, ICurrentUserService use
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 
+    [HttpPost("{id:long}/members")]
+    public async Task<IActionResult> AddMembers(long id, [FromBody] AddChatGroupMembersRequest request, CancellationToken ct)
+    {
+        if (user.UserId is not { } actor) return Unauthorized();
+        var result = await sender.Send(new AddChatGroupMembers(actor, id, request.MemberUserIds), ct);
+        if (result.IsFailure) return HandleFailure(result);
+        await notifier.NotifyAsync(id, false, CancellationToken.None);
+        return Ok(result.Value);
+    }
+
     [HttpGet("{id:long}/messages")]
     public async Task<IActionResult> Messages(long id, CancellationToken ct, [FromQuery] int limit = 50, [FromQuery] long? beforeMessageId = null)
     {
@@ -71,6 +84,18 @@ public sealed class ChatGroupsController(ISender sender, ICurrentUserService use
         var result = await sender.Send(new SendChatGroupMessage(actor, id, request.Content, request.ClientMessageId), ct);
         if (result.IsFailure) return HandleFailure(result);
         await notifier.NotifyAsync(id, true, ct);
+        var pushContext = await sender.Send(new GetChatPushRecipientsQuery(ItineraryShare.ChatGroup, id, actor), ct);
+        await chatPush.NotifyNewMessageAsync(
+            new ChatPushNotificationPayload(
+                ItineraryShare.ChatGroup,
+                id,
+                result.Value.MessageId,
+                actor,
+                result.Value.SenderName,
+                pushContext.ConversationTitle,
+                result.Value.Content,
+                pushContext.RecipientUserIds),
+            ct);
         return Ok(result.Value);
     }
 

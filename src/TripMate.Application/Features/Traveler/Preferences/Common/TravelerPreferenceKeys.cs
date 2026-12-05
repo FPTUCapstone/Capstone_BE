@@ -3,12 +3,12 @@ using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Traveler.Preferences.Common;
 
-/// <summary>Canonical option keys of UC-09 (spec §3). Keys are English and never localized.</summary>
+/// <summary>Stable legacy interest keys and non-interest option keys of UC-09.</summary>
 public static class TravelerPreferenceKeys
 {
     public const int MaxInterests = 10;
 
-    /// <summary>Stable, persisted interest keys shared by Traveler preferences and POI tagging.</summary>
+    /// <summary>Legacy English interest keys preserved when their dictionary tags are localized.</summary>
     public static readonly string[] InterestKeys =
     [
         "adventure", "architecture", "beach", "culinary", "culture", "heritage",

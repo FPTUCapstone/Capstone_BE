@@ -194,4 +194,44 @@ public class RealTimeFitProviderTests
         r6Window.Open.Should().Be(expectedOpen);
         r6Window.Close.Should().Be(ctx.Horizon);
     }
+
+    [Theory]
+    [InlineData("Beach", "Bãi biển")]
+    [InlineData("Beach", "Biển")]
+    public void VietnameseBeachCategory_HasSameSunriseAndSunsetWindowsAsCanonical(string canonical, string localized)
+    {
+        var english = CreateCandidate(canonical, IndoorOutdoorType.Indoor);
+        var vietnamese = CreateCandidate(localized, IndoorOutdoorType.Indoor);
+
+        GetWindows(english).Should().BeEquivalentTo(GetWindows(vietnamese));
+        GetWindows(vietnamese).Select(window => window.Factor).Should().Contain(1.18).And.Contain(1.20);
+    }
+
+    [Theory]
+    [InlineData("Nature", "Thiên nhiên")]
+    [InlineData("Natural attraction", "Điểm tham quan tự nhiên")]
+    [InlineData("Natural attraction", "Điểm tham quan thiên nhiên")]
+    public void VietnameseNatureCategory_HasSameCoolMorningAndNightWindowsAsCanonical(string canonical, string localized)
+    {
+        var outdoor = canonical == "Natural attraction" ? IndoorOutdoorType.Outdoor : IndoorOutdoorType.Indoor;
+        var english = CreateCandidate(canonical, outdoor);
+        var vietnamese = CreateCandidate(localized, outdoor);
+
+        GetWindows(english).Should().BeEquivalentTo(GetWindows(vietnamese));
+        GetWindows(vietnamese).Select(window => window.Factor).Should().Contain(1.10);
+        if (outdoor == IndoorOutdoorType.Outdoor)
+        {
+            GetWindows(vietnamese).Select(window => window.Factor).Should().Contain(0.30);
+        }
+    }
+
+    private static GenerationCandidate CreateCandidate(string category, IndoorOutdoorType indoorOutdoor) => new(
+        70, "Category parity", new RoutePoint(16.05m, 108.20m), 60, null, [], 1.0m, 1.0m, null, null, null,
+        CategoryName: category, IndoorOutdoor: indoorOutdoor, ScenicScore: 5m);
+
+    private static IReadOnlyList<TimeFitWindow> GetWindows(GenerationCandidate candidate)
+    {
+        var (ctx, _) = CreateContextWithCandidate(candidate, availableMinutes: 900);
+        return new RealTimeFitProvider(ctx, sunriseFactor: 0.6).GetWindows(0);
+    }
 }

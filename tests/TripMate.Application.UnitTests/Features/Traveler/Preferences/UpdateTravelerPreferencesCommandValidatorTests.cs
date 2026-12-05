@@ -123,6 +123,15 @@ public sealed class UpdateTravelerPreferencesCommandValidatorTests
         result.Errors.Should().OnlyContain(error => error.ErrorMessage == error.ErrorCode);
     }
 
+    [Fact]
+    public void Validate_BilingualAliasesAndDStroke_CountAsOneInterest()
+    {
+        var interests = Enumerable.Range(1, 8).Select(index => $"Interest {index}")
+            .Concat(["culinary", "Ẩm thực", "Địa phương", "dia phuong"])
+            .ToArray();
+        _validator.Validate(Command(interests: interests)).IsValid.Should().BeTrue();
+    }
+
     private void AssertSingleError(
         UpdateTravelerPreferencesCommand command,
         string property,
