@@ -25,7 +25,7 @@ public sealed class PersonalizationOptions
     public double Mu { get; init; } = 0.005;
 
     /// <summary>Hệ số suy giảm biên mặc định (default diminishing marginal utility factor).</summary>
-    public double GammaDefault { get; init; } = 0.7;
+    public double GammaDefault { get; init; } = 0.6;
 
     /// <summary>Hệ số suy giảm biên cho danh mục yêu thích (loved category factor).</summary>
     public double GammaLoved { get; init; } = 0.75;
@@ -168,7 +168,7 @@ public sealed class PersonalizationOptionsValidator : IValidateOptions<Personali
                     }
                     else if (!PoiCategoryNames.AllCanonical.Contains(category))
                     {
-                        failures.Add($"TagToCategory['{tag}'] contains invalid canonical category '{category}'. Must be one of the 8 canonical database POI categories.");
+                        failures.Add($"TagToCategory['{tag}'] contains invalid canonical category '{category}'. Must be one of the canonical database POI categories.");
                     }
                 }
             }
