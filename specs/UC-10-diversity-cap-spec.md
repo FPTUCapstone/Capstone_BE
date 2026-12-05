@@ -129,3 +129,23 @@ still required hard per-group limits. Decisions updated on 2026-12-05:
    - `SchedulingGeneration:Personalization:GammaDefault` is lowered from `0.7` to `0.6` (`GammaLoved` stays `0.75`).
    - `PersonalizationFeatureBuilder` scoring remains unchanged (D7); `TimeFit:MiddayEnd = 16:00:00` is retained from
      2026-12-04.
+
+## Addendum (2026-12-05, Part 2): Per-category TimeFit good/avoid windows
+
+Recorded in [ADR-004](../docs/adr/ADR-004-category-timefit-windows.md). To prevent 2-hour beach visits from landing in
+midday heat (`09:00–15:00`) while keeping the CSP solver and factor arithmetic unchanged (`∏ (1 + (f − 1) × overlap)`,
+clamped to `[0.2, 1.5]`):
+
+1. **Configurable `SchedulingGeneration:TimeFit:CategoryProfiles` (D1):**
+   - `Beach`: good `05:00–08:30`, `15:30–18:00` (`1.15`); avoid `09:00–15:00` (`0.30`).
+   - `Nature`, `Natural attraction`: good `06:00–10:00`, `15:00–17:30` (`1.15`); avoid `11:00–15:00` (`0.70`).
+   - `Relaxation`: good `06:00–09:00`, `16:00–21:00` (`1.15`); avoid `11:00–15:00` (`0.70`).
+   - `Architecture`: good `06:00–09:00`, `18:00–22:00` (`1.15`); avoid `11:00–15:00` (`0.70`).
+   - Startup validation rejects invalid times, `Start >= End`, or `Factor <= 0`. Code defaults match `appsettings.json`.
+   - Applies to `IndoorOutdoorType.Outdoor` POIs only; `Indoor`/`Mixed` POIs and categories without a profile keep the
+     generic R1–R6 rules unchanged (D3).
+2. **Replacement semantics & admissible bounds (D2, D5):**
+   - For profiled Outdoor POIs, the category profile replaces generic R1 (sunrise), R2 (cool morning), R3 (midday), and
+     R4 (sunset) windows so bonuses never stack; R6 (night-nature penalty) stays active.
+   - `MaxFactor` and `MaxFactorFrom` include all positive-boost profile windows, preserving Branch-and-Bound
+     admissibility (`MaxFactor(v) >= MaxFactorFrom(v, t) >= Factor(v, start, end)` for all `start >= t`).
