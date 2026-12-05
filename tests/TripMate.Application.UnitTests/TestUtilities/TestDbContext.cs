@@ -26,6 +26,17 @@ public class TestDbContext(
         return Task.CompletedTask;
     }
 
+    public Task AcquireBookingLockAsync(long bookingId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!HasActiveTransaction && !IsExecutingSerializableTransaction)
+            throw new InvalidOperationException("A test transaction is required.");
+        return Task.CompletedTask;
+    }
+
+    public Task ReloadBookingAsync(Booking booking, CancellationToken cancellationToken) =>
+        Entry(booking).ReloadAsync(cancellationToken);
+
     public Task<TripMate.Application.Common.Models.Result<T>> ExecuteInSerializableResultTransactionAsync<T>(
         Func<CancellationToken, Task<TripMate.Application.Common.Models.Result<T>>> operation,
         CancellationToken cancellationToken) => ExecuteInSerializableTransactionAsync(async token =>

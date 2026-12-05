@@ -77,10 +77,10 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
                 gatewayResult.ErrorCode!, gatewayResult.ErrorMessage!);
         }
 
-        var (resolvedGateway, booking, channel) = gatewayResult.Value;
+        var (resolvedGateway, booking, channel, scheduleStartAtUtc) = gatewayResult.Value;
 
         var claim = await dbContext.ExecuteInSerializableTransactionAsync(
-            token => ClaimPaymentTransactionAsync(booking, channel, resolvedGateway, now, token),
+            token => ClaimPaymentTransactionAsync(booking, channel, resolvedGateway, scheduleStartAtUtc, now, token),
             cancellationToken);
 
         if (!claim.IsSuccess)
@@ -102,9 +102,9 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
             linkResult = await resolvedGateway.CreatePaymentLinkAsync(new PaymentLinkRequest(
                 BookingId: booking.Id,
                 OrderCode: transaction.OrderCode,
-                Amount: booking.TotalAmount,
+                Amount: transaction.Amount,
                 Currency: PaymentTransaction.DefaultCurrency,
-                Description: $"TM {booking.BookingCode}",
+                Description: BuildGatewayDescription(booking.BookingCode, transaction.InstallmentType),
                 ExpiresAtUtc: transaction.ExpiresAtUtc,
                 ReturnUrl: AppendBookingId(paymentOptions.PayOs.ReturnUrl, booking.Id),
                 CancelUrl: AppendBookingId(paymentOptions.PayOs.CancelUrl, booking.Id)), cancellationToken);
@@ -160,7 +160,7 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
         return Result.Success(MapResponse(transaction, booking));
     }
 
-    private async Task<Result<(IPaymentGateway Gateway, Booking Booking, OperatorPaymentChannel? Channel)>> ResolveGatewayAsync(
+    private async Task<Result<(IPaymentGateway Gateway, Booking Booking, OperatorPaymentChannel? Channel, DateTimeOffset? ScheduleStartAtUtc)>> ResolveGatewayAsync(
         long bookingId,
         long travelerId,
         DateTimeOffset now,
@@ -171,24 +171,27 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
 
         if (booking is null || booking.TravelerUserId != travelerId)
         {
-            return Result.Failure<(IPaymentGateway, Booking, OperatorPaymentChannel?)>(
+            return Result.Failure<(IPaymentGateway, Booking, OperatorPaymentChannel?, DateTimeOffset?)>(
                 PaymentErrorCodes.PaymentNotFound, "The requested booking was not found.");
         }
 
-        if (booking.Status != BookingStatus.PendingPayment || booking.PaymentStatus == PaymentStatus.Paid)
+        bool isPendingInitial = booking.Status == BookingStatus.PendingPayment && booking.PaymentStatus == PaymentStatus.Unpaid;
+        bool isPendingBalance = booking.Status == BookingStatus.DepositPaid && booking.PaymentStatus == PaymentStatus.DepositPaid;
+        if (!isPendingInitial && !isPendingBalance)
         {
-            return Result.Failure<(IPaymentGateway, Booking, OperatorPaymentChannel?)>(
+            return Result.Failure<(IPaymentGateway, Booking, OperatorPaymentChannel?, DateTimeOffset?)>(
                 PaymentErrorCodes.PaymentBookingNotEligible, "The booking is not eligible for payment.");
         }
 
-        if (booking.PaymentFlow == PaymentFlow.PlatformCollectedLegacy)
-            return Result.Success((paymentGateway, booking, (OperatorPaymentChannel?)null));
-
-        // OperatorDirect: look up operator via TourSchedule → Tour projection, no eager-load.
-        var operatorUserId = await dbContext.TourSchedules
+        var scheduleInfo = await dbContext.TourSchedules.AsNoTracking()
             .Where(ts => ts.Id == booking.TourScheduleId)
-            .Select(ts => ts.Tour.OperatorUserId)
+            .Select(ts => new { ts.StartAtUtc, OperatorUserId = ts.Tour != null ? ts.Tour.OperatorUserId : 0L })
             .FirstOrDefaultAsync(cancellationToken);
+
+        if (booking.PaymentFlow == PaymentFlow.PlatformCollectedLegacy)
+            return Result.Success((paymentGateway, booking, (OperatorPaymentChannel?)null, scheduleInfo?.StartAtUtc));
+
+        var operatorUserId = scheduleInfo?.OperatorUserId ?? 0L;
 
         // OperatorDirect: resolve the TO's Ready channel — no fallback (CR-01).
         var channel = await dbContext.OperatorPaymentChannels
@@ -198,7 +201,7 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
 
         if (channel is null)
         {
-            return Result.Failure<(IPaymentGateway, Booking, OperatorPaymentChannel?)>(
+            return Result.Failure<(IPaymentGateway, Booking, OperatorPaymentChannel?, DateTimeOffset?)>(
                 PaymentErrorCodes.ChannelNotReady,
                 "The tour operator's payment channel is not ready. Please try again later or contact support.");
         }
@@ -213,7 +216,7 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to decrypt credentials for operator channel {ChannelId}", channel.Id);
-            return Result.Failure<(IPaymentGateway, Booking, OperatorPaymentChannel?)>(
+            return Result.Failure<(IPaymentGateway, Booking, OperatorPaymentChannel?, DateTimeOffset?)>(
                 PaymentErrorCodes.ChannelNotReady,
                 "The tour operator's payment channel is temporarily unavailable.");
         }
@@ -223,32 +226,95 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
             ReturnUrl: paymentOptions.PayOs.ReturnUrl,
             CancelUrl: paymentOptions.PayOs.CancelUrl);
 
-        return Result.Success((operatorGatewayFactory.Create(snapshot), booking, (OperatorPaymentChannel?)channel));
+        return Result.Success((operatorGatewayFactory.Create(snapshot), booking, (OperatorPaymentChannel?)channel, scheduleInfo?.StartAtUtc));
     }
 
     private async Task<Result<PaymentLinkClaim>> ClaimPaymentTransactionAsync(
         Booking booking,
         OperatorPaymentChannel? channel,
         IPaymentGateway? gateway,
+        DateTimeOffset? scheduleStartAtUtc,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        // Expiry is checked inside the tx so its save is atomic with other booking state changes.
-        if (booking.PaymentExpiresAtUtc.HasValue && booking.PaymentExpiresAtUtc.Value <= now)
+        // The booking was read by ResolveGatewayAsync before this transaction opened — a
+        // concurrent webhook could have confirmed or cancelled it in between. Re-querying alone
+        // is not enough: this same booking instance is already tracked by this DbContext (it
+        // came from ResolveGatewayAsync on the same context), so EF Core's identity resolution
+        // hands back the *same, stale* in-memory object on a plain re-query instead of the row
+        // SQL Server just returned — an explicit ReloadAsync is required to actually refresh its
+        // property values. Nor is a plain re-read enough on its own for the race itself: if this
+        // path only reads the booking and writes elsewhere (the "reuse an existing link" branch
+        // touches no rows at all), there is no write-write conflict for SQL Server to serialize
+        // against, so a concurrent webhook's own Booking UPDATE can still commit on either side
+        // of this read without ever blocking it. Taking the UPDLOCK/HOLDLOCK explicitly forces
+        // exactly that conflict — this call blocks until any already-committed concurrent writer
+        // has finished, and holds the lock until this transaction ends.
+        await dbContext.AcquireBookingLockAsync(booking.Id, cancellationToken);
+        await dbContext.ReloadBookingAsync(booking, cancellationToken);
+        if (booking.PaymentStatus == PaymentStatus.Paid)
         {
-            if (booking.Status == BookingStatus.PendingPayment)
+            return Result.Failure<PaymentLinkClaim>(
+                PaymentErrorCodes.PaymentBookingNotEligible, "The booking is not eligible for payment.");
+        }
+
+        DateTimeOffset? bookingCutoffAtUtc = scheduleStartAtUtc?.Subtract(TourSchedule.BookingCutoffBeforeDeparture);
+
+        if (booking.Status == BookingStatus.PendingPayment)
+        {
+            // BR-154: payment started within 72h of departure is refused and the hold is released.
+            if (bookingCutoffAtUtc.HasValue && now >= bookingCutoffAtUtc.Value)
             {
-                await BookingExpiryEffects.ExpireAsync(dbContext, booking, now, cancellationToken);
-                var activePending = await dbContext.PaymentTransactions
-                    .Where(t => t.BookingId == booking.Id && t.Status == PaymentTransactionStatus.Pending)
-                    .ToListAsync(cancellationToken);
-                foreach (var tx in activePending)
-                    tx.MarkExpired(null, now);
-                await dbContext.SaveChangesAsync(cancellationToken);
+                await ExpirePendingHoldAsync(booking, now, cancellationToken);
+                return Result.Failure<PaymentLinkClaim>(
+                    PaymentErrorCodes.PaymentBookingCutoffReached,
+                    "Payment is no longer accepted within 72 hours of departure. Your booking has been released.");
             }
 
+            // Expiry is checked inside the tx so its save is atomic with other booking state changes.
+            bool depositDeadlineReached = booking.PaymentPlan == BookingPaymentPlan.Deposit
+                && booking.BalanceDueAtUtc.HasValue
+                && booking.BalanceDueAtUtc.Value <= now;
+            if ((booking.PaymentExpiresAtUtc.HasValue && booking.PaymentExpiresAtUtc.Value <= now) || depositDeadlineReached)
+            {
+                await ExpirePendingHoldAsync(booking, now, cancellationToken);
+                return Result.Failure<PaymentLinkClaim>(
+                    PaymentErrorCodes.PaymentBookingExpired, "The booking payment window has expired.");
+            }
+        }
+        else if (booking.Status == BookingStatus.DepositPaid)
+        {
+            if ((booking.BalanceDueAtUtc.HasValue && now >= booking.BalanceDueAtUtc.Value)
+                || (bookingCutoffAtUtc.HasValue && now >= bookingCutoffAtUtc.Value))
+            {
+                return Result.Failure<PaymentLinkClaim>(
+                    PaymentErrorCodes.PaymentBalanceDeadlinePassed,
+                    "The balance settlement deadline for this booking has passed.");
+            }
+        }
+        else
+        {
             return Result.Failure<PaymentLinkClaim>(
-                PaymentErrorCodes.PaymentBookingExpired, "The booking payment window has expired.");
+                PaymentErrorCodes.PaymentBookingNotEligible, "The booking is not eligible for payment.");
+        }
+
+        PaymentInstallmentType installmentType = booking.Status == BookingStatus.DepositPaid
+            ? PaymentInstallmentType.Balance
+            : booking.PaymentPlan == BookingPaymentPlan.Deposit
+                ? PaymentInstallmentType.Deposit
+                : PaymentInstallmentType.Full;
+
+        decimal installmentAmount = installmentType switch
+        {
+            PaymentInstallmentType.Deposit => booking.DepositAmount ?? booking.TotalAmount,
+            PaymentInstallmentType.Balance => booking.BalanceAmount,
+            _ => booking.TotalAmount,
+        };
+
+        if (installmentAmount <= 0m)
+        {
+            return Result.Failure<PaymentLinkClaim>(
+                PaymentErrorCodes.PaymentBookingNotEligible, "No payable amount remains for this booking.");
         }
 
         var existingPending = await dbContext.PaymentTransactions
@@ -258,7 +324,8 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
 
         if (existingPending is not null)
         {
-            if (existingPending.ExpiresAtUtc.HasValue && existingPending.ExpiresAtUtc.Value <= now)
+            if ((existingPending.ExpiresAtUtc.HasValue && existingPending.ExpiresAtUtc.Value <= now)
+                || existingPending.InstallmentType != installmentType)
             {
                 existingPending.MarkExpired(null, now);
                 await dbContext.SaveChangesAsync(cancellationToken);
@@ -280,15 +347,16 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
             }
         }
 
-        var linkExpiry = GetLinkExpiry(booking, now);
+        var linkExpiry = GetLinkExpiry(booking, installmentType, bookingCutoffAtUtc, now);
         var transaction = PaymentTransaction.Create(
             bookingId: booking.Id,
             gateway: gateway!.Gateway,
-            amount: booking.TotalAmount,
+            amount: installmentAmount,
             orderCode: GenerateOrderCode(now),
             createdAtUtc: now,
             expiresAtUtc: linkExpiry,
-            currency: PaymentTransaction.DefaultCurrency);
+            currency: PaymentTransaction.DefaultCurrency,
+            installmentType: installmentType);
 
         if (channel is not null)
         {
@@ -305,9 +373,40 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
         return Result.Success(PaymentLinkClaim.Create(booking, transaction));
     }
 
-    private DateTimeOffset? GetLinkExpiry(Booking booking, DateTimeOffset now)
+    private async Task ExpirePendingHoldAsync(Booking booking, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var linkExpiry = booking.PaymentExpiresAtUtc;
+        if (booking.Status == BookingStatus.PendingPayment)
+        {
+            // Force-expire hold if cutoff or deposit deadline arrived ahead of PaymentExpiresAtUtc.
+            DateTimeOffset expireStamp = booking.PaymentExpiresAtUtc.HasValue && booking.PaymentExpiresAtUtc.Value > now
+                ? booking.PaymentExpiresAtUtc.Value
+                : now;
+            await BookingExpiryEffects.ExpireAsync(dbContext, booking, expireStamp, cancellationToken);
+            var activePending = await dbContext.PaymentTransactions
+                .Where(t => t.BookingId == booking.Id && t.Status == PaymentTransactionStatus.Pending)
+                .ToListAsync(cancellationToken);
+            foreach (var tx in activePending)
+                tx.MarkExpired(null, now);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private DateTimeOffset? GetLinkExpiry(
+        Booking booking,
+        PaymentInstallmentType installmentType,
+        DateTimeOffset? bookingCutoffAtUtc,
+        DateTimeOffset now)
+    {
+        DateTimeOffset? linkExpiry = installmentType == PaymentInstallmentType.Balance
+            ? booking.BalanceDueAtUtc
+            : booking.PaymentExpiresAtUtc;
+
+        if (bookingCutoffAtUtc.HasValue && (!linkExpiry.HasValue || bookingCutoffAtUtc.Value < linkExpiry.Value))
+            linkExpiry = bookingCutoffAtUtc.Value;
+
+        if (booking.PaymentPlan == BookingPaymentPlan.Deposit && booking.BalanceDueAtUtc.HasValue
+            && (!linkExpiry.HasValue || booking.BalanceDueAtUtc.Value < linkExpiry.Value))
+            linkExpiry = booking.BalanceDueAtUtc.Value;
 
         if (booking.PaymentFlow == PaymentFlow.OperatorDirect)
         {
@@ -322,9 +421,24 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
             if (!linkExpiry.HasValue || mockExpiry < linkExpiry.Value)
                 linkExpiry = mockExpiry;
         }
+        else if (installmentType == PaymentInstallmentType.Balance)
+        {
+            // Balance links still cap to a reasonable session window when no Mock expiry is set.
+            var defaultCap = now.AddMinutes(OperatorDirectLinkExpiryMinutes);
+            if (!linkExpiry.HasValue || defaultCap < linkExpiry.Value)
+                linkExpiry = defaultCap;
+        }
 
         return linkExpiry;
     }
+
+    private static string BuildGatewayDescription(string bookingCode, PaymentInstallmentType installmentType) =>
+        installmentType switch
+        {
+            PaymentInstallmentType.Deposit => $"TM {bookingCode} COC",
+            PaymentInstallmentType.Balance => $"TM {bookingCode} SD",
+            _ => $"TM {bookingCode}",
+        };
 
     private sealed record PaymentLinkClaim(
         Booking Booking,
@@ -349,7 +463,9 @@ public sealed class CreateOrReusePaymentLinkCommandHandler(
             Currency: transaction.Currency,
             QrCode: transaction.QrCode,
             PaymentLinkExpiresAtUtc: transaction.ExpiresAtUtc,
-            BookingPaymentExpiresAtUtc: booking.PaymentExpiresAtUtc);
+            BookingPaymentExpiresAtUtc: booking.PaymentExpiresAtUtc,
+            InstallmentType: transaction.InstallmentType.ToString(),
+            BalanceDueAtUtc: booking.BalanceDueAtUtc);
 
     private static long GenerateOrderCode(DateTimeOffset now)
     {

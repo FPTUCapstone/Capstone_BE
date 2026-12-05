@@ -15,6 +15,10 @@ public class Booking : BaseEntity
     public const int BookingCodeMaxLength = 30;
     public const int CancelReasonMaxLength = 300;
     public const int PolicySnapshotMaxLength = 500;
+    public const string BalanceOverdueCancelReason = "BALANCE_PAYMENT_OVERDUE";
+    public const byte BalanceReminderNone = 0;
+    public const byte BalanceReminderThreeDays = 1;
+    public const byte BalanceReminderOneDay = 2;
     // BR-135 (owner decision 11/11/2026): >14 days 100%, 10-14 days 50%, under 10 days 0% (fixed,
     // not configurable — see TravelerCancellationPolicy's v3 handling). Applies to bookings
     // created from the cutover date onward; existing bookings keep their own stored v1/v2
@@ -65,12 +69,29 @@ public class Booking : BaseEntity
 
     public PaymentFlow PaymentFlow { get; private set; } = PaymentFlow.PlatformCollectedLegacy;
 
+    public BookingPaymentPlan PaymentPlan { get; private set; } = BookingPaymentPlan.Full;
+
+    public decimal? DepositPercentSnapshot { get; private set; }
+
+    public decimal? DepositAmount { get; private set; }
+
+    public decimal BalanceAmount { get; private set; }
+
+    public decimal PaidAmount { get; private set; }
+
+    public DateTimeOffset? BalanceDueAtUtc { get; private set; }
+
+    public byte BalanceReminderStage { get; private set; }
+
     public IReadOnlyCollection<BookingParticipant> Participants => _participants.AsReadOnly();
 
     public IReadOnlyCollection<Ticket> Tickets => _tickets.AsReadOnly();
 
     /// <summary>Subtotal before voucher discount, derived from the two persisted amounts.</summary>
     public decimal SubtotalAmount => TotalAmount + DiscountAmount;
+
+    /// <summary>Unpaid amount remaining on this booking.</summary>
+    public decimal RemainingBalanceAmount => Math.Max(0m, TotalAmount - PaidAmount);
 
     public static Booking Create(long travelerUserId, long tourScheduleId, int quantity,
         decimal totalAmount, BookingStatus status, PaymentStatus paymentStatus,
@@ -85,12 +106,19 @@ public class Booking : BaseEntity
         if (snapshot.Length > PolicySnapshotMaxLength)
             throw new ArgumentOutOfRangeException(nameof(cancellationPolicySnapshot));
 
+        decimal initialPaid = paymentStatus is PaymentStatus.Paid
+            or PaymentStatus.Refunded
+            or PaymentStatus.PartiallyRefunded
+            ? totalAmount
+            : 0m;
+
         return new Booking
         {
             TravelerUserId = travelerUserId,
             TourScheduleId = tourScheduleId,
             Quantity = quantity,
             TotalAmount = totalAmount,
+            PaidAmount = initialPaid,
             Status = status,
             PaymentStatus = paymentStatus,
             CancellationPolicySnapshot = snapshot,
@@ -110,6 +138,12 @@ public class Booking : BaseEntity
         if (cancellationPolicySnapshot.Length > PolicySnapshotMaxLength)
             throw new ArgumentOutOfRangeException(nameof(cancellationPolicySnapshot));
 
+        decimal initialPaid = paymentStatus is PaymentStatus.Paid
+            or PaymentStatus.Refunded
+            or PaymentStatus.PartiallyRefunded
+            ? totalAmount
+            : 0m;
+
         return new Booking
         {
             Id = id,
@@ -117,6 +151,7 @@ public class Booking : BaseEntity
             TourScheduleId = tourScheduleId,
             Quantity = quantity,
             TotalAmount = totalAmount,
+            PaidAmount = initialPaid,
             Status = status,
             PaymentStatus = paymentStatus,
             CancellationPolicySnapshot = cancellationPolicySnapshot,
@@ -197,6 +232,29 @@ public class Booking : BaseEntity
     }
 
     /// <summary>
+    /// Configures this PendingPayment/Unpaid booking for two-installment deposit + balance payment.
+    /// </summary>
+    public void ConfigureDepositPlan(
+        decimal depositPercent,
+        decimal depositAmount,
+        decimal balanceAmount,
+        DateTimeOffset balanceDueAtUtc)
+    {
+        if (Status != BookingStatus.PendingPayment || PaymentStatus != PaymentStatus.Unpaid)
+            throw new InvalidOperationException("Deposit plan can only be configured on a PendingPayment/Unpaid booking.");
+        if (depositPercent < Tour.MinDepositPercent || depositPercent > Tour.MaxDepositPercent)
+            throw new ArgumentOutOfRangeException(nameof(depositPercent));
+        if (depositAmount <= 0m || balanceAmount <= 0m || depositAmount + balanceAmount != TotalAmount)
+            throw new ArgumentOutOfRangeException(nameof(depositAmount), "Deposit and balance must be positive and sum to TotalAmount.");
+
+        PaymentPlan = BookingPaymentPlan.Deposit;
+        DepositPercentSnapshot = depositPercent;
+        DepositAmount = depositAmount;
+        BalanceAmount = balanceAmount;
+        BalanceDueAtUtc = balanceDueAtUtc.ToUniversalTime();
+    }
+
+    /// <summary>
     /// Atomically marks an eligible booking as Confirmed and Paid upon verified payment success.
     /// Returns true if the status changed; returns false if already Paid or if ineligible (e.g. Expired/Cancelled).
     /// </summary>
@@ -216,6 +274,86 @@ public class Booking : BaseEntity
 
         Status = BookingStatus.Confirmed;
         PaymentStatus = PaymentStatus.Paid;
+        PaidAmount = TotalAmount;
+        return true;
+    }
+
+    /// <summary>
+    /// Atomically marks a deposit-plan booking as DepositPaid after verified deposit payment success.
+    /// Does not issue a ticket or confirm full settlement.
+    /// </summary>
+    public bool MarkDepositPaid(decimal amount, DateTimeOffset nowUtc)
+    {
+        if (Status == BookingStatus.DepositPaid && PaymentStatus == PaymentStatus.DepositPaid)
+            return false;
+
+        if (Status != BookingStatus.PendingPayment || PaymentPlan != BookingPaymentPlan.Deposit)
+            return false;
+
+        if (IsPaymentDeadlineReached(nowUtc))
+        {
+            Status = BookingStatus.Expired;
+            return false;
+        }
+
+        if (BalanceDueAtUtc is { } balanceDue && nowUtc.ToUniversalTime() >= balanceDue)
+        {
+            Status = BookingStatus.Expired;
+            return false;
+        }
+
+        if (!DepositAmount.HasValue || amount != DepositAmount.Value)
+            return false;
+
+        Status = BookingStatus.DepositPaid;
+        PaymentStatus = PaymentStatus.DepositPaid;
+        PaidAmount = amount;
+        PaymentExpiresAtUtc = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Atomically settles the remaining balance of a DepositPaid booking, transitioning it to Confirmed/Paid.
+    /// </summary>
+    public bool MarkBalancePaid(decimal amount, DateTimeOffset nowUtc)
+    {
+        if (Status == BookingStatus.Confirmed && PaymentStatus == PaymentStatus.Paid)
+            return false;
+
+        if (Status != BookingStatus.DepositPaid || PaymentStatus != PaymentStatus.DepositPaid)
+            return false;
+
+        if (amount != BalanceAmount || amount <= 0m)
+            return false;
+
+        Status = BookingStatus.Confirmed;
+        PaymentStatus = PaymentStatus.Paid;
+        PaidAmount = DepositAmount.GetValueOrDefault() + amount;
+        return true;
+    }
+
+    /// <summary>
+    /// Cancels a DepositPaid booking whose balance settlement deadline has elapsed and forfeits the deposit.
+    /// </summary>
+    public bool ForfeitDepositOnOverdue(DateTimeOffset nowUtc)
+    {
+        DateTimeOffset now = nowUtc.ToUniversalTime();
+        if (Status != BookingStatus.DepositPaid || BalanceDueAtUtc is not { } due || due > now)
+            return false;
+
+        Status = BookingStatus.Cancelled;
+        PaymentStatus = PaymentStatus.DepositForfeited;
+        CancelledAtUtc = now;
+        CancelReason = BalanceOverdueCancelReason;
+        return true;
+    }
+
+    public bool MarkBalanceReminderSent(byte stage)
+    {
+        if (stage <= BalanceReminderStage || stage > BalanceReminderOneDay)
+            return false;
+
+        BalanceReminderStage = stage;
         return true;
     }
 
@@ -238,8 +376,8 @@ public class Booking : BaseEntity
 
     public void Cancel(DateTimeOffset cancelledAtUtc, string? reason)
     {
-        if (Status is not (BookingStatus.PendingPayment or BookingStatus.Confirmed))
-            throw new InvalidOperationException("Only pending or confirmed bookings can be cancelled.");
+        if (Status is not (BookingStatus.PendingPayment or BookingStatus.DepositPaid or BookingStatus.Confirmed))
+            throw new InvalidOperationException("Only pending, deposit-paid, or confirmed bookings can be cancelled.");
         if (reason?.Length > CancelReasonMaxLength)
             throw new ArgumentOutOfRangeException(nameof(reason));
 
@@ -250,8 +388,8 @@ public class Booking : BaseEntity
 
     public void Interrupt(DateTimeOffset interruptedAtUtc, string reason)
     {
-        if (Status is not (BookingStatus.PendingPayment or BookingStatus.Confirmed))
-            throw new InvalidOperationException("Only a pending or confirmed booking can be interrupted.");
+        if (Status is not (BookingStatus.PendingPayment or BookingStatus.DepositPaid or BookingStatus.Confirmed))
+            throw new InvalidOperationException("Only a pending, deposit-paid, or confirmed booking can be interrupted.");
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         if (reason.Trim().Length > CancelReasonMaxLength)
             throw new ArgumentOutOfRangeException(nameof(reason));
@@ -265,12 +403,16 @@ public class Booking : BaseEntity
     {
         if (Status != BookingStatus.Cancelled)
             throw new InvalidOperationException("Only a cancelled booking can receive a refund.");
-        if (cumulativeRefundAmount < 0 || cumulativeRefundAmount > TotalAmount)
+
+        decimal paidCap = PaidAmount > 0m ? PaidAmount : TotalAmount;
+        if (cumulativeRefundAmount < 0 || cumulativeRefundAmount > paidCap)
             throw new ArgumentOutOfRangeException(nameof(cumulativeRefundAmount));
 
         PaymentStatus = cumulativeRefundAmount == 0m
-            ? PaymentStatus.Paid
-            : cumulativeRefundAmount == TotalAmount
+            ? (PaymentStatus is PaymentStatus.DepositPaid or PaymentStatus.DepositForfeited
+                ? PaymentStatus
+                : PaymentStatus.Paid)
+            : cumulativeRefundAmount == paidCap
                 ? PaymentStatus.Refunded
                 : PaymentStatus.PartiallyRefunded;
     }

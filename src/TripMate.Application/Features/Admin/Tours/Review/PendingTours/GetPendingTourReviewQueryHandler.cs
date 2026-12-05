@@ -17,7 +17,7 @@ public sealed class GetPendingTourReviewQueryHandler(IApplicationDbContext dbCon
     public async Task<Result<PendingTourReviewDto>> Handle(
         GetPendingTourReviewQuery request, CancellationToken cancellationToken)
     {
-        if (!await TourReviewReadAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
+        if (!await StaffReviewAccess.IsActiveStaffAsync(dbContext, currentUser, cancellationToken))
         {
             return Result.Failure<PendingTourReviewDto>(
                 OperatorTourErrorCodes.AdminAccessRequired, "Staff access is required.");

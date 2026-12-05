@@ -75,7 +75,7 @@ public sealed class UpdateTravelerPreferencesCommandValidator
         interests is null
         || interests
             .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Select(value => TravelerPreferenceScoring.NormalizePreferenceToken(value!))
+            .Select(value => TravelerPreferenceScoring.NormalizePoiPreferenceToken(value!))
             .Distinct(StringComparer.Ordinal)
             .Count() <= TravelerPreferenceKeys.MaxInterests;
 

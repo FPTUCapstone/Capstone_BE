@@ -22,8 +22,23 @@ public sealed class RejectTourCommandHandlerTests
     private const string ValidReason = "The itinerary does not match the submitted price.";
     private const string Msg127 = "TripMate is temporarily unable to process your request. Please check your connection and try again.";
 
-    private static RejectTourCommandHandler CreateHandler(TestDbContext db, long? userId = 55, string? role = nameof(UserRole.Staff)) =>
-        new(db, new FakeCurrentUserService { UserId = userId, Role = role }, new FakeDateTimeProvider { UtcNow = Now });
+    private static RejectTourCommandHandler CreateHandler(TestDbContext db, long? userId = 55, string? role = nameof(UserRole.Staff))
+    {
+        if (role == nameof(UserRole.Staff) && userId.HasValue && db.Users.Find(userId.Value) is null)
+        {
+            db.Users.Add(new User
+            {
+                Id = userId.Value,
+                Email = $"staff-{userId}@test.local",
+                FullName = "Staff Reviewer",
+                Role = UserRole.Staff,
+                Status = AccountStatus.Active,
+            });
+            db.SaveChanges();
+        }
+
+        return new(db, new FakeCurrentUserService { UserId = userId, Role = role }, new FakeDateTimeProvider { UtcNow = Now });
+    }
 
     private static async Task<Tour> SeedPendingTourAsync(TestDbContext db)
     {

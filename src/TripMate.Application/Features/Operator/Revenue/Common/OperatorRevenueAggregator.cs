@@ -39,14 +39,13 @@ public sealed class OperatorRevenueAggregator(IApplicationDbContext db)
                     || p.Booking.Status == BookingStatus.Cancelled
                     && (p.Booking.PaymentStatus == PaymentStatus.PartiallyRefunded
                         || p.Booking.PaymentStatus == PaymentStatus.Refunded
+                        || p.Booking.PaymentStatus == PaymentStatus.DepositForfeited
                         // Do not erase cash already sent to an operator while a cancellation is
                         // awaiting the customer-refund/reconciliation outcome. Once the Advance
                         // payout exists, the later return receipt is what reduces NetAmount.
                         || p.Booking.PaymentStatus == PaymentStatus.Paid
                         && db.PayoutSettlements.Any(settlement => settlement.BookingId == p.BookingId
                             && settlement.Status == PayoutSettlementStatus.Settled)))
-                && (p.SucceededAtUtc ?? p.CreatedAtUtc) >= from
-                && (p.SucceededAtUtc ?? p.CreatedAtUtc) < until
                 && p.Booking.TourSchedule.Tour.OperatorUserId == operatorId
                 && (!tourId.HasValue || p.Booking.TourSchedule.TourId == tourId.Value))
             .Select(p => new
@@ -66,7 +65,31 @@ public sealed class OperatorRevenueAggregator(IApplicationDbContext db)
             })
             .ToListAsync(ct);
 
-        var canonical = rows.GroupBy(x => x.BookingId).Select(g => g.OrderBy(x => x.PaidAt).First()).ToList();
+        // Group all verified successful installments (Full or Deposit + Balance) per booking,
+        // bucketing by the latest payment timestamp so two-installment bookings report their full
+        // collected amount once without dropping either installment across period boundaries.
+        var canonical = rows
+            .GroupBy(x => x.BookingId)
+            .Select(g =>
+            {
+                var latest = g.OrderByDescending(x => x.PaidAt).First();
+                return new
+                {
+                    latest.BookingId,
+                    Amount = g.Sum(x => x.Amount),
+                    latest.TotalAmount,
+                    latest.DiscountAmount,
+                    latest.Quantity,
+                    latest.BookingStatus,
+                    latest.TourId,
+                    latest.Title,
+                    latest.PaidAt,
+                    latest.Rate,
+                    latest.PaymentFlow,
+                };
+            })
+            .Where(x => x.PaidAt >= from && x.PaidAt < until)
+            .ToList();
 
         var bookingIds = canonical.Select(x => x.BookingId).ToList();
 

@@ -751,6 +751,40 @@ public sealed class ApproveTourSqlServerTests(ITestOutputHelper output)
         schedule.ReservedCapacity.Should().Be(0);
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    [Trait("Classification", "VerifiedFix")]
+    public async Task Approve_ByStaffLockedAfterTokenIssued_ReturnsAdminAccessRequired_AndLeavesTourPending()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await SeedPendingTourAsync(database);
+
+        // The JWT role claim alone says "Staff", exactly as it would for an account that was
+        // Active when the token was issued and then locked before this request (TM-82/TM-106
+        // finding A-14). The client is still authenticated as Staff; only the DB row changes.
+        await database.ExecuteNonQueryAsync($"UPDATE dbo.Users SET status = 'Locked' WHERE user_id = {seed.StaffId1};");
+
+        await using var factory = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        using var lockedStaffClient = factory.CreateAuthenticatedClient(seed.StaffId1, UserRole.Staff);
+
+        var response = await lockedStaffClient.PostAsJsonAsync(
+            $"/api/v1/admin/tours/{seed.TourId}/approve",
+            new { checklist = ValidChecklist, note = "Attempt by a locked staff account" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("errorCode").GetString().Should().Be(OperatorTourErrorCodes.AdminAccessRequired);
+
+        await using var verification = database.CreateDbContext();
+        var tour = await verification.Tours.AsNoTracking().SingleAsync(t => t.Id == seed.TourId);
+        tour.Status.Should().Be(TourStatus.Pending);
+        tour.ReviewedBy.Should().BeNull();
+
+        (await verification.AuditLogs.AsNoTracking()
+            .AnyAsync(a => a.AffectedEntityId == seed.TourId && a.ActionType == AuditActionTypes.TourApproved))
+            .Should().BeFalse();
+    }
+
     internal static async Task<SeedResult> SeedPendingTourAsync(SqlServerTestDatabase database)
     {
         await using var context = database.CreateDbContext();

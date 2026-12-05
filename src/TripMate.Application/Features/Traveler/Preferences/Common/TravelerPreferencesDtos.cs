@@ -8,7 +8,7 @@ public sealed record TravelerPreferencesDto(
     IReadOnlyList<string> FoodPreferences,
     DateTimeOffset? UpdatedAtUtc);
 
-public sealed record InterestOptionDto(string Key, string Source);
+public sealed record InterestOptionDto(string Key, string Source, string? Label = null);
 
 public sealed record TravelerPreferenceOptionsDto(
     IReadOnlyList<InterestOptionDto> Interests,
