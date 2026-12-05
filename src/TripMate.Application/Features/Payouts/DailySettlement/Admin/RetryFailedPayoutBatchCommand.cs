@@ -43,6 +43,17 @@ public sealed class RetryFailedPayoutBatchCommandHandler(
         var now = dateTimeProvider.UtcNow;
         var outcome = await retryProcessor.ManualRetryAsync(batch, now, cancellationToken);
 
+        // QA-P0-TM82-TM106-TM110 (TM-110 finding D-01): a concurrent request already claimed (or
+        // resolved) this batch — ManualRetryAsync's own SaveChangesAsync already failed and threw
+        // before ever reaching the gateway, so there is nothing left to commit here, and `batch`'s
+        // in-memory state no longer reflects what's actually in the database. Report the conflict
+        // and stop; do not attempt another SaveChangesAsync on a context EF has already failed.
+        if (outcome == ManualRetryOutcome.RefusedConcurrentModification)
+        {
+            return Result.Failure<DailyPayoutBatchActionResponseDto>(
+                DailyPayoutErrorCodes.NotFailed, DailyPayoutErrorCodes.NotFailedMessage);
+        }
+
         // UC-73 inherits UC-74's preconditions ("UC-74 rules apply") — a refusal makes no change
         // to the batch and is not itself a retry attempt, so the audit outcome reflects that.
         var auditOutcome = outcome == ManualRetryOutcome.Settled ? AuditOutcome.Success : AuditOutcome.Failure;
