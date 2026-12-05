@@ -13,7 +13,8 @@ public sealed record QuoteParticipantCounts(int Adult, int Child, int Infant)
 public sealed record QuoteTourBookingQuery(
     string TourScheduleId,
     QuoteParticipantCounts ParticipantCounts,
-    string? VoucherCode) : IRequest<Result<QuoteTourBookingResponse>>;
+    string? VoucherCode,
+    BookingPaymentPlan? PaymentPlan = null) : IRequest<Result<QuoteTourBookingResponse>>;
 
 public sealed record QuotePriceBreakdownLine(
     ParticipantType ParticipantType, int Quantity, decimal UnitPrice, decimal LineAmount);
@@ -30,4 +31,14 @@ public sealed record QuoteTourBookingResponse(
     decimal DiscountAmount,
     decimal TotalAmount,
     int RemainingSlots,
-    QuoteAppliedVoucher? AppliedVoucher);
+    QuoteAppliedVoucher? AppliedVoucher,
+    bool AllowDeposit = false,
+    bool DepositEligible = false,
+    string? DepositIneligibleReason = null,
+    decimal? DepositPercent = null,
+    int? BalanceDueDaysBeforeDeparture = null,
+    DateTimeOffset? BalanceDueAtUtc = null,
+    string SelectedPaymentPlan = nameof(BookingPaymentPlan.Full),
+    decimal AmountDueNow = 0m,
+    decimal? DepositAmount = null,
+    decimal BalanceAmount = 0m);
