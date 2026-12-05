@@ -37,7 +37,15 @@ public sealed class ContractSignatureImageInspector : IContractSignatureImageIns
                 if (color.Alpha >= 32 && (color.Red < 240 || color.Green < 240 || color.Blue < 240)) visiblePixels++;
             }
         if (visiblePixels < 32) return Failure("contract.signature_empty");
-        using var image = SKImage.FromBitmap(bitmap);
+        var opaqueInfo = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        using var flattened = new SKBitmap(opaqueInfo);
+        using (var canvas = new SKCanvas(flattened))
+        using (var sourceImage = SKImage.FromBitmap(bitmap))
+        {
+            canvas.Clear(SKColors.White);
+            canvas.DrawImage(sourceImage, 0, 0, SKSamplingOptions.Default);
+        }
+        using var image = SKImage.FromBitmap(flattened);
         using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
         var canonical = encoded.ToArray();
         if (canonical.Length > MaximumEncodedBytes) return Failure("contract.signature_too_large");
