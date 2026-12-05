@@ -1,6 +1,7 @@
 using FluentValidation;
 
 using TripMate.Application.Features.Operator.Tours.Common;
+using TripMate.Application.Features.PointsOfInterest.Explore;
 using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.Operator.Tours.PendingChanges.Save;
@@ -20,7 +21,7 @@ public sealed class SavePendingChangeCommandValidator : AbstractValidator<SavePe
         RuleFor(command => command.CategoryId).GreaterThan(0).When(command => command.CategoryId.HasValue);
         RuleFor(command => command.BasePrice).GreaterThan(0m).LessThanOrEqualTo(9_999_999_999.99m)
             .Must(OperatorTourValidation.IsWholeVnd).WithMessage("The price must be a whole VND amount.");
-        RuleFor(command => command.DurationDays).GreaterThan(0);
+        RuleFor(command => command.DurationDays).InclusiveBetween(1, 365);
         RuleFor(command => command.DestinationIds).NotNull().NotEmpty()
             .Must(OperatorTourValidation.AreValidDestinationIds)
             .WithMessage($"Between 1 and {Tour.MaxDestinations} unique destinations are required.");
@@ -61,17 +62,20 @@ public sealed class SavePendingChangeCommandValidator : AbstractValidator<SavePe
         RuleForEach(command => command.Schedules).ChildRules(schedule =>
         {
             schedule.RuleFor(value => value.EndAtUtc).GreaterThan(value => value.StartAtUtc);
-            schedule.RuleFor(value => value.TotalCapacity).GreaterThan(0);
+            schedule.RuleFor(value => value.TotalCapacity).InclusiveBetween(1, 10_000);
             schedule.RuleFor(value => value.MinimumCapacity).GreaterThan(0)
                 .LessThanOrEqualTo(value => value.TotalCapacity);
             schedule.RuleFor(value => value.RegistrationDeadlineAtUtc)
                 .LessThan(value => value.StartAtUtc)
                 .When(value => value.RegistrationDeadlineAtUtc.HasValue);
             schedule.RuleFor(value => value.AdultPrice).GreaterThan(0)
+                .LessThanOrEqualTo(9_999_999_999.99m)
                 .When(value => value.AdultPrice.HasValue);
             schedule.RuleFor(value => value.ChildPrice).GreaterThanOrEqualTo(0)
+                .LessThanOrEqualTo(9_999_999_999.99m)
                 .When(value => value.ChildPrice.HasValue);
             schedule.RuleFor(value => value.InfantPrice).GreaterThanOrEqualTo(0)
+                .LessThanOrEqualTo(9_999_999_999.99m)
                 .When(value => value.InfantPrice.HasValue);
             schedule.RuleFor(value => value.AdultPrice).Must(OperatorTourValidation.IsWholeVnd)
                 .WithMessage("The price must be a whole VND amount.");
@@ -80,6 +84,20 @@ public sealed class SavePendingChangeCommandValidator : AbstractValidator<SavePe
             schedule.RuleFor(value => value.InfantPrice).Must(OperatorTourValidation.IsWholeVnd)
                 .WithMessage("The price must be a whole VND amount.");
             schedule.RuleFor(value => value.MeetingPoint).MaximumLength(TourSchedule.MeetingPointMaxLength);
+            schedule.RuleFor(value => value.MeetingLatitude)
+                .InclusiveBetween(ExplorePoisQuery.MinLatitude, ExplorePoisQuery.MaxLatitude)
+                .When(value => value.MeetingLatitude.HasValue);
+            schedule.RuleFor(value => value.MeetingLongitude)
+                .InclusiveBetween(ExplorePoisQuery.MinLongitude, ExplorePoisQuery.MaxLongitude)
+                .When(value => value.MeetingLongitude.HasValue);
         });
+        RuleFor(command => command.Schedules).Must(schedules =>
+        {
+            var scheduleIds = schedules.Where(s => s.ScheduleId.HasValue).Select(s => s.ScheduleId!.Value).ToList();
+            return scheduleIds.Count == scheduleIds.Distinct().Count();
+        }).WithMessage("Each schedule id may appear at most once.");
+        RuleFor(command => command.Schedules).Must(schedules =>
+            schedules.Select(s => s.StartAtUtc).Distinct().Count() == schedules.Count)
+            .WithMessage("Each departure's start date and time must be unique.");
     }
 }

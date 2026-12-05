@@ -12,7 +12,15 @@ public static class BookingCancellationRefundRules
         bool confirmed, PaymentTransaction? successfulPayment)
     {
         if (booking.Status == BookingStatus.PendingPayment) return new(0m, null, null);
-        if (!isTraveler) return new(booking.TotalAmount, null, null);
+
+        // Refund base is the amount actually paid so far (DepositAmount while DepositPaid,
+        // TotalAmount once Confirmed/Paid). Falls back to TotalAmount for legacy test fixtures
+        // constructed before PaidAmount existed.
+        decimal paidBase = booking.Status == BookingStatus.DepositPaid
+            ? booking.PaidAmount
+            : (booking.PaidAmount > 0m ? booking.PaidAmount : booking.TotalAmount);
+
+        if (!isTraveler) return new(paidBase, null, null);
         if (!TravelerCancellationPolicy.TryParse(booking.CancellationPolicySnapshot, out var policy))
         {
             return new(0m, BookingCancellationErrorCodes.PolicyUnavailable,
@@ -35,6 +43,6 @@ public static class BookingCancellationRefundRules
                 "Cancelling this close to departure refunds nothing. Confirm the cancellation to continue.");
         }
 
-        return new(decimal.Round(booking.TotalAmount * percent.Value / 100m, 2, MidpointRounding.AwayFromZero), null, null);
+        return new(decimal.Round(paidBase * percent.Value / 100m, 2, MidpointRounding.AwayFromZero), null, null);
     }
 }

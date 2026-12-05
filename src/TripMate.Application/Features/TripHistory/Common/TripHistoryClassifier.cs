@@ -25,7 +25,7 @@ public static class TripHistoryClassifier
     /// </summary>
     public static string? TryTabForBooking(BookingStatus status) => status switch
     {
-        BookingStatus.PendingPayment or BookingStatus.Confirmed => ListTravelerTripsQuery.TabUpcoming,
+        BookingStatus.PendingPayment or BookingStatus.DepositPaid or BookingStatus.Confirmed => ListTravelerTripsQuery.TabUpcoming,
         BookingStatus.Completed => ListTravelerTripsQuery.TabCompleted,
         BookingStatus.Cancelled or BookingStatus.Expired or BookingStatus.Interrupted =>
             ListTravelerTripsQuery.TabCancelled,
