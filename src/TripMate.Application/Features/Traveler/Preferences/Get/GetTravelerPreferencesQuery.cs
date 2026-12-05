@@ -34,6 +34,7 @@ public sealed class GetTravelerPreferencesQueryHandler(IApplicationDbContext dbC
             .SingleOrDefaultAsync(
                 candidate => candidate.UserId == request.TravelerUserId,
                 cancellationToken);
-        return Result.Success(TravelerPreferenceMapping.ToDto(profile, InterestOptionCatalog.Fixed));
+        var catalog = await InterestOptionCatalog.LoadAsync(dbContext, cancellationToken);
+        return Result.Success(TravelerPreferenceMapping.ToDto(profile, catalog));
     }
 }

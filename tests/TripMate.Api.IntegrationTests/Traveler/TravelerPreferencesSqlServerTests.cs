@@ -199,6 +199,7 @@ public sealed class TravelerPreferencesSqlServerTests
         };
         context.Users.Add(user);
         context.PoiCategories.AddRange(categories.Select(name => PoiCategory.Create(name, null)));
+        context.Tags.AddRange(categories.Select(Tag.Create));
         await context.SaveChangesAsync();
         return user.Id;
     }
