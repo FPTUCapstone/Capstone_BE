@@ -45,8 +45,10 @@ public class ShadowBenchmarkExecutorTests
         // Updated under ADR-003 (C7 diversity cap) + ADR-004 (per-category TimeFit profiles): mandatory Museum #1
         // occupies 1 of 2 Culture & Museum slots, and Beach midday avoidance (09:00-15:00 at 0.30) drops midday
         // Beach #9 in WeightedUtility, reducing midday outdoor visits from 1 to 0 and travel from 36m to 18m.
+        // 2026-12-05 Culture & Museum cap 1: mandatory Museum #1 fills the group, so museum #3 (Lexicographic) and
+        // legacy "Culture" Dragon Bridge #5 (WeightedUtility) no longer fit; this legacy fixture files bridges as Culture.
         fingerprint.Should().Be(
-            "Lexicographic:4:33:3:1:-:1,8,3,9;WeightedUtility:3:18:2:0:15834:5,8,1");
+            "Lexicographic:3:53:3:2:-:1,12,9;WeightedUtility:2:15:2:0:9664:8,1");
     }
 
     [Fact]

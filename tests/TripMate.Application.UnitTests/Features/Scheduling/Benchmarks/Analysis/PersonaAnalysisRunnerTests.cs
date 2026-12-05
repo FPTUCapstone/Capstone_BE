@@ -25,8 +25,12 @@ public class PersonaAnalysisRunnerTests
         var pairGate = result.ClassifyPairs(0.70);
 
         result.JaccardMatrix.Pairs.Should().HaveCount(10);
-        pairGate.PersonalizedPairsBelowThreshold.Should().HaveCount(6);
-        pairGate.PersonalizedPairsAboveOrEqualThreshold.Should().BeEmpty();
+        // 2026-12-05 Culture & Museum cap 1: this legacy fixture files bridges, markets and pagodas as "Culture", so
+        // mandatory Museum #1 fills the whole group and CultureEnthusiast gets the same day as FoodLoverRelaxed
+        // (#8, #1). The new taxonomy splits them into Heritage/History/Architecture/Shopping groups.
+        pairGate.PersonalizedPairsBelowThreshold.Should().HaveCount(5);
+        pairGate.PersonalizedPairsAboveOrEqualThreshold.Should().ContainSingle(pair =>
+            pair.PersonaIdA == "CultureEnthusiast" && pair.PersonaIdB == "FoodLoverRelaxed");
         pairGate.ColdStartPairs.Should().HaveCount(4);
         result.ColdStartGatePassed.Should().BeTrue();
         result.Baselines.Single(b => b.PersonaId == "CultureEnthusiast").DiversityGroupCount

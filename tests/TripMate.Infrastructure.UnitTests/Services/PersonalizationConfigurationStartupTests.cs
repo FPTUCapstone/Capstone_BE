@@ -72,6 +72,9 @@ public class PersonalizationConfigurationStartupTests
         validConfig["SchedulingGeneration:DiversityCaps:GroupOverrides:Heritage:Loved"].Should().Be("1");
         validConfig["SchedulingGeneration:DiversityCaps:GroupOverrides:Beach:Loved"].Should().Be("1");
         validConfig["SchedulingGeneration:DiversityCaps:GroupOverrides:Relaxation:Loved"].Should().Be("1");
+        validConfig["SchedulingGeneration:DiversityCaps:GroupOverrides:Culture & Museum:Loved"].Should().Be("1");
+        validConfig["SchedulingGeneration:DiversityCaps:GroupOverrides:Culture & Museum:Other"].Should().Be("1");
+        validConfig["SchedulingGeneration:Csp:WeightedMaxNodes"].Should().Be("300000");
 
         var invalidConfig = new ConfigurationBuilder()
             .AddJsonFile(appsettingsPath, optional: false)

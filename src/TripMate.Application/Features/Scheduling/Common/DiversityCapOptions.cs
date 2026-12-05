@@ -1,4 +1,4 @@
-using TripMate.Domain.Constants;
+﻿using TripMate.Domain.Constants;
 
 namespace TripMate.Application.Features.Scheduling.Common;
 
@@ -17,7 +17,7 @@ public sealed class DiversityCapOptions
 
     /// <summary>
     /// Ghi đè giới hạn theo tên nhóm đa dạng (hoặc tên danh mục chuẩn thuộc nhóm đó).
-    /// Mặc định: Heritage, Beach và Relaxation bị chặn ở 1 ngay cả khi nằm trong sở thích.
+    /// Mặc định: Heritage, Beach, Relaxation và Culture &amp; Museum (bảo tàng) bị chặn ở 1 ngay cả khi nằm trong sở thích.
     /// </summary>
     public Dictionary<string, DiversityGroupCapLimit> GroupOverrides { get; init; } = CreateDefaultOverrides();
 
@@ -29,6 +29,7 @@ public sealed class DiversityCapOptions
             [PoiCategoryNames.Heritage] = new() { Loved = 1, Other = 1 },
             [PoiCategoryNames.Beach] = new() { Loved = 1, Other = 1 },
             [PoiCategoryNames.Relaxation] = new() { Loved = 1, Other = 1 },
+            [PoiCategoryNames.CulturalGroup] = new() { Loved = 1, Other = 1 },
         };
 
     /// <summary>Trả về giới hạn cơ bản (chưa cộng nới lỏng) cho <paramref name="diversityGroupName"/>.</summary>
