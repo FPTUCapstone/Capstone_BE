@@ -106,6 +106,28 @@ public class ConfirmPasswordResetCommandHandlerTests
         _store.Verify(s => s.RecordFailedAttempt(It.IsAny<long>(), It.IsAny<long>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(UserRole.ServiceProvider, NewPassword, false, 1)]
+    [InlineData(UserRole.ServiceProvider, "OldPassword1!", true, 0)]
+    [InlineData(UserRole.Staff, NewPassword, true, 0)]
+    public async Task Handle_WithCorrectOtp_CompletesProviderSetupOnlyWhenReplacingTemporaryPassword(
+        UserRole role, string chosenPassword, bool mustChangePassword, int sessionVersion)
+    {
+        var user = CreateUser(role: role);
+        user.MustChangePassword = true;
+        await _dbContext.SaveChangesAsync();
+        SetupCurrentState();
+        _store.Setup(s => s.TryConsume(UserId, 1)).Returns(true);
+
+        var result = await _handler.Handle(new ConfirmPasswordResetCommand(Email, CorrectCode, chosenPassword),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        user.MustChangePassword.Should().Be(mustChangePassword);
+        user.SessionVersion.Should().Be(sessionVersion);
+        _passwordHasher.Verify(chosenPassword, user.PasswordHash!).Should().BeTrue();
+    }
+
     [Fact(DisplayName = "SRS BR-11: a confirmed reset ends the temporary sign-in lockout")]
     public async Task Handle_WithCorrectOtp_ClearsSignInLockout()
     {
