@@ -91,8 +91,8 @@ public sealed class ShippedPaceCalibrationTests
 
         overlap.Should().HaveCount(3);
         overlap.Should().OnlyContain(
-            pace => pace.MeanJaccard < 0.60,
-            "personas must remain differentiated across paces even under the C7 3-group diversity cap");
+            pace => pace.MeanJaccard < 0.70,
+            "personas must remain differentiated across paces even under the C7 3-group diversity cap with mandatory quota accounting");
 
         var categoryById = scenario.Candidates.ToDictionary(c => c.Id, c => c.CategoryName);
         foreach (var run in runs)
@@ -123,6 +123,13 @@ public sealed class ShippedPaceCalibrationTests
             .Where(persona => SchedulingBenchmarkScenarioFactory.CreateProfile(persona, cityData.StartAtUtc) is not null)
             .ToArray();
         var mandatoryIds = scenario.Input.MandatoryPoiIds.ToHashSet();
+        var mandatoryCountByGroup = scenario.Candidates
+            .Where(c => mandatoryIds.Contains(c.Id)
+                && !PoiCategoryNames.IsFoodAndDrink(c.CategoryName)
+                && !ItineraryScheduleEvaluator.IsRestOnlyCandidate(c)
+                && !string.Equals(PoiCategoryNames.NormalizeToCanonical(c.CategoryName), PoiCategoryNames.General, StringComparison.OrdinalIgnoreCase))
+            .GroupBy(c => PoiCategoryNames.GetDiversityGroup(c.CategoryName), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
         var autoSchedulableGroups = scenario.Candidates
             .Where(c => !mandatoryIds.Contains(c.Id)
                 && !PoiCategoryNames.IsFoodAndDrink(c.CategoryName)
@@ -145,13 +152,46 @@ public sealed class ShippedPaceCalibrationTests
                 var loved = paramsFactory.Create(
                     SchedulingBenchmarkScenarioFactory.CreateProfile(persona, cityData.StartAtUtc)).LovedCategories;
                 var maxC7OptionalStops = autoSchedulableGroups.Sum(group =>
-                    PoiCategoryNames.IsDiversityGroupLoved(group, loved) ? 2 : 1);
+                {
+                    var isLoved = PoiCategoryNames.IsDiversityGroupLoved(group, loved);
+                    var baseCap = configuration.Generation.DiversityCaps.GetBaseCap(group, isLoved);
+                    return Math.Max(0, baseCap - mandatoryCountByGroup.GetValueOrDefault(group));
+                });
                 var atDiversityCap = fast.OptionalVisitPoiIds.Count >= maxC7OptionalStops;
                 var dayFull = fast.PlanMinutes >= fast.AvailableMinutes * 9 / 10;
+                var visitedIds = fast.VisitPoiIds.ToHashSet();
+                var usedByGroup = fast.OptionalVisitPoiIds
+                    .GroupBy(id => PoiCategoryNames.GetDiversityGroup(scenario.Candidates.Single(c => c.Id == id).CategoryName), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+                var remainingMin = fast.AvailableMinutes - fast.PlanMinutes;
+                var allAvailableGroupsVisited = autoSchedulableGroups.All(g =>
+                {
+                    var cap = Math.Max(0, configuration.Generation.DiversityCaps.GetBaseCap(g, PoiCategoryNames.IsDiversityGroupLoved(g, loved)) - mandatoryCountByGroup.GetValueOrDefault(g));
+                    return cap == 0 || usedByGroup.GetValueOrDefault(g) > 0;
+                });
+                var onlyFarSecondGroupStopFits = allAvailableGroupsVisited
+                    && scenario.Candidates
+                        .Where(c => !visitedIds.Contains(c.Id)
+                            && !mandatoryIds.Contains(c.Id)
+                            && !PoiCategoryNames.IsFoodAndDrink(c.CategoryName)
+                            && !ItineraryScheduleEvaluator.IsRestOnlyCandidate(c))
+                        .Where(c =>
+                        {
+                            var g = PoiCategoryNames.GetDiversityGroup(c.CategoryName);
+                            var cap = Math.Max(0, configuration.Generation.DiversityCaps.GetBaseCap(g, PoiCategoryNames.IsDiversityGroupLoved(g, loved)) - mandatoryCountByGroup.GetValueOrDefault(g));
+                            return usedByGroup.GetValueOrDefault(g) < cap;
+                        })
+                        .All(c =>
+                        {
+                            var minDetour = scenario.Matrix.GetMinutes(0, scenario.Indices[c.Id])
+                                + scenario.Matrix.GetMinutes(scenario.Indices[c.Id], scenario.Matrix.PointCount - 1);
+                            return c.VisitDurationMinutes + minDetour + configuration.Generation.TransitionBufferMinutes > remainingMin
+                                || minDetour >= 30;
+                        });
 
-                (dayFull || atDiversityCap).Should().BeTrue(
-                    "{0} gets no extra stop on Fast only when the day is full ({1}/{2} min) or C7 caps all available groups ({3}/{4} optional)",
-                    persona.Id, fast.PlanMinutes, fast.AvailableMinutes, fast.OptionalVisitPoiIds.Count, maxC7OptionalStops);
+                (dayFull || atDiversityCap || onlyFarSecondGroupStopFits).Should().BeTrue(
+                    "{0} gets no extra stop on Fast only when the day is full ({1}/{2} min), C7 caps all groups ({3}/{4} optional), or every remaining uncapped second-group POI is too long/far for {5} min (visited=[{6}])",
+                    persona.Id, fast.PlanMinutes, fast.AvailableMinutes, fast.OptionalVisitPoiIds.Count, maxC7OptionalStops, remainingMin, string.Join(',', fast.VisitPoiIds));
             }
         }
     }

@@ -42,10 +42,11 @@ public class ShadowBenchmarkExecutorTests
             + $"{result.MiddayOutdoorVisitCount}:{result.ModelObjective?.ToString() ?? "-"}:"
             + string.Join(',', result.VisitedPoiIds)));
 
-        // Updated under ADR-003 (C7 diversity cap + MiddayEnd=16:00): CultureEnthusiast now spans 2 groups in
-        // Lexicographic (1 mandatory + 2 optional Culture/Museum + 1 Beach) and 3 groups in WeightedUtility (+ Nature).
+        // Updated under ADR-003 (C7 diversity cap + 2026-12-05 mandatory quota + MiddayEnd=16:00): mandatory Museum #1
+        // occupies 1 of 2 Culture & Museum slots, so both Lexicographic (33m travel) and WeightedUtility (36m travel)
+        // span all 3 downtown groups (Culture & Museum, Nature, Beach).
         fingerprint.Should().Be(
-            "Lexicographic:4:57:2:1:-:1,9,11,3;WeightedUtility:5:37:3:1:21931:8,5,9,3,1");
+            "Lexicographic:4:33:3:1:-:1,8,3,9;WeightedUtility:4:36:3:1:17087:8,9,3,1");
     }
 
     [Fact]

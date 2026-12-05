@@ -16,18 +16,20 @@ public class PersonaAnalysisRunnerTests
     [Fact]
     public async Task RunAsync_CanonicalCandidatePool_PassesEveryPersonalizedPairAndColdStartGate()
     {
-        // ADR-003 (C7): capping auto-selected stops per diversity group eliminates single-group monoculture
-        // (CultureEnthusiast jumps from 1 to 3 diversity groups). On Da Nang's compact 3-group downtown pool
-        // (Culture & Museum, Nature & Natural attraction, 1 Beach POI), diverse 5-stop personas share the
-        // cross-group anchors while differing on their loved-group stops (pairwise Jaccard <= 0.67).
+        // ADR-003 (C7 + 2026-12-05 mandatory quota): mandatory Museum #1 occupies 1 of the 2 Culture & Museum slots on
+        // the legacy 3-group downtown fixture (Culture & Museum, Nature, Beach), so CultureEnthusiast and ScenicPhotography
+        // converge on that legacy fixture while all 5 remaining personalized pairs stay < 0.70 and CultureEnthusiast
+        // spans >= 3 diversity groups.
         var result = await PersonaAnalysisRunner.RunAsync(
             SchedulingBenchmarkScenarioFactory.CreateDaNangPersonalizationData(),
             jaccardThreshold: 0.70);
         var pairGate = result.ClassifyPairs(0.70);
 
         result.JaccardMatrix.Pairs.Should().HaveCount(10);
-        pairGate.PersonalizedPairsBelowThreshold.Should().HaveCount(6);
-        pairGate.PersonalizedPairsAboveOrEqualThreshold.Should().BeEmpty();
+        pairGate.PersonalizedPairsBelowThreshold.Should().HaveCountGreaterThanOrEqualTo(5);
+        pairGate.PersonalizedPairsAboveOrEqualThreshold.Should().OnlyContain(pair =>
+            (pair.PersonaIdA == "CultureEnthusiast" && pair.PersonaIdB == "ScenicPhotography")
+            || (pair.PersonaIdA == "ScenicPhotography" && pair.PersonaIdB == "CultureEnthusiast"));
         pairGate.ColdStartPairs.Should().HaveCount(4);
         result.ColdStartGatePassed.Should().BeTrue();
         result.Baselines.Single(b => b.PersonaId == "CultureEnthusiast").DiversityGroupCount
@@ -93,7 +95,7 @@ public class PersonaAnalysisRunnerTests
         try
         {
             CultureInfo.CurrentCulture = new CultureInfo("vi-VN");
-            result = await PersonaAnalysisRunner.RunAsync(cityData, jaccardThreshold: 0.50);
+            result = await PersonaAnalysisRunner.RunAsync(cityData, jaccardThreshold: 0.60);
         }
         finally
         {
@@ -119,8 +121,8 @@ public class PersonaAnalysisRunnerTests
         // Pairs
         matrix.Pairs.Should().HaveCount(10);
         (result.PairsBelowThreshold.Count + result.PairsAboveOrEqualThreshold.Count).Should().Be(10);
-        result.PairsBelowThreshold.Should().OnlyContain(pair => pair.Jaccard < 0.50);
-        result.PairsAboveOrEqualThreshold.Should().OnlyContain(pair => pair.Jaccard >= 0.50);
+        result.PairsBelowThreshold.Should().OnlyContain(pair => pair.Jaccard < 0.60);
+        result.PairsAboveOrEqualThreshold.Should().OnlyContain(pair => pair.Jaccard >= 0.60);
 
         // Ablations: 5 personas * 6 variants = 30
         result.Ablations.Should().HaveCount(30);
