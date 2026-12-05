@@ -1,10 +1,56 @@
+using System.Globalization;
+
 using Microsoft.Extensions.Options;
 
+using TripMate.Domain.Constants;
+
 namespace TripMate.Application.Features.Scheduling.TimeOfDay;
+
+public sealed class TimeFitWindowRule
+{
+    public string? Start { get; init; }
+
+    public string? End { get; init; }
+
+    public double Factor { get; init; }
+
+    public bool TryGetRange(out TimeOnly start, out TimeOnly end)
+    {
+        if (TryParseTime(Start, out start) && TryParseTime(End, out end) && end > start)
+        {
+            return true;
+        }
+
+        start = default;
+        end = default;
+        return false;
+    }
+
+    public static bool TryParseTime(string? value, out TimeOnly time)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            time = default;
+            return false;
+        }
+
+        return TimeOnly.TryParse(value.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+    }
+}
+
+public sealed class CategoryTimeFitProfile
+{
+    public List<TimeFitWindowRule> GoodWindows { get; init; } = [];
+
+    public List<TimeFitWindowRule> AvoidWindows { get; init; } = [];
+}
 
 public sealed class TimeFitOptions
 {
     public const string SectionName = "SchedulingGeneration:TimeFit";
+
+    public static IReadOnlyDictionary<string, CategoryTimeFitProfile> DefaultCategoryProfiles { get; } =
+        CreateDefaultCategoryProfiles();
 
     /// <summary>Phiên bản cấu hình tham số TimeFit.</summary>
     public string Version { get; init; } = string.Empty;
@@ -53,6 +99,109 @@ public sealed class TimeFitOptions
 
     /// <summary>R6: Số phút sau hoàng hôn để bắt đầu khung giờ tối.</summary>
     public int NightAfterSunsetMinutes { get; init; } = 30;
+
+    /// <summary>
+    /// Khung giờ ưu tiên/tránh theo danh mục chuẩn cho điểm ngoài trời (Outdoor).
+    /// Null dùng bảng mặc định <see cref="DefaultCategoryProfiles"/> để tránh trùng lặp phần tử khi bind từ cấu hình.
+    /// </summary>
+    public Dictionary<string, CategoryTimeFitProfile>? CategoryProfiles { get; init; }
+
+    public IReadOnlyDictionary<string, CategoryTimeFitProfile> EffectiveCategoryProfiles =>
+        CategoryProfiles ?? DefaultCategoryProfiles;
+
+    public bool TryGetCategoryProfile(string? categoryName, out CategoryTimeFitProfile profile)
+    {
+        if (string.IsNullOrWhiteSpace(categoryName))
+        {
+            profile = null!;
+            return false;
+        }
+
+        var profiles = EffectiveCategoryProfiles;
+        if (profiles.Count == 0)
+        {
+            profile = null!;
+            return false;
+        }
+
+        var canonical = PoiCategoryNames.NormalizeToCanonical(categoryName);
+        if (profiles.TryGetValue(canonical, out var exact) && exact is not null)
+        {
+            profile = exact;
+            return true;
+        }
+
+        foreach (var (key, value) in profiles)
+        {
+            if (value is not null
+                && !string.IsNullOrWhiteSpace(key)
+                && string.Equals(PoiCategoryNames.NormalizeToCanonical(key), canonical, StringComparison.OrdinalIgnoreCase))
+            {
+                profile = value;
+                return true;
+            }
+        }
+
+        profile = null!;
+        return false;
+    }
+
+    public static Dictionary<string, CategoryTimeFitProfile> CreateDefaultCategoryProfiles() =>
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            [PoiCategoryNames.Beach] = new()
+            {
+                GoodWindows =
+                [
+                    new() { Start = "05:00:00", End = "08:30:00", Factor = 1.15 },
+                    new() { Start = "15:30:00", End = "18:00:00", Factor = 1.15 },
+                ],
+                AvoidWindows =
+                [
+                    new() { Start = "09:00:00", End = "15:00:00", Factor = 0.30 },
+                ],
+            },
+            [PoiCategoryNames.Nature] = CreateNatureProfile(),
+            [PoiCategoryNames.NaturalAttraction] = CreateNatureProfile(),
+            [PoiCategoryNames.Relaxation] = new()
+            {
+                GoodWindows =
+                [
+                    new() { Start = "06:00:00", End = "09:00:00", Factor = 1.15 },
+                    new() { Start = "16:00:00", End = "21:00:00", Factor = 1.15 },
+                ],
+                AvoidWindows =
+                [
+                    new() { Start = "11:00:00", End = "15:00:00", Factor = 0.70 },
+                ],
+            },
+            [PoiCategoryNames.Architecture] = new()
+            {
+                GoodWindows =
+                [
+                    new() { Start = "06:00:00", End = "09:00:00", Factor = 1.15 },
+                    new() { Start = "18:00:00", End = "22:00:00", Factor = 1.15 },
+                ],
+                AvoidWindows =
+                [
+                    new() { Start = "11:00:00", End = "15:00:00", Factor = 0.70 },
+                ],
+            },
+        };
+
+    private static CategoryTimeFitProfile CreateNatureProfile() =>
+        new()
+        {
+            GoodWindows =
+            [
+                new() { Start = "06:00:00", End = "10:00:00", Factor = 1.15 },
+                new() { Start = "15:00:00", End = "17:30:00", Factor = 1.15 },
+            ],
+            AvoidWindows =
+            [
+                new() { Start = "11:00:00", End = "15:00:00", Factor = 0.70 },
+            ],
+        };
 }
 
 public sealed class TimeFitOptionsValidator : IValidateOptions<TimeFitOptions>
@@ -132,8 +281,74 @@ public sealed class TimeFitOptionsValidator : IValidateOptions<TimeFitOptions>
             failures.Add($"{nameof(options.NightAfterSunsetMinutes)} must be non-negative.");
         }
 
+        if (options.CategoryProfiles is not null)
+        {
+            foreach (var (category, profile) in options.CategoryProfiles)
+            {
+                if (string.IsNullOrWhiteSpace(category))
+                {
+                    failures.Add($"{nameof(options.CategoryProfiles)} contains an empty category key.");
+                    continue;
+                }
+
+                if (profile is null)
+                {
+                    failures.Add($"{nameof(options.CategoryProfiles)}['{category}'] must not be null.");
+                    continue;
+                }
+
+                ValidateWindowList(failures, category, nameof(profile.GoodWindows), profile.GoodWindows);
+                ValidateWindowList(failures, category, nameof(profile.AvoidWindows), profile.AvoidWindows);
+            }
+        }
+
         return failures.Count > 0
             ? ValidateOptionsResult.Fail(failures)
             : ValidateOptionsResult.Success;
+    }
+
+    private static void ValidateWindowList(
+        List<string> failures,
+        string category,
+        string listName,
+        List<TimeFitWindowRule>? windows)
+    {
+        if (windows is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < windows.Count; i++)
+        {
+            var window = windows[i];
+            var prefix = $"{nameof(TimeFitOptions.CategoryProfiles)}['{category}'].{listName}[{i}]";
+            if (window is null)
+            {
+                failures.Add($"{prefix} must not be null.");
+                continue;
+            }
+
+            var startValid = TimeFitWindowRule.TryParseTime(window.Start, out var start);
+            if (!startValid)
+            {
+                failures.Add($"{prefix}.{nameof(window.Start)} ('{window.Start}') must be a valid time.");
+            }
+
+            var endValid = TimeFitWindowRule.TryParseTime(window.End, out var end);
+            if (!endValid)
+            {
+                failures.Add($"{prefix}.{nameof(window.End)} ('{window.End}') must be a valid time.");
+            }
+
+            if (startValid && endValid && end <= start)
+            {
+                failures.Add($"{prefix}.{nameof(window.End)} ({end}) must be greater than {nameof(window.Start)} ({start}).");
+            }
+
+            if (!double.IsFinite(window.Factor) || window.Factor <= 0)
+            {
+                failures.Add($"{prefix}.{nameof(window.Factor)} must be finite and positive.");
+            }
+        }
     }
 }

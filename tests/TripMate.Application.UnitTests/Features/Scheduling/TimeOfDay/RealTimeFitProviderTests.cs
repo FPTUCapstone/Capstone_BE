@@ -65,13 +65,14 @@ public class RealTimeFitProviderTests
     }
 
     [Fact]
-    public void R1_Sunrise_Window_Computed_In_Model_Minutes_For_Beach()
+    public void R1_Sunrise_Window_Computed_In_Model_Minutes_For_UnprofiledSunriseSpot()
     {
-        var beach = new GenerationCandidate(
-            10, "My Khe Beach", new RoutePoint(16.05m, 108.20m), 60, null, [], 1.0m, 1.0m, null, null, null,
-            CategoryName: "Beach", IndoorOutdoor: IndoorOutdoorType.Outdoor);
+        // Outdoor Beach now uses its category profile (D1/D2); unprofiled sunrise spots still get generic R1.
+        var sunriseSpot = new GenerationCandidate(
+            10, "Sunrise Hill Viewpoint", new RoutePoint(16.05m, 108.20m), 60, null, [], 1.0m, 1.0m, null, null, null,
+            CategoryName: "Heritage", IndoorOutdoor: IndoorOutdoorType.Outdoor, Tags: ["sunrise"]);
 
-        var (ctx, _) = CreateContextWithCandidate(beach);
+        var (ctx, _) = CreateContextWithCandidate(sunriseSpot);
         var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
 
         var windows = provider.GetWindows(0);
@@ -94,13 +95,14 @@ public class RealTimeFitProviderTests
     }
 
     [Fact]
-    public void R2_CoolMorning_Window_Computed_In_Model_Minutes_For_Outdoor()
+    public void R2_CoolMorning_Window_Computed_In_Model_Minutes_For_UnprofiledOutdoor()
     {
-        var park = new GenerationCandidate(
-            20, "Son Tra Nature Park", new RoutePoint(16.05m, 108.20m), 60, null, [], 1.0m, 1.0m, null, null, null,
-            CategoryName: "Nature", IndoorOutdoor: IndoorOutdoorType.Outdoor);
+        // Outdoor Nature now uses its category profile (D1/D2); unprofiled outdoor POIs still get generic R2.
+        var monument = new GenerationCandidate(
+            20, "Outdoor Heritage Courtyard", new RoutePoint(16.05m, 108.20m), 60, null, [], 1.0m, 1.0m, null, null, null,
+            CategoryName: "Heritage", IndoorOutdoor: IndoorOutdoorType.Outdoor);
 
-        var (ctx, _) = CreateContextWithCandidate(park);
+        var (ctx, _) = CreateContextWithCandidate(monument);
         var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
 
         var windows = provider.GetWindows(0);
