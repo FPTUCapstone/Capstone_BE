@@ -19,6 +19,14 @@ public sealed class TourBookingOptions
     public int ExpirySweepBatchSize { get; init; } = 100;
 
     public int MaxUnpaidBookingsPerTraveler { get; init; } = 3;
+
+    public TimeSpan BalanceLifecycleSweepInterval { get; init; } = TimeSpan.FromMinutes(5);
+
+    public int BalanceLifecycleBatchSize { get; init; } = 100;
+
+    public TimeSpan BalanceReminderFirstLead { get; init; } = TimeSpan.FromDays(3);
+
+    public TimeSpan BalanceReminderFinalLead { get; init; } = TimeSpan.FromDays(1);
 }
 
 public sealed class TourBookingOptionsValidator : IValidateOptions<TourBookingOptions>
@@ -35,6 +43,16 @@ public sealed class TourBookingOptionsValidator : IValidateOptions<TourBookingOp
             failures.Add($"{nameof(options.ExpirySweepBatchSize)} must be greater than zero.");
         if (options.MaxUnpaidBookingsPerTraveler <= 0)
             failures.Add($"{nameof(options.MaxUnpaidBookingsPerTraveler)} must be greater than zero.");
+        if (options.BalanceLifecycleSweepInterval <= TimeSpan.Zero)
+            failures.Add($"{nameof(options.BalanceLifecycleSweepInterval)} must be greater than zero.");
+        if (options.BalanceLifecycleBatchSize <= 0)
+            failures.Add($"{nameof(options.BalanceLifecycleBatchSize)} must be greater than zero.");
+        if (options.BalanceReminderFirstLead <= TimeSpan.Zero)
+            failures.Add($"{nameof(options.BalanceReminderFirstLead)} must be greater than zero.");
+        if (options.BalanceReminderFinalLead <= TimeSpan.Zero)
+            failures.Add($"{nameof(options.BalanceReminderFinalLead)} must be greater than zero.");
+        if (options.BalanceReminderFinalLead >= options.BalanceReminderFirstLead)
+            failures.Add($"{nameof(options.BalanceReminderFinalLead)} must be earlier than {nameof(options.BalanceReminderFirstLead)}.");
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 }
