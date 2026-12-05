@@ -621,6 +621,54 @@ public sealed class SearchToursSqlServerTests
             """);
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Search_DateFilterWithoutBookableOnly_ExcludesADepartureAlreadyInThePast()
+    {
+        // TM-70 finding P1-TM70-1: hasDates alone (bookableOnly=false, the Web/Mobile default)
+        // must still exclude a schedule whose StartAtUtc already passed "now" — even when that
+        // StartAtUtc still falls inside the caller's own [StartDate, EndDate] window.
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        await database.ExecuteNonQueryAsync("""
+            SET IDENTITY_INSERT dbo.Users ON;
+            INSERT INTO dbo.Users (user_id, role, email, full_name, status)
+            VALUES (301, 'TourOperator', N'pasttest@example.test', N'Past-date operator', 'Active');
+            SET IDENTITY_INSERT dbo.Users OFF;
+
+            INSERT INTO dbo.OperatorProfiles
+                (user_id, company_name, tax_code, business_license_no, approval_status)
+            VALUES (301, N'Past Date Tours', N'TAX-301', N'LIC-301', 'Approved');
+
+            SET IDENTITY_INSERT commerce.Tours ON;
+            INSERT INTO commerce.Tours
+                (tour_id, operator_user_id, title, destination, base_price,
+                 duration_days, status, published_at)
+            VALUES
+                (301, 301, N'Already departed', N'Past Town', 500000, 1,
+                 'Approved', '2026-09-01T00:00:00');
+            SET IDENTITY_INSERT commerce.Tours OFF;
+
+            INSERT INTO commerce.TourSchedules
+                (tour_id, start_datetime, end_datetime,
+                 total_capacity, reserved_capacity, status)
+            VALUES
+                -- Inside the [2026-09-10, 2026-09-16] filter window the test queries below, but
+                -- already before FixedClock's Now (2026-09-18) — this is the past departure.
+                (301, '2026-09-12T08:00:00', '2026-09-12T18:00:00', 5, 0, 'Scheduled');
+            """);
+
+        await using var context = database.CreateDbContext();
+        var handler = CreateHandler(context);
+
+        var result = (await handler.Handle(new SearchToursQuery(
+            StartDate: new DateOnly(2026, 9, 10),
+            EndDate: new DateOnly(2026, 9, 16),
+            BookableOnly: false), CancellationToken.None)).Value;
+
+        result.TotalCount.Should().Be(0);
+        result.Items.Should().BeEmpty();
+    }
+
     private static async Task SeedFilterScenarioAsync(SqlServerTestDatabase database)
     {
         await database.ExecuteNonQueryAsync("""

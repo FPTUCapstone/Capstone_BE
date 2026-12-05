@@ -105,11 +105,17 @@ public sealed class SearchToursQueryHandler(
 
                 if (hasDates)
                 {
+                    // TM-70 finding P1-TM70-1: a date filter alone (bookableOnly=false, the Web/
+                    // Mobile default) must still exclude departures already in the past — the
+                    // lowerInclusive/upperExclusive window the caller supplied can itself be in the
+                    // past, and without this guard a tour whose only matching schedule has already
+                    // departed is returned as if it were still available.
                     tours = tours.Where(tour => tour.Schedules.Any(schedule =>
                         schedule.Status != TourScheduleStatus.Cancelled
                         && schedule.EndAtUtc > schedule.StartAtUtc
                         && schedule.StartAtUtc >= lowerInclusive
-                        && schedule.StartAtUtc < upperExclusive));
+                        && schedule.StartAtUtc < upperExclusive
+                        && schedule.StartAtUtc >= now));
                 }
 
                 foreach (var token in tokens)
@@ -152,10 +158,10 @@ public sealed class SearchToursQueryHandler(
                         .Where(schedule => (!request.BookableOnly || bookableScheduleIds.Contains(schedule.Id))
                             && schedule.Status != TourScheduleStatus.Cancelled
                             && schedule.EndAtUtc > schedule.StartAtUtc
-                            && (hasDates
-                                ? schedule.StartAtUtc >= lowerInclusive
-                                    && schedule.StartAtUtc < upperExclusive
-                                : schedule.StartAtUtc >= now))
+                            && schedule.StartAtUtc >= now
+                            && (!hasDates
+                                || (schedule.StartAtUtc >= lowerInclusive
+                                    && schedule.StartAtUtc < upperExclusive)))
                         .OrderBy(schedule => schedule.StartAtUtc)
                         .ThenBy(schedule => schedule.Id)
                         .Take(1)

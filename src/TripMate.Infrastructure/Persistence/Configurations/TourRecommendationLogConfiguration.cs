@@ -34,6 +34,9 @@ public sealed class TourRecommendationLogConfiguration : IEntityTypeConfiguratio
             .HasDefaultValueSql("SYSUTCDATETIME()")
             .AsUtcDateTime2()
             .IsRequired();
+        builder.Property(log => log.MatchingReasonsJson)
+            .HasColumnName("matching_reasons");
+        builder.Ignore(log => log.MatchingReasons);
 
         builder.HasOne(log => log.Tour)
             .WithMany()
