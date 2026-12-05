@@ -168,22 +168,34 @@ public sealed class CancelOperatorDirectPaymentLinkSqlServerTests
 
         var traveler = new User
         {
-            Role = UserRole.Traveler, Email = $"traveler-{suffix}@tripmate.test", FullName = "Traveler",
-            Status = AccountStatus.Active, CreatedAtUtc = Now, UpdatedAtUtc = Now,
+            Role = UserRole.Traveler,
+            Email = $"traveler-{suffix}@tripmate.test",
+            FullName = "Traveler",
+            Status = AccountStatus.Active,
+            CreatedAtUtc = Now,
+            UpdatedAtUtc = Now,
         };
         var operatorUser = new User
         {
-            Role = UserRole.TourOperator, Email = $"op-{suffix}@tripmate.test", FullName = "Operator",
-            Status = AccountStatus.Active, CreatedAtUtc = Now, UpdatedAtUtc = Now,
+            Role = UserRole.TourOperator,
+            Email = $"op-{suffix}@tripmate.test",
+            FullName = "Operator",
+            Status = AccountStatus.Active,
+            CreatedAtUtc = Now,
+            UpdatedAtUtc = Now,
         };
         context.Users.AddRange(traveler, operatorUser);
         await context.SaveChangesAsync();
 
         context.OperatorProfiles.Add(new OperatorProfile
         {
-            UserId = operatorUser.Id, CompanyName = "SQL Tours", TaxCode = $"TX-{suffix}",
-            BusinessLicenseNo = $"BL-{suffix}", ApprovalStatus = OperatorApprovalStatus.Approved,
-            CreatedAtUtc = Now, UpdatedAtUtc = Now,
+            UserId = operatorUser.Id,
+            CompanyName = "SQL Tours",
+            TaxCode = $"TX-{suffix}",
+            BusinessLicenseNo = $"BL-{suffix}",
+            ApprovalStatus = OperatorApprovalStatus.Approved,
+            CreatedAtUtc = Now,
+            UpdatedAtUtc = Now,
         });
 
         var channel = OperatorPaymentChannel.Create(operatorUser.Id, Now);
