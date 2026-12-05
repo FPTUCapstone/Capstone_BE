@@ -156,6 +156,16 @@ public sealed class SavePendingChangeCommandHandler(
                     OperatorTourErrorCodes.CategoryNotFound, "The selected category is unavailable.");
             }
 
+            var policy = await dbContext.CancellationPolicyTemplates.Include(template => template.Rules)
+                .SingleOrDefaultAsync(template =>
+                    template.Id == request.CancellationPolicyTemplateId && template.IsActive,
+                    transactionCancellationToken);
+            if (policy is null || policy.Rules.Count == 0)
+            {
+                return Result.Failure<PendingChangeSavedResponse>(
+                    OperatorTourErrorCodes.CancellationPolicyUnavailable, "The selected cancellation policy is unavailable.");
+            }
+
             long[] poiIds = request.ItineraryItems.Select(item => item.PoiId).Distinct().ToArray();
             int activePoiCount = await dbContext.PointsOfInterest.AsNoTracking().CountAsync(
                 poi => poiIds.Contains(poi.Id) && poi.Status == PointOfInterestStatus.Active,
