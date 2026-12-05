@@ -22,6 +22,7 @@ public sealed class PayoutBatchConfiguration : IEntityTypeConfiguration<PayoutBa
         builder.Property(batch => batch.LastAttemptAtUtc).HasColumnName("last_attempt_at_utc").AsUtcDateTime2();
         builder.Property(batch => batch.CreatedAtUtc).HasColumnName("created_at_utc").AsUtcDateTime2().IsRequired();
         builder.Property(batch => batch.UpdatedAtUtc).HasColumnName("updated_at_utc").AsUtcDateTime2().IsRequired();
+        builder.Property(batch => batch.RowVersion).HasColumnName("row_version").IsRowVersion();
 
         builder.HasOne<User>().WithMany().HasForeignKey(batch => batch.TourOperatorUserId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(batch => new { batch.RunDate, batch.TourOperatorUserId })
