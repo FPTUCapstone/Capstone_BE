@@ -587,6 +587,38 @@ public sealed class UserAccountBoundaryTests
         (await fresh.GetAsync("/api/v1/admin/users")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task IssueCommissionStatement_IsAdministratorOnly_StaffIsForbidden()
+    {
+        // TM-228 finding P1-TM228-2: the Web client only shows the Issue action to
+        // Administrator, but the API accepted Staff too — a Staff session could call it directly.
+        await using var factory = await SeedAsync();
+        using var staffClient = factory.CreateAuthenticatedClient(10, UserRole.Staff);
+
+        var response = await staffClient.PostAsJsonAsync(
+            "/api/v1/admin/commission-statements",
+            new { tourOperatorUserId = 40, period = "2026-01" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ReconciliationGenerateAndProcessOverdue_AreStaffOnly_AdministratorIsForbidden()
+    {
+        // TM-228 finding P2-TM228-3: List/Detail/Reconcile on this controller are Staff-only, but
+        // Generate and ProcessOverdue were missing the same action-level override.
+        await using var factory = await SeedAsync();
+        using var adminClient = factory.CreateAuthenticatedClient(20, UserRole.Administrator);
+
+        var generateResponse = await adminClient.PostAsJsonAsync(
+            "/api/v1/admin/commercial-settlements/reconciliation/generate", new { period = "2026-01" });
+        generateResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var processOverdueResponse = await adminClient.PostAsync(
+            "/api/v1/admin/commercial-settlements/reconciliation/process-overdue", content: null);
+        processOverdueResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     [Theory]
     [InlineData(UserRole.Staff, 10, "Traveler", "TourOperator")]
     [InlineData(UserRole.Administrator, 20, "Staff", "Staff")]
