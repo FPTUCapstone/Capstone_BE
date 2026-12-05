@@ -1,3 +1,4 @@
+using TripMate.Domain.Constants;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Scheduling.TimeOfDay;
@@ -96,14 +97,14 @@ public static class TimeOfDayScorer
     private static bool In(TimeOnly time, TimeOnly start, TimeOnly end) => time >= start && time < end;
 
     public static bool IsSunriseSpot(TimeOfDayTraits traits) =>
-        string.Equals(traits.CategoryName, BeachCategory, StringComparison.OrdinalIgnoreCase)
+        string.Equals(PoiCategoryNames.NormalizeToCanonical(traits.CategoryName), BeachCategory, StringComparison.OrdinalIgnoreCase)
         || traits.Tags.Contains(SunriseTag, StringComparer.OrdinalIgnoreCase);
 
     private static bool IsOutdoorOrNature(TimeOfDayTraits traits) =>
         traits.IndoorOutdoor == IndoorOutdoorType.Outdoor
-        || string.Equals(traits.CategoryName, NatureCategory, StringComparison.OrdinalIgnoreCase);
+        || string.Equals(PoiCategoryNames.NormalizeToCanonical(traits.CategoryName), NatureCategory, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsScenic(TimeOfDayTraits traits) =>
-        string.Equals(traits.CategoryName, BeachCategory, StringComparison.OrdinalIgnoreCase)
+        string.Equals(PoiCategoryNames.NormalizeToCanonical(traits.CategoryName), BeachCategory, StringComparison.OrdinalIgnoreCase)
         || traits.ScenicScore >= ScenicThreshold;
 }

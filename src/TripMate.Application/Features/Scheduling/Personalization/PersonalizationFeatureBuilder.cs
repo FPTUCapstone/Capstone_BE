@@ -22,12 +22,12 @@ internal static class PersonalizationFeatureBuilder
         ArgumentNullException.ThrowIfNull(tagNames);
 
         var normalizedPreferenceTokens = preferenceTokens.ToHashSet(StringComparer.Ordinal);
-        var normalizedCategory = TravelerPreferenceScoring.NormalizePreferenceToken(categoryName);
+        var normalizedCategory = TravelerPreferenceScoring.NormalizePoiPreferenceToken(categoryName);
         var categoryAffinity = normalizedPreferenceTokens.Contains(normalizedCategory)
             ? 1m
             : 0m;
         var matchingTagCount = tagNames
-            .Select(TravelerPreferenceScoring.NormalizePreferenceToken)
+            .Select(TravelerPreferenceScoring.NormalizePoiPreferenceToken)
             .Where(tag => tag.Length > 0 && tag != normalizedCategory)
             .Distinct(StringComparer.Ordinal)
             .Count(normalizedPreferenceTokens.Contains);

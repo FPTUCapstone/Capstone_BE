@@ -2,6 +2,7 @@ using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Application.Features.Scheduling.Routing;
+using TripMate.Domain.Constants;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Scheduling.TimeOfDay;
@@ -255,7 +256,7 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
 
     private static bool IsSunriseSpot(GenerationCandidate candidate)
     {
-        if (string.Equals(candidate.CategoryName, BeachCategory, StringComparison.OrdinalIgnoreCase))
+        if (IsCategory(candidate, BeachCategory))
         {
             return true;
         }
@@ -283,8 +284,7 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
             return true;
         }
 
-        return string.Equals(candidate.CategoryName, NatureCategory, StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(candidate.CategoryName, NaturalAttractionCategory, StringComparison.OrdinalIgnoreCase);
+        return IsCategory(candidate, NatureCategory) || IsCategory(candidate, NaturalAttractionCategory);
     }
 
     private static (bool Applies, double Factor) GetMiddayFactor(GenerationCandidate candidate, TimeFitOptions options)
@@ -304,7 +304,7 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
 
     private static bool IsSunsetSpot(GenerationCandidate candidate)
     {
-        if (string.Equals(candidate.CategoryName, BeachCategory, StringComparison.OrdinalIgnoreCase))
+        if (IsCategory(candidate, BeachCategory))
         {
             return true;
         }
@@ -320,9 +320,11 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
             return false;
         }
 
-        return string.Equals(candidate.CategoryName, NatureCategory, StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(candidate.CategoryName, NaturalAttractionCategory, StringComparison.OrdinalIgnoreCase);
+        return IsCategory(candidate, NatureCategory) || IsCategory(candidate, NaturalAttractionCategory);
     }
+
+    private static bool IsCategory(GenerationCandidate candidate, string canonicalCategory) =>
+        string.Equals(PoiCategoryNames.NormalizeToCanonical(candidate.CategoryName), canonicalCategory, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
