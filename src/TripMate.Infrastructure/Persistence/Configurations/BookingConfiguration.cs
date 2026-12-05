@@ -92,8 +92,39 @@ public sealed class BookingConfiguration : IEntityTypeConfiguration<Booking>
             .IsUnicode(false)
             .HasDefaultValue(PaymentFlow.PlatformCollectedLegacy)
             .IsRequired();
+        builder.Property(booking => booking.PaymentPlan)
+            .HasColumnName("payment_plan")
+            .HasConversion<string>()
+            .HasMaxLength(10)
+            .IsUnicode(false)
+            .HasDefaultValue(BookingPaymentPlan.Full)
+            .IsRequired();
+        builder.Property(booking => booking.DepositPercentSnapshot)
+            .HasColumnName("deposit_percent_snapshot")
+            .HasPrecision(5, 2);
+        builder.Property(booking => booking.DepositAmount)
+            .HasColumnName("deposit_amount")
+            .HasPrecision(12, 2);
+        builder.Property(booking => booking.BalanceAmount)
+            .HasColumnName("balance_amount")
+            .HasPrecision(12, 2)
+            .HasDefaultValue(0)
+            .IsRequired();
+        builder.Property(booking => booking.PaidAmount)
+            .HasColumnName("paid_amount")
+            .HasPrecision(12, 2)
+            .HasDefaultValue(0)
+            .IsRequired();
+        builder.Property(booking => booking.BalanceDueAtUtc)
+            .HasColumnName("balance_due_at")
+            .AsUtcDateTime2();
+        builder.Property(booking => booking.BalanceReminderStage)
+            .HasColumnName("balance_reminder_stage")
+            .HasDefaultValue((byte)0)
+            .IsRequired();
 
         builder.Ignore(booking => booking.SubtotalAmount);
+        builder.Ignore(booking => booking.RemainingBalanceAmount);
 
         builder.HasOne<User>().WithMany().HasForeignKey(booking => booking.TravelerUserId)
             .OnDelete(DeleteBehavior.NoAction);
@@ -116,5 +147,8 @@ public sealed class BookingConfiguration : IEntityTypeConfiguration<Booking>
             .HasDatabaseName("IX_Bookings_Traveler");
         builder.HasIndex(booking => new { booking.TourScheduleId, booking.Status })
             .HasDatabaseName("IX_Bookings_TourSchedule");
+        builder.HasIndex(booking => new { booking.Status, booking.BalanceDueAtUtc })
+            .HasFilter("[status] = 'DepositPaid'")
+            .HasDatabaseName("IX_Bookings_BalanceDueScan");
     }
 }

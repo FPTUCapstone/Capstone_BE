@@ -157,10 +157,10 @@ public sealed class RespondToPartialRefundProposalCommandHandler(
     {
         var booking = await dbContext.Bookings.AsNoTracking()
             .SingleAsync(b => b.Id == proposal.BookingId, cancellationToken);
-        var payment = await BookingCancellationPaymentVerifier.FindSuccessfulPaymentAsync(dbContext, booking,
+        var verified = await BookingCancellationPaymentVerifier.GetVerifiedPaymentsAsync(dbContext, booking,
             cancellationToken);
-        long paidAmountVnd = payment is not null
-            ? (long)payment.Amount
+        long paidAmountVnd = verified.IsAmountMatched
+            ? (long)Math.Round(verified.VerifiedPaidAmount)
             : (long)Math.Round(proposal.RefundableAmount > 0 ? proposal.RefundableAmount : proposal.ProposedAmount);
         var created = await DirectRefundCaseCreator.CreateAsync(
             dbContext, proposal.BookingId, DirectRefundCase.SourcePostTripComplaint,
