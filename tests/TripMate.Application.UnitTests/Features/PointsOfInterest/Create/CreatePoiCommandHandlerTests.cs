@@ -236,6 +236,96 @@ public class CreatePoiCommandHandlerTests
             .WithMessage("*creator*");
     }
 
+    [Fact]
+    public async Task Handle_WhenNonCommercialPoiHasZeroCostAndNoSourceUrl_CreatesPoiSuccessfully()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var staff = await SeedUser(dbContext, UserRole.Staff, AccountStatus.Active);
+        var category = PoiCategory.Create("Natural attraction", null);
+        dbContext.PoiCategories.Add(category);
+        await dbContext.SaveChangesAsync();
+        var handler = CreateHandler(dbContext, staff.Id);
+
+        var command = ValidCommand(category.Id) with
+        {
+            EstimatedVisitCost = 0m,
+            CommercialSourceUrl = null,
+        };
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.EstimatedVisitCost.Should().BeNull();
+        result.Value.CommercialSourceUrl.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_WhenNonCommercialPoiHasWhitespaceSourceUrl_TreatsAsOmittedAndCreatesPoi()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var staff = await SeedUser(dbContext, UserRole.Staff, AccountStatus.Active);
+        var category = await SeedCategory(dbContext);
+        var handler = CreateHandler(dbContext, staff.Id);
+
+        var command = ValidCommand(category.Id) with
+        {
+            EstimatedVisitCost = null,
+            CommercialSourceUrl = "   ",
+        };
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.CommercialSourceUrl.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(50000)]
+    public async Task Handle_WhenNonCommercialPoiHasNonZeroCost_ReturnsInvalidCommercialMetadata(decimal cost)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var staff = await SeedUser(dbContext, UserRole.Staff, AccountStatus.Active);
+        var category = await SeedCategory(dbContext);
+        var handler = CreateHandler(dbContext, staff.Id);
+
+        var command = ValidCommand(category.Id) with
+        {
+            EstimatedVisitCost = cost,
+            CommercialSourceUrl = null,
+        };
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(PoiErrorCodes.InvalidCommercialMetadata);
+    }
+
+    [Theory]
+    [InlineData("VehicleRental")]
+    [InlineData("Thuê phương tiện")]
+    public async Task Handle_WhenCommercialVehicleAliasHasValidCostAndSourceUrl_CreatesPoi(string categoryName)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var staff = await SeedUser(dbContext, UserRole.Staff, AccountStatus.Active);
+        var category = PoiCategory.Create(categoryName, null);
+        dbContext.PoiCategories.Add(category);
+        await dbContext.SaveChangesAsync();
+        var handler = CreateHandler(dbContext, staff.Id);
+
+        var command = ValidCommand(category.Id) with
+        {
+            EstimatedVisitCost = 150000m,
+            CommercialSourceUrl = "  https://example.com/rentals  ",
+        };
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.EstimatedVisitCost.Should().Be(150000m);
+        result.Value.CommercialSourceUrl.Should().Be("https://example.com/rentals");
+    }
+
     private static CreatePoiCommandHandler CreateHandler(
         TestDbContext dbContext,
         long? currentUserId) =>
