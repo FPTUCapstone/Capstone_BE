@@ -254,6 +254,7 @@ public sealed class PoiContractSchemaFilter : ISchemaFilter
         RemoveNullType(Property(schema, nameof(AdminPoiDetailDto.CategoryName)));
         RemoveNullType(Property(schema, nameof(AdminPoiDetailDto.OpeningHours)));
         RemoveNullType(Property(schema, nameof(AdminPoiDetailDto.TagIds)));
+        RemoveNullType(Property(schema, nameof(AdminPoiDetailDto.Photos)));
     }
 
     private static void ConfigureOpeningHoursInput(OpenApiSchema schema)

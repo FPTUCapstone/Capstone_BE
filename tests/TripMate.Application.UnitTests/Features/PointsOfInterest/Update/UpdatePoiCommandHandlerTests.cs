@@ -1,12 +1,15 @@
 using System.Text.Json;
+using TripMate.Application.Common.Media;
 
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Application.Features.PointsOfInterest.Deactivate;
+using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Application.Features.PointsOfInterest.Management;
 using TripMate.Application.Features.PointsOfInterest.Update;
 using TripMate.Application.UnitTests.TestUtilities;
@@ -21,6 +24,276 @@ namespace TripMate.Application.UnitTests.Features.PointsOfInterest.Update;
 public class UpdatePoiCommandHandlerTests
 {
     private static readonly DateTimeOffset UpdateNow = Now.AddHours(2);
+
+    [Fact]
+    public async Task Handle_PhotoOnlyReplacementRetainsSelectedPhotosAddsNewAndAudits()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        await using var db = TestDbContext.Create(dbName);
+        var actor = await SeedUser(db, UserRole.Administrator);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var retained = PoiPhoto.Create(poi, "https://example.com/keep.png", "Keep", 0);
+        var replaced = PoiPhoto.Create(poi, "https://res.cloudinary.com/tripmate/image/upload/v123/poi-photos/old.png", "Old", 1);
+        db.PoiPhotos.AddRange(retained, replaced);
+        await db.SaveChangesAsync(default);
+        var poiId = poi.Id;
+        var command = CommandFrom(poi.ToMasterData(), poiId, poi.UpdatedAtUtc) with
+        {
+            RetainedPhotoIds = [retained.Id],
+            Photos = [NewPhoto()],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage();
+        var handler = CreateHandler(db, actor.Id, photoInspector: new AcceptingPoiImageInspector(), photoStorage: storage);
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.ChangedFields.Should().Contain("photos");
+        result.Value.Poi.UpdatedAtUtc.Should().Be(UpdateNow);
+        result.Value.Poi.Photos.Should().HaveCount(2);
+        result.Value.Poi.Photos.Select(photo => photo.Url).Should().Equal(
+            "https://example.com/keep.png", "https://example.com/new.png");
+        storage.UploadPublicIds.Should().HaveCount(1);
+        storage.DeletePublicIds.Should().BeEmpty("persisted media is removed only from the DB until public storage IDs are modeled");
+        await using var verify = TestDbContext.Create(dbName);
+        (await verify.PoiPhotos.CountAsync(photo => photo.PointOfInterestId == poiId)).Should().Be(2);
+        (await verify.AuditLogs.CountAsync()).Should().Be(1);
+        var publicDetail = await new GetPoiDetailQueryHandler(
+            verify,
+            new FakeDateTimeProvider { UtcNow = UpdateNow },
+            NullLogger<GetPoiDetailQueryHandler>.Instance)
+            .Handle(new GetPoiDetailQuery(poiId), CancellationToken.None);
+        publicDetail.IsSuccess.Should().BeTrue();
+        publicDetail.Value.Photos.Select(photo => photo.Url).Should().Equal(
+            "https://example.com/keep.png", "https://example.com/new.png");
+    }
+
+    [Fact]
+    public async Task Handle_PhotoUpdateRejectsRetainedPhotoOwnedByAnotherPoi()
+    {
+        await using var db = TestDbContext.Create();
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var otherPoi = await SeedPoi(db, "Other Beach", category.Id);
+        var foreign = PoiPhoto.Create(otherPoi, "https://example.com/foreign.png");
+        db.PoiPhotos.Add(foreign);
+        await db.SaveChangesAsync(default);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            RetainedPhotoIds = [foreign.Id],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage();
+
+        var result = await CreateHandler(db, actor.Id, photoInspector: new AcceptingPoiImageInspector(), photoStorage: storage)
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(PoiErrorCodes.InvalidPhoto);
+        storage.UploadPublicIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_PhotoUpdateRejectsMoreThanFourFinalPhotosWithoutUploading()
+    {
+        await using var db = TestDbContext.Create();
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var existing = Enumerable.Range(0, 4)
+            .Select(index => PoiPhoto.Create(poi, $"https://example.com/{index}.png", sortOrder: index)).ToArray();
+        db.PoiPhotos.AddRange(existing);
+        await db.SaveChangesAsync(default);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            RetainedPhotoIds = existing.Select(photo => photo.Id).ToArray(),
+            Photos = [NewPhoto()],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage();
+
+        var result = await CreateHandler(db, actor.Id, photoInspector: new AcceptingPoiImageInspector(), photoStorage: storage)
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(PoiErrorCodes.InvalidPhoto);
+        storage.UploadPublicIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_PhotoUpdateAllowsReplacingOneOfFiveExistingPhotos()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        await using var db = TestDbContext.Create(dbName);
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var existing = Enumerable.Range(0, 5)
+            .Select(index => PoiPhoto.Create(poi, $"https://example.com/{index}.png", sortOrder: index)).ToArray();
+        db.PoiPhotos.AddRange(existing);
+        await db.SaveChangesAsync(default);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            RetainedPhotoIds = existing.Skip(1).Select(photo => photo.Id).ToArray(),
+            Photos = [NewPhoto()],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage();
+
+        var result = await CreateHandler(db, actor.Id, photoInspector: new AcceptingPoiImageInspector(), photoStorage: storage)
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Poi.Photos.Should().HaveCount(5);
+        storage.UploadPublicIds.Should().HaveCount(1);
+        await using var verify = TestDbContext.Create(dbName);
+        (await verify.PoiPhotos.CountAsync(photo => photo.PointOfInterestId == poi.Id)).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Handle_PhotoUpdateRejectsSixthPhotoWhenFiveAlreadyExist()
+    {
+        await using var db = TestDbContext.Create();
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var existing = Enumerable.Range(0, 5)
+            .Select(index => PoiPhoto.Create(poi, $"https://example.com/{index}.png", sortOrder: index)).ToArray();
+        db.PoiPhotos.AddRange(existing);
+        await db.SaveChangesAsync(default);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            RetainedPhotoIds = existing.Select(photo => photo.Id).ToArray(),
+            Photos = [NewPhoto()],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage();
+
+        var result = await CreateHandler(db, actor.Id, photoInspector: new AcceptingPoiImageInspector(), photoStorage: storage)
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(PoiErrorCodes.InvalidPhoto);
+        storage.UploadPublicIds.Should().BeEmpty();
+        (await db.PoiPhotos.CountAsync(photo => photo.PointOfInterestId == poi.Id)).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Handle_PhotoUpdateRejectsInvalidImageAndPreservesExistingPhotos()
+    {
+        await using var db = TestDbContext.Create();
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var old = PoiPhoto.Create(poi, "https://example.com/old.png");
+        db.PoiPhotos.Add(old);
+        await db.SaveChangesAsync(default);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            RetainedPhotoIds = [old.Id],
+            Photos = [NewPhoto()],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage();
+
+        var result = await CreateHandler(db, actor.Id, photoInspector: new RejectingPoiImageInspector(), photoStorage: storage)
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(PoiErrorCodes.InvalidPhoto);
+        storage.UploadPublicIds.Should().BeEmpty();
+        (await db.PoiPhotos.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Handle_PhotoStorageFailureReturnsUnavailableAndCleansAttemptedUpload()
+    {
+        await using var db = TestDbContext.Create();
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var old = PoiPhoto.Create(poi, "https://example.com/old.png");
+        db.PoiPhotos.Add(old);
+        await db.SaveChangesAsync(default);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            RetainedPhotoIds = [old.Id],
+            Photos = [NewPhoto()],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage { ReturnNullOnUpload = true };
+
+        var result = await CreateHandler(db, actor.Id, photoInspector: new AcceptingPoiImageInspector(), photoStorage: storage)
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(PoiErrorCodes.PhotoStorageUnavailable);
+        storage.UploadPublicIds.Should().HaveCount(1);
+        storage.DeletePublicIds.Should().Equal(storage.UploadPublicIds);
+        (await db.PoiPhotos.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Handle_StalePhotoUpdateDoesNotUploadOrChangeExistingPhotos()
+    {
+        await using var db = TestDbContext.Create();
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var old = PoiPhoto.Create(poi, "https://res.cloudinary.com/tripmate/image/upload/v123/poi-photos/old.png");
+        db.PoiPhotos.Add(old);
+        await db.SaveChangesAsync(default);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc.AddMinutes(-1)) with
+        {
+            RetainedPhotoIds = [],
+            Photos = [NewPhoto()],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage();
+
+        var result = await CreateHandler(db, actor.Id, photoInspector: new AcceptingPoiImageInspector(), photoStorage: storage)
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(PoiErrorCodes.StaleVersion);
+        storage.UploadPublicIds.Should().BeEmpty();
+        (await db.PoiPhotos.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Handle_PhotoSaveFailureDeletesNewStorageAndPreservesExistingPhoto()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        await using var db = TestDbContext.Create(dbName);
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var old = PoiPhoto.Create(poi, "https://example.com/old.png");
+        db.PoiPhotos.Add(old);
+        await db.SaveChangesAsync(default);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            RetainedPhotoIds = [],
+            Photos = [NewPhoto()],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage();
+        db.SaveChangesAttemptFailureFactory = _ => new InvalidOperationException("save failed");
+
+        var act = () => CreateHandler(db, actor.Id, photoInspector: new AcceptingPoiImageInspector(), photoStorage: storage)
+            .Handle(command, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        storage.UploadPublicIds.Should().HaveCount(1);
+        storage.DeletePublicIds.Should().Equal(storage.UploadPublicIds);
+        await using var verify = TestDbContext.Create(dbName);
+        (await verify.PoiPhotos.CountAsync()).Should().Be(1);
+        (await verify.PoiPhotos.SingleAsync()).Url.Should().Be("https://example.com/old.png");
+        (await verify.AuditLogs.CountAsync()).Should().Be(0);
+    }
 
     [Theory]
     [InlineData(UserRole.Staff)]
@@ -468,12 +741,18 @@ public class UpdatePoiCommandHandlerTests
     private static UpdatePoiCommandHandler CreateHandler(
         TestDbContext db,
         long? actorId,
-        StubPoiDeactivationLock? poiLock = null) =>
+        StubPoiDeactivationLock? poiLock = null,
+        ITourMediaImageInspector? photoInspector = null,
+        IPoiPhotoStorage? photoStorage = null) =>
         new(
             db,
             new FakeCurrentUserService { UserId = actorId },
             new FakeDateTimeProvider { UtcNow = UpdateNow },
-            poiLock ?? new StubPoiDeactivationLock());
+            poiLock ?? new StubPoiDeactivationLock(),
+            photoInspector,
+            photoStorage);
+
+    private static PoiPhotoFile NewPhoto() => new(new MemoryStream([1, 2, 3]), 3, "photo.png", "image/png");
 
     private static UpdatePoiCommand CommandFrom(
         PoiMasterData data,
@@ -526,6 +805,44 @@ public class UpdatePoiCommandHandlerTests
         public Task AcquireAsync(long poiId, CancellationToken cancellationToken)
         {
             AcquiredPoiIds.Add(poiId);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class AcceptingPoiImageInspector : ITourMediaImageInspector
+    {
+        public Task<TourMediaImageInspectionResult> InspectAsync(
+            TourMediaImageSource source,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(TourMediaImageInspectionResult.Accepted(new(
+                [1, 2, 3], "image/png", ".png", 1, 1,
+                "A7D4B398C2B7B56F18AB501ED864E3B40D6C0F5B12A812CE1FC1ACBDBB9B67D0")));
+    }
+
+    private sealed class RejectingPoiImageInspector : ITourMediaImageInspector
+    {
+        public Task<TourMediaImageInspectionResult> InspectAsync(
+            TourMediaImageSource source,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(TourMediaImageInspectionResult.Rejected(
+                TourMediaImageRejectionReason.UnsupportedFormat, "media.unsupported_format"));
+    }
+
+    private sealed class RecordingPoiPhotoStorage : IPoiPhotoStorage
+    {
+        public List<string> UploadPublicIds { get; } = [];
+        public List<string> DeletePublicIds { get; } = [];
+        public bool ReturnNullOnUpload { get; init; }
+
+        public Task<Uri?> UploadAsync(string publicId, InspectedTourMediaImage image, CancellationToken cancellationToken)
+        {
+            UploadPublicIds.Add(publicId);
+            return Task.FromResult<Uri?>(ReturnNullOnUpload ? null : new Uri("https://example.com/new.png"));
+        }
+
+        public Task DeleteAsync(string publicId, CancellationToken cancellationToken)
+        {
+            DeletePublicIds.Add(publicId);
             return Task.CompletedTask;
         }
     }

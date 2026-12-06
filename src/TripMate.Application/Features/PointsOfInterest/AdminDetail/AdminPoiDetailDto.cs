@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 
 using TripMate.Application.Common.Serialization;
 using TripMate.Application.Features.PointsOfInterest.Common;
+using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.PointsOfInterest.AdminDetail;
@@ -26,7 +27,8 @@ public sealed record AdminPoiDetailDto(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
     AdminPoiCommercialLinksDto CommercialLinks,
-    AdminPoiReferencesDto References);
+    AdminPoiReferencesDto References,
+    IReadOnlyCollection<PoiPhotoDto> Photos);
 
 public sealed record AdminPoiCommercialLinksDto(bool HasProviderLink, int CommercialServiceCount);
 
