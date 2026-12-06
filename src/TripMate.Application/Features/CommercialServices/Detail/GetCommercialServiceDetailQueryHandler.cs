@@ -24,6 +24,13 @@ public sealed class GetCommercialServiceDetailQueryHandler(IApplicationDbContext
                 candidate.Id == request.Id
                 && candidate.AvailabilityStatus == CommercialService.AvailabilityAvailable
                 && candidate.Provider.Status == ServiceProvider.StatusActive
+                // TM-77 finding P1-TM77-1: matches the same PoiId-gated account check Explore and
+                // the booking path (CommercialServiceBookingHandler.Services()) already apply.
+                && (!candidate.PoiId.HasValue
+                    || (candidate.Provider.User != null
+                        && candidate.Provider.User.Role == UserRole.ServiceProvider
+                        && candidate.Provider.User.Status == AccountStatus.Active
+                        && !candidate.Provider.User.MustChangePassword))
                 && (!candidate.PoiId.HasValue || dbContext.PointsOfInterest.Any(p => p.Id == candidate.PoiId.Value && p.Status == PointOfInterestStatus.Active)))
             .Select(candidate => new
             {

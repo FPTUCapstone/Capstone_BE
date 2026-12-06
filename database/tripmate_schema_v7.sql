@@ -1230,7 +1230,8 @@ CREATE TABLE commerce.TourRecommendationLogs (
     tour_id                      BIGINT NOT NULL REFERENCES commerce.Tours(tour_id),
     similarity_score                DECIMAL(5,2) NOT NULL CHECK (similarity_score BETWEEN 0 AND 100),
     is_recommended                     BIT NOT NULL,   -- true when similarity_score > the configured 80% threshold
-    recommended_at                        DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    recommended_at                        DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    matching_reasons             NVARCHAR(MAX) NULL   -- JSON array of strings, e.g. ["Destination","Budget"]
 );
 GO
 CREATE INDEX IX_TourRecommendationLogs_Search ON commerce.TourRecommendationLogs(search_request_id);

@@ -197,6 +197,21 @@ public sealed class TourRecommendationCandidateReaderTests
     }
 
     [Theory]
+    [InlineData("gia dinh", "relaxation")]
+    [InlineData("chup anh dep", "photography")]
+    [InlineData("dem", "nature")]
+    [InlineData("ve dem", "nature")]
+    public void ResolveCanonicalInterestKey_FoldsUndiacritizedDBeforeMatching(
+        string rawToken, string canonicalKey)
+    {
+        // TM-71 finding P2-TM71-1: 'đ' is its own Unicode code point, not a combining mark, so a
+        // fully undiacritized user input (no 'đ' at all, e.g. "gia dinh") must still match the
+        // same canonical key a diacritic-ed "gia đình" already does.
+        TourRecommendationCandidateReader.ResolveCanonicalInterestKey(rawToken)
+            .Should().Be(canonicalKey);
+    }
+
+    [Theory]
     [InlineData("Check in")]
     [InlineData("Must visit")]
     [InlineData("Nổi tiếng")]

@@ -75,6 +75,7 @@ public sealed class AdminCommissionReconciliationController(
     }
 
     [HttpPost("generate")]
+    [Authorize(Roles = nameof(UserRole.Staff))]
     public async Task<IActionResult> Generate(
         [FromBody] GenerateCommissionStatementsBody? body,
         CancellationToken cancellationToken)
@@ -92,6 +93,7 @@ public sealed class AdminCommissionReconciliationController(
     }
 
     [HttpPost("process-overdue")]
+    [Authorize(Roles = nameof(UserRole.Staff))]
     public async Task<IActionResult> ProcessOverdue(CancellationToken cancellationToken)
     {
         var command = new ProcessCommissionOverdueCommand();
