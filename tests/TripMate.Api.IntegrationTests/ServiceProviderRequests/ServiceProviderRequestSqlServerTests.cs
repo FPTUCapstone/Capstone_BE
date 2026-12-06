@@ -57,7 +57,7 @@ public sealed class ServiceProviderRequestSqlServerTests
         requests = await traveler.GetFromJsonAsync<TravelerServiceBooking[]>(requestsPath);
         requests.Should().ContainSingle(item => item.Id == fixture.BookingId && item.Status == ServiceBooking.Cancelled);
         var inbox = await traveler.GetFromJsonAsync<GetNotificationInboxResponse>("/api/v1/notifications");
-        inbox!.Items.Should().ContainSingle(item => item.RelatedEntityId == fixture.BookingId && item.Body!.Contains("MSG186"));
+        inbox!.Items.Should().ContainSingle(item => item.RelatedEntityId == fixture.BookingId && item.Body!.Contains("Bạn đã hủy yêu cầu đặt dịch vụ"));
         var detailPath = $"/api/v1/provider/service-booking-requests/{fixture.BookingId}";
         var detail = await provider.GetFromJsonAsync<ProviderRequestDetail>(detailPath);
         provider.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
@@ -132,7 +132,7 @@ public sealed class ServiceProviderRequestSqlServerTests
         var confirmedId = decisions[0].StatusCode == HttpStatusCode.OK ? booking.Id : second.Id;
         var travelerInbox = await traveler.GetFromJsonAsync<GetNotificationInboxResponse>("/api/v1/notifications");
         travelerInbox!.Items.Should().ContainSingle(item => item.Type == ProviderRequestEvents.NotificationType
-            && item.RelatedEntityId == confirmedId && item.Body!.Contains("MSG72"));
+            && item.RelatedEntityId == confirmedId && item.Body!.Contains("đã được xác nhận"));
 
         static HttpRequestMessage Confirm(long bookingId, string rowVersion)
         {

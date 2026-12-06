@@ -93,8 +93,8 @@ public sealed class DailyPayoutRetrySweepProcessor(
         if (!await HasBeneficiaryBankAccountAsync(batch.TourOperatorUserId, ct))
         {
             batch.MarkFailedWithoutAttempt(nowUtc); // SRS 3.10.5, 1.b1
-            await NotifyAsync(batch.TourOperatorUserId, "PayoutMissingBankAccount", "Payout transfer could not be sent",
-                $"Batch {batch.Id}: no beneficiary bank account on file. Please add one in your profile.", batch, nowUtc); // MSG146
+            await NotifyAsync(batch.TourOperatorUserId, "PayoutMissingBankAccount", "Chưa thể chuyển khoản đối soát thanh toán",
+                $"Đợt đối soát {batch.Id}: chưa có tài khoản ngân hàng thụ hưởng. Vui lòng bổ sung trong hồ sơ của bạn.", batch, nowUtc); // MSG146
             return true;
         }
 

@@ -12,8 +12,8 @@ public sealed class AccountProvisioningEmailSender(IUserAdministrationNotificati
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
         ArgumentException.ThrowIfNullOrWhiteSpace(temporaryPassword);
         return sender.SendAsync(email,
-            "Your TripMate account",
-            $"Your TripMate account has been created.\n\nYour temporary password is {temporaryPassword}\n\nChange this password at your first sign-in.",
+            "Tài khoản TripMate của bạn",
+            $"Tài khoản TripMate của bạn đã được tạo.\n\nMật khẩu tạm thời của bạn là {temporaryPassword}\n\nVui lòng đổi mật khẩu này ngay lần đăng nhập đầu tiên.",
             cancellationToken);
     }
 }

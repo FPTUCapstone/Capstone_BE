@@ -28,7 +28,7 @@ public class PasswordResetEmailComposerTests
 
         var content = PasswordResetEmailComposer.Compose(Otp);
 
-        content.TextBody.Should().Contain($"valid for {expectedMinutes} minutes");
+        content.TextBody.Should().Contain($"có hiệu lực trong {expectedMinutes} phút");
     }
 
     [Fact(DisplayName = "PLAN-EMAIL-08: outbound email does NOT contain internal identifiers or protected material")]

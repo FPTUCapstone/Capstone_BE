@@ -126,19 +126,19 @@ public static class ProviderRequestEvents
             })));
         var body = booking.Status switch
         {
-            ServiceBooking.Confirmed => "MSG72: Your service booking request has been confirmed.",
+            ServiceBooking.Confirmed => "Yêu cầu đặt dịch vụ của bạn đã được xác nhận.",
             ServiceBooking.Rejected => booking.RejectionReason!,
-            ServiceBooking.Expired => "Your service booking request expired because the provider did not respond within 24 hours.",
-            ServiceBooking.Cancelled => "MSG186: You cancelled your service booking request.",
-            ServiceBooking.NoShow => "Your service booking outcome was recorded as no-show.",
-            _ => "Your service booking outcome was recorded as completed."
+            ServiceBooking.Expired => "Yêu cầu đặt dịch vụ của bạn đã hết hạn vì đối tác không phản hồi trong 24 giờ.",
+            ServiceBooking.Cancelled => "Bạn đã hủy yêu cầu đặt dịch vụ.",
+            ServiceBooking.NoShow => "Dịch vụ bạn đặt được ghi nhận là khách không đến.",
+            _ => "Dịch vụ bạn đặt được ghi nhận là đã hoàn thành."
         };
         db.Notifications.Add(new Notification
         {
             UserId = booking.TravelerUserId,
             Channel = NotificationChannel.InApp,
             Type = NotificationType,
-            Title = booking.Status == ServiceBooking.Rejected ? "MSG73: Service booking request rejected" : "Service booking update",
+            Title = booking.Status == ServiceBooking.Rejected ? "Yêu cầu đặt dịch vụ bị từ chối" : "Cập nhật đặt dịch vụ",
             Body = body,
             RelatedEntityType = EntityType,
             RelatedEntityId = booking.Id,

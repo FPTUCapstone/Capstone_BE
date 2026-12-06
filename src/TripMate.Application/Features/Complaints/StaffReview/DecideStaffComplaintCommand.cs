@@ -108,12 +108,20 @@ public sealed class DecideStaffComplaintCommandHandler(IApplicationDbContext db,
                 UserId = recipient,
                 Channel = NotificationChannel.InApp,
                 Type = "ComplaintStaffReview",
-                Title = "Complaint review updated",
-                Body = $"Staff review: {action}.",
+                Title = "Khiếu nại có cập nhật mới",
+                Body = $"Kết quả xem xét của nhân viên TripMate: {ActionLabel(action)}.",
                 RelatedEntityType = ComplaintStaffReviewEvent.AuditEntity,
                 RelatedEntityId = c.Id,
                 CreatedAtUtc = now
             });
     }
+    private static string ActionLabel(string action) => action switch
+    {
+        ComplaintStaffReviewEvent.RequestEvidence => "yêu cầu bổ sung bằng chứng",
+        ComplaintStaffReviewEvent.Reject => "từ chối khiếu nại",
+        ComplaintStaffReviewEvent.RefundFull => "hoàn tiền toàn bộ",
+        ComplaintStaffReviewEvent.RefundPartial => "hoàn tiền một phần",
+        _ => "khiếu nại đã được cập nhật",
+    };
     private static Result<StaffComplaintDetail> Fail(string code, string message) => Result.Failure<StaffComplaintDetail>(code, message);
 }

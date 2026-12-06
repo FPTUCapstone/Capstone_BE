@@ -142,22 +142,25 @@ public sealed class DailyPayoutRunProcessor(
                 AuditOutcome.Success,
                 reason: DailyPayoutAutoLock.UnrecoveredDebtLockReason));
 
-            NotifyLocked(operatorUser.Id, nowUtc); // MSG198 to the operator
+            NotifyLocked(operatorUser.Id, "Tài khoản đơn vị tổ chức tour đã bị khóa",
+                "Tài khoản của bạn đã bị khóa do còn khoản nợ chưa thu hồi. Vui lòng liên hệ TripMate để được hỗ trợ.",
+                nowUtc); // MSG198 to the operator
             foreach (var staffId in staffIds)
-                NotifyLocked(staffId, nowUtc); // MSG198 to Staff
+                NotifyLocked(staffId, "Tour Operator account locked",
+                    $"{DailyPayoutAutoLock.UnrecoveredDebtLockReason}.", nowUtc); // MSG198 to Staff
         }
 
         await db.SaveChangesAsync(ct);
     }
 
-    private void NotifyLocked(long userId, DateTimeOffset nowUtc) =>
+    private void NotifyLocked(long userId, string title, string body, DateTimeOffset nowUtc) =>
         db.Notifications.Add(new Notification
         {
             UserId = userId,
             Channel = NotificationChannel.Push,
             Type = "TourOperatorAutoLocked",
-            Title = "Tour Operator account locked",
-            Body = $"{DailyPayoutAutoLock.UnrecoveredDebtLockReason}.",
+            Title = title,
+            Body = body,
             RelatedEntityType = AuditEntityTypes.User,
             RelatedEntityId = userId,
             Status = NotificationStatus.Pending,

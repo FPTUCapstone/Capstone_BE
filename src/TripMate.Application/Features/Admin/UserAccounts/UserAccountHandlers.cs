@@ -240,8 +240,8 @@ public sealed class ModerateUserAccountCommandHandler(IApplicationDbContext db, 
                     User = user,
                     Channel = NotificationChannel.InApp,
                     Type = request.Lock ? UserAdministrationNotificationTypes.AccountLocked : UserAdministrationNotificationTypes.AccountUnlocked,
-                    Title = "Account access updated",
-                    Body = request.Lock ? "Your account has been locked. Contact support for assistance." : "Your account has been unlocked.",
+                    Title = "Quyền truy cập tài khoản đã thay đổi",
+                    Body = request.Lock ? "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ bộ phận hỗ trợ." : "Tài khoản của bạn đã được mở khóa.",
                     Status = NotificationStatus.Pending,
                     CreatedAtUtc = now
                 });

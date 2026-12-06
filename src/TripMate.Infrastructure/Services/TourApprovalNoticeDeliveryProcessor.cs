@@ -69,7 +69,7 @@ internal sealed class TourApprovalNoticeDeliveryProcessor(
             Channel = NotificationChannel.InApp,
             Type = Notification.TourApprovedType,
             Title = Notification.TourApprovedTitle,
-            Body = $"Your tour package \"{notice.TourTitle}\" was approved.",
+            Body = $"Gói tour \"{notice.TourTitle}\" của bạn đã được duyệt.",
             RelatedEntityType = Notification.TourRelatedEntityType,
             RelatedEntityId = notice.TourId,
             CreatedAtUtc = clock.UtcNow,

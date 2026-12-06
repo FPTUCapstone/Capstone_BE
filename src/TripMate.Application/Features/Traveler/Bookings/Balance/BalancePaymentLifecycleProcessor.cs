@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
@@ -21,6 +23,7 @@ public sealed class BalancePaymentLifecycleProcessor(
     TourBookingOptions options)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
+    private static readonly CultureInfo VietnamCulture = CultureInfo.GetCultureInfo("vi-VN");
 
     public async Task<BalanceLifecycleSweepResult> ProcessDueAsync(CancellationToken cancellationToken)
     {
@@ -104,7 +107,7 @@ public sealed class BalancePaymentLifecycleProcessor(
             Channel = NotificationChannel.InApp,
             Type = Notification.BalanceOverdueCancelledType,
             Title = "Đơn đặt tour đã bị hủy do quá hạn tất toán",
-            Body = $"Đơn {booking.BookingCode} đã quá hạn tất toán số dư và bị hủy tự động. Tiền cọc {booking.PaidAmount:N0} đ không được hoàn lại theo điều khoản đặt cọc.",
+            Body = $"Đơn {booking.BookingCode} đã quá hạn tất toán số dư và bị hủy tự động. Tiền cọc {booking.PaidAmount.ToString("N0", VietnamCulture)} VNĐ không được hoàn lại theo điều khoản đặt cọc.",
             RelatedEntityType = Notification.BookingRelatedEntityType,
             RelatedEntityId = booking.Id,
             CreatedAtUtc = now,
@@ -119,7 +122,7 @@ public sealed class BalancePaymentLifecycleProcessor(
                 Channel = NotificationChannel.InApp,
                 Type = Notification.BalanceOverdueCancelledType,
                 Title = "Khách quá hạn tất toán số dư",
-                Body = $"Đơn {booking.BookingCode} đã bị hủy tự động do quá hạn tất toán. Chỗ đã được mở lại và tiền cọc {booking.PaidAmount:N0} đ được giữ lại theo chính sách.",
+                Body = $"Đơn {booking.BookingCode} đã bị hủy tự động do quá hạn tất toán. Chỗ đã được mở lại và tiền cọc {booking.PaidAmount.ToString("N0", VietnamCulture)} VNĐ được giữ lại theo chính sách.",
                 RelatedEntityType = Notification.BookingRelatedEntityType,
                 RelatedEntityId = booking.Id,
                 CreatedAtUtc = now,
@@ -181,20 +184,20 @@ public sealed class BalancePaymentLifecycleProcessor(
         TimeSpan remaining = booking.BalanceDueAtUtc.Value - now;
         byte targetStage;
         string title;
-        string dueText = booking.BalanceDueAtUtc.Value.ToOffset(VietnamOffset).ToString("dd/MM/yyyy HH:mm");
+        string dueText = booking.BalanceDueAtUtc.Value.ToOffset(VietnamOffset).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) + " (giờ Việt Nam)";
         string body;
 
         if (remaining <= options.BalanceReminderFinalLead && booking.BalanceReminderStage < Booking.BalanceReminderOneDay)
         {
             targetStage = Booking.BalanceReminderOneDay;
             title = "Nhắc gấp: Sắp hết hạn tất toán số dư tour";
-            body = $"Đơn {booking.BookingCode} còn số dư {booking.BalanceAmount:N0} đ cần tất toán trước {dueText}. Sau hạn này đơn sẽ tự động hủy và mất tiền cọc.";
+            body = $"Đơn {booking.BookingCode} còn số dư {booking.BalanceAmount.ToString("N0", VietnamCulture)} VNĐ cần tất toán trước {dueText}. Sau hạn này đơn sẽ tự động hủy và mất tiền cọc.";
         }
         else if (remaining <= options.BalanceReminderFirstLead && booking.BalanceReminderStage < Booking.BalanceReminderThreeDays)
         {
             targetStage = Booking.BalanceReminderThreeDays;
             title = "Nhắc hạn tất toán số dư đặt tour";
-            body = $"Đơn {booking.BookingCode} còn số dư {booking.BalanceAmount:N0} đ cần tất toán trước {dueText} để hoàn tất xác nhận và nhận vé điện tử QR.";
+            body = $"Đơn {booking.BookingCode} còn số dư {booking.BalanceAmount.ToString("N0", VietnamCulture)} VNĐ cần tất toán trước {dueText} để hoàn tất xác nhận và nhận vé điện tử QR.";
         }
         else
         {

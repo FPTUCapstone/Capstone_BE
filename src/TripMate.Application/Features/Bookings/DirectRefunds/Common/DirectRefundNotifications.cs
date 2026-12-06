@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -12,8 +14,9 @@ public static class DirectRefundNotifications
             UserId = travelerUserId,
             Channel = NotificationChannel.Push,
             Type = "DirectRefundTransferReported",
-            Title = "Refund transfer reported",
-            Body = $"Your operator has reported a direct refund transfer. Please confirm receipt by {deadlineAtUtc:f} UTC.",
+            Title = "Đã có thông báo chuyển tiền hoàn",
+            Body = string.Create(CultureInfo.InvariantCulture,
+                $"Đơn vị tổ chức tour đã báo chuyển khoản hoàn tiền trực tiếp. Vui lòng xác nhận đã nhận tiền trước {deadlineAtUtc.ToOffset(TimeSpan.FromHours(7)):HH:mm 'ngày' dd/MM/yyyy} (giờ Việt Nam)."),
             RelatedEntityType = "DirectRefundCase",
             RelatedEntityId = caseId,
             Status = NotificationStatus.Pending,
@@ -26,12 +29,12 @@ public static class DirectRefundNotifications
             UserId = recipientUserId,
             Channel = NotificationChannel.Push,
             Type = "DirectRefundCaseCompleted",
-            Title = "Direct refund completed",
+            Title = "Hoàn tiền trực tiếp đã hoàn tất",
             Body = method == DirectRefundCase.MethodAutoCompletedAfter72Hours
-                ? "Your direct refund case was automatically completed after the 72-hour confirmation window."
+                ? "Yêu cầu hoàn tiền trực tiếp đã tự động hoàn tất sau thời hạn xác nhận 72 giờ."
                 : method == DirectRefundCase.MethodAdminResolved
-                    ? "Your direct refund case was resolved by an administrator."
-                    : "Your direct refund transfer has been confirmed.",
+                    ? "Quản trị viên đã giải quyết yêu cầu hoàn tiền trực tiếp này."
+                    : "Khoản chuyển tiền hoàn trực tiếp đã được xác nhận.",
             RelatedEntityType = "DirectRefundCase",
             RelatedEntityId = caseId,
             Status = NotificationStatus.Pending,
@@ -44,8 +47,8 @@ public static class DirectRefundNotifications
             UserId = operatorUserId,
             Channel = NotificationChannel.Push,
             Type = "DirectRefundTransferOverdue",
-            Title = "Direct refund transfer overdue",
-            Body = "You have not submitted transfer evidence within the 72-hour window. Please act immediately.",
+            Title = "Quá hạn chuyển tiền hoàn trực tiếp",
+            Body = "Bạn chưa gửi bằng chứng chuyển tiền trong thời hạn 72 giờ. Vui lòng xử lý ngay.",
             RelatedEntityType = "DirectRefundCase",
             RelatedEntityId = caseId,
             Status = NotificationStatus.Pending,

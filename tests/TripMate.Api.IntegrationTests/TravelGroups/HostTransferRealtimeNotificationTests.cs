@@ -81,7 +81,7 @@ public sealed class HostTransferRealtimeNotificationTests
         inbox.Should().NotBeNull();
         var notice = inbox!.Items.Should().ContainSingle().Subject;
         notice.Type.Should().Be(Notification.TravelGroupHostTransferredType);
-        notice.Title.Should().Be("You are now the group Host");
+        notice.Title.Should().Be("Bạn đã trở thành Trưởng nhóm");
         notice.RelatedEntityType.Should().Be(Notification.TravelGroupRelatedEntityType);
         notice.RelatedEntityId.Should().Be(groupId);
         notice.IsRead.Should().BeFalse();

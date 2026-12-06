@@ -67,8 +67,8 @@ public sealed class RejectTourNoticeSqlServerTests
             .Where(n => n.Type == Notification.TourRejectedType).ToListAsync()).Should().ContainSingle().Subject;
         notification.UserId.Should().Be(seed.OperatorId);
         notification.Channel.Should().Be(NotificationChannel.InApp);
-        notification.Title.Should().Be("Your tour package was rejected");
-        notification.Body.Should().Be($"Your tour package \"{tour.Title}\" was rejected. Reason: {Reason}");
+        notification.Title.Should().Be("Gói tour của bạn bị từ chối");
+        notification.Body.Should().Be($"Gói tour \"{tour.Title}\" của bạn bị từ chối. Lý do: {Reason}");
         notification.RelatedEntityType.Should().Be(Notification.TourRelatedEntityType);
         notification.RelatedEntityId.Should().Be(seed.TourId);
         (await verification.AuditLogs.CountAsync(a => a.AffectedEntityId == seed.TourId
@@ -119,8 +119,8 @@ public sealed class RejectTourNoticeSqlServerTests
             .Select(n => n.Body!)
             .ToListAsync();
         bodies.Should().HaveCount(2);
-        bodies.Should().ContainSingle(body => body.EndsWith($"Reason: {Reason}"));
-        bodies.Should().ContainSingle(body => body.EndsWith($"Reason: {longReason}"));
+        bodies.Should().ContainSingle(body => body.EndsWith($"Lý do: {Reason}"));
+        bodies.Should().ContainSingle(body => body.EndsWith($"Lý do: {longReason}"));
     }
 
     private static async Task DeliverAsync(SqlServerTestDatabase database, IDateTimeProvider clock)

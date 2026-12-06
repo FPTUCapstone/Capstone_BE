@@ -146,9 +146,9 @@ public sealed class DirectCommissionStatementAutomationService(IApplicationDbCon
                 UserId = statement.TourOperatorUserId,
                 Channel = NotificationChannel.Email,
                 Type = OverdueReminderNotificationType,
-                Title = "Commission statement overdue",
-                Body = $"Commission statement {statement.StatementCode} for {statement.Period} ({amount} VND) was due on {dueDate}. " +
-                       "Check Hoa hồng & Thanh toán in TripMate to pay. If you already transferred the money, contact support with the transfer reference before sending another payment.",
+                Title = "Bảng kê hoa hồng quá hạn",
+                Body = $"Bảng kê hoa hồng {statement.StatementCode} kỳ {statement.Period} ({amount} VNĐ) đã đến hạn ngày {dueDate}. " +
+                       "Vui lòng mở mục Hoa hồng & Thanh toán trên TripMate để thanh toán. Nếu bạn đã chuyển tiền, hãy liên hệ bộ phận hỗ trợ kèm mã giao dịch trước khi chuyển thêm lần nữa.",
                 RelatedEntityType = nameof(DirectCommissionStatement),
                 RelatedEntityId = statement.Id,
                 Status = NotificationStatus.Pending,

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
@@ -13,6 +15,8 @@ public sealed class PaymentCompletionProcessor(
     IApplicationDbContext dbContext,
     IDateTimeProvider clock) : IPaymentCompletionProcessor
 {
+    private static readonly CultureInfo VietnamCulture = CultureInfo.GetCultureInfo("vi-VN");
+
     private const int MaxAttempts = 3;
 
     public async Task<Result<PaymentCompletionResult>> CompleteAsync(
@@ -364,7 +368,7 @@ public sealed class PaymentCompletionProcessor(
     private void AddDepositConfirmationNotice(Booking booking, long recipientId, DateTimeOffset now)
     {
         string dueText = booking.BalanceDueAtUtc.HasValue
-            ? booking.BalanceDueAtUtc.Value.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
+            ? booking.BalanceDueAtUtc.Value.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) + " (giờ Việt Nam)"
             : string.Empty;
         dbContext.Notifications.Add(new Notification
         {
@@ -372,7 +376,7 @@ public sealed class PaymentCompletionProcessor(
             Channel = NotificationChannel.InApp,
             Type = Notification.DepositConfirmedType,
             Title = "Đã xác nhận đặt cọc",
-            Body = $"Đơn {booking.BookingCode} đã thanh toán cọc {booking.PaidAmount:N0} đ. Số dư còn lại {booking.BalanceAmount:N0} đ cần tất toán trước {dueText}.",
+            Body = $"Đơn {booking.BookingCode} đã thanh toán cọc {booking.PaidAmount.ToString("N0", VietnamCulture)} VNĐ. Số dư còn lại {booking.BalanceAmount.ToString("N0", VietnamCulture)} VNĐ cần tất toán trước {dueText}.",
             RelatedEntityType = Notification.BookingRelatedEntityType,
             RelatedEntityId = booking.Id,
             CreatedAtUtc = now,

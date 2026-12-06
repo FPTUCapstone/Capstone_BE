@@ -3,13 +3,13 @@ namespace TripMate.Infrastructure.Email;
 internal static class EmailVerificationEmailComposer
 {
     public static PasswordResetEmailContent Compose(string verificationLink) => new(
-        "Verify your TripMate email",
+        "Xác minh email TripMate của bạn",
         $"""
-        Welcome to TripMate.
+        Chào mừng bạn đến với TripMate.
 
-        Verify your email address by opening this link:
+        Mở liên kết sau để xác minh địa chỉ email của bạn:
         {verificationLink}
 
-        If you did not create this account, you can safely ignore this email.
+        Nếu bạn không tạo tài khoản này, bạn có thể bỏ qua email này.
         """);
 }

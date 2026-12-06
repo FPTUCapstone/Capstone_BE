@@ -62,8 +62,8 @@ public sealed class OperatorComplaintDeadlineProcessor(
                     : "Khiếu nại đã quá hạn phản hồi";
                 dbContext.Notifications.Add(ExpiredNotice(complaint, complaint.TravelerUserId, title,
                     reconsiderationExpired
-                        ? "Đơn vị điều hành không gửi lại đề xuất hoàn tiền một phần trước hạn chót."
-                        : "Đơn vị điều hành không phản hồi khiếu nại trước hạn chót. Khiếu nại đã được đóng.", now));
+                        ? "Đơn vị tổ chức tour không gửi lại đề xuất hoàn tiền một phần trước hạn chót."
+                        : "Đơn vị tổ chức tour không phản hồi khiếu nại trước hạn chót. Khiếu nại đã được đóng.", now));
                 long? operatorUserId = await dbContext.Bookings.AsNoTracking()
                     .Where(booking => booking.Id == complaint.BookingId)
                     .Select(booking => (long?)booking.TourSchedule.Tour.OperatorUserId)
