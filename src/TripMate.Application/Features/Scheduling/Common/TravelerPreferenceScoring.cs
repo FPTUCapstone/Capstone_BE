@@ -64,7 +64,7 @@ internal static class TravelerPreferenceScoring
     /// Keeps legacy interest aliases stable and normalizes detailed dictionary tags for ranking.
     /// </summary>
     internal static string NormalizePoiPreferenceToken(string value) =>
-        NormalizePreferenceToken(value) switch
+        NormalizePreferenceToken(value).Replace('đ', 'd') switch
         {
             "food & drink" or "food and drink" => "culinary",
             var token => token,

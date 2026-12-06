@@ -220,7 +220,8 @@ public class RealTimeFitProviderTests
         var vietnamese = CreateCandidate(localized, outdoor);
 
         GetWindows(english).Should().BeEquivalentTo(GetWindows(vietnamese));
-        GetWindows(vietnamese).Select(window => window.Factor).Should().Contain(1.10);
+        var expectedMorningFactor = outdoor == IndoorOutdoorType.Outdoor ? 1.15 : 1.10;
+        GetWindows(vietnamese).Select(window => window.Factor).Should().Contain(expectedMorningFactor);
         if (outdoor == IndoorOutdoorType.Outdoor)
         {
             GetWindows(vietnamese).Select(window => window.Factor).Should().Contain(0.30);
