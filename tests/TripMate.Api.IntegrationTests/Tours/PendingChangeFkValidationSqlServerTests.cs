@@ -140,6 +140,35 @@ public sealed class PendingChangeFkValidationSqlServerTests
         (await submitResponse.Content.ReadAsStringAsync()).Should().Contain("operator_tour.poi_not_found");
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task SaveAndSubmit_WithActiveTourCategory_SucceedsAgainstSqlServerFk()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await SeedApprovedTourAsync(database);
+        int tourCategoryId;
+        await using (var catContext = database.CreateDbContext())
+        {
+            var tourCategory = TourCategory.Create($"CAT_{Guid.NewGuid():N}"[..16], "Cultural Tours");
+            catContext.TourCategories.Add(tourCategory);
+            await catContext.SaveChangesAsync();
+            tourCategoryId = tourCategory.Id;
+        }
+
+        await using var factory = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        using var operatorClient = factory.CreateAuthenticatedClient(seed.OperatorUserId, UserRole.TourOperator);
+
+        var pendingChangeId = await CreatePendingChangeAsync(operatorClient, seed.TourId);
+        var saveResponse = await operatorClient.PutAsJsonAsync(
+            $"/api/v1/operator/tours/{seed.TourId}/pending-changes/{pendingChangeId}",
+            BuildSaveBody(categoryId: tourCategoryId, poiId: seed.PoiId, destinationId: seed.DestinationId));
+        saveResponse.IsSuccessStatusCode.Should().BeTrue(await saveResponse.Content.ReadAsStringAsync());
+
+        var submitResponse = await operatorClient.PostAsync(
+            $"/api/v1/operator/tours/{seed.TourId}/pending-changes/{pendingChangeId}/submit", content: null);
+        submitResponse.IsSuccessStatusCode.Should().BeTrue(await submitResponse.Content.ReadAsStringAsync());
+    }
+
     private object BuildSaveBody(int? categoryId, long poiId, long destinationId, long? cancellationPolicyTemplateId = null) => new
     {
         categoryId,

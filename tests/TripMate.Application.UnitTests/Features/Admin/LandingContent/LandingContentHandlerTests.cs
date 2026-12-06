@@ -7,6 +7,7 @@ using Moq;
 using TripMate.Application.Common.Media;
 using TripMate.Application.Features.Admin.LandingContent;
 using TripMate.Application.Features.Admin.LandingContent.Common;
+using TripMate.Application.Features.Public.LandingContent;
 using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -92,6 +93,33 @@ public sealed class LandingContentHandlerTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(LandingContentErrorCodes.Forbidden);
+    }
+
+    [Fact]
+    public async Task GetQueries_WhenSeededPublishedVersionHasNullPublishedAt_FallBackToUpdatedAtUtc()
+    {
+        var seededAt = clock.UtcNow.AddDays(-2);
+        var seeded = LandingContentVersion.CreateDraft(Content("Discover Vietnam"), 1, 1, seededAt)
+            .PublishAsNextVersion(1, 1, seededAt);
+        db.LandingContentVersions.Add(seeded);
+        db.Entry(seeded).Property(x => x.PublishedAtUtc).CurrentValue = null;
+        db.Entry(seeded).Property(x => x.PublishedByUserId).CurrentValue = null;
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var adminResult = await CreateHandler().Handle(new GetLandingContentQuery(), CancellationToken.None);
+        var publicResult = await new GetPublishedLandingContentQueryHandler(db)
+            .Handle(new GetPublishedLandingContentQuery(), CancellationToken.None);
+
+        adminResult.IsSuccess.Should().BeTrue();
+        adminResult.Value.Published.VersionNumber.Should().Be(1);
+        adminResult.Value.Published.PublishedByName.Should().Be("System");
+        adminResult.Value.Published.PublishedAtUtc.Should().Be(seededAt);
+        adminResult.Value.History.Should().ContainSingle(v => v.VersionNumber == 1 && v.PublishedAtUtc == seededAt);
+
+        publicResult.IsSuccess.Should().BeTrue();
+        publicResult.Value.VersionNumber.Should().Be(1);
+        publicResult.Value.PublishedAtUtc.Should().Be(seededAt);
+        publicResult.Value.Content.GetProperty("hero").GetProperty("headline").GetString().Should().Be("Discover Vietnam");
     }
 
     private LandingContentHandler CreateHandler() => new(db, user, clock,
