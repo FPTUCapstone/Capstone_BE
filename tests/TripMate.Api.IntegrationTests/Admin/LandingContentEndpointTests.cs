@@ -97,6 +97,39 @@ public sealed class LandingContentEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task PublicAndAdminGet_WhenSeededVersionHasNullPublishedAt_ReturnOkUsingUpdatedAtUtc()
+    {
+        await using var factory = new TripMateApiFactory(ApiTestAuthenticationMode.JwtBearer);
+        using var publicClient = factory.CreateClient();
+        using var staffClient = await CreateClientAsync(factory, UserRole.Staff, userId: 105);
+        var seededAt = new DateTimeOffset(2026, 10, 22, 0, 0, 0, TimeSpan.Zero);
+
+        await factory.WithDbContextAsync(async db =>
+        {
+            var seeded = LandingContentVersion.CreateDraft(
+                JsonSerializer.Serialize(Content("Discover Vietnam")), 1, 105, seededAt)
+                .PublishAsNextVersion(105, 1, seededAt);
+            db.LandingContentVersions.Add(seeded);
+            db.Entry(seeded).Property(x => x.PublishedAtUtc).CurrentValue = null;
+            db.Entry(seeded).Property(x => x.PublishedByUserId).CurrentValue = null;
+            return await db.SaveChangesAsync();
+        });
+
+        var publicResponse = await publicClient.GetAsync("/api/v1/landing-content");
+        var adminResponse = await staffClient.GetAsync("/api/v1/admin/landing-content");
+
+        publicResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        adminResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var publicBody = JsonDocument.Parse(await publicResponse.Content.ReadAsStringAsync());
+        publicBody.RootElement.GetProperty("versionNumber").GetInt32().Should().Be(1);
+        publicBody.RootElement.GetProperty("publishedAtUtc").GetDateTimeOffset().Should().Be(seededAt);
+
+        using var adminBody = JsonDocument.Parse(await adminResponse.Content.ReadAsStringAsync());
+        adminBody.RootElement.GetProperty("published").GetProperty("publishedByName").GetString().Should().Be("System");
+        adminBody.RootElement.GetProperty("published").GetProperty("publishedAtUtc").GetDateTimeOffset().Should().Be(seededAt);
+    }
+
     private static async Task SeedPublishedVersionAsync(TripMateApiFactory factory, string headline)
     {
         await factory.WithDbContextAsync(async db =>

@@ -25,10 +25,10 @@ public sealed class GetPublishedLandingContentQueryHandler(IApplicationDbContext
         var published = await db.LandingContentVersions.AsNoTracking()
             .Where(version => version.IsPublished)
             .OrderByDescending(version => version.VersionNumber)
-            .Select(version => new { version.VersionNumber, version.PublishedAtUtc, version.ContentJson })
+            .Select(version => new { version.VersionNumber, version.PublishedAtUtc, version.UpdatedAtUtc, version.ContentJson })
             .FirstOrDefaultAsync(ct);
 
-        if (published is null || !published.PublishedAtUtc.HasValue)
+        if (published is null)
         {
             return Result.Failure<PublicLandingContentDto>(PublicLandingContentErrorCodes.NotAvailable,
                 "Landing content is not available.");
@@ -36,7 +36,7 @@ public sealed class GetPublishedLandingContentQueryHandler(IApplicationDbContext
 
         using var document = JsonDocument.Parse(published.ContentJson);
         return Result.Success(new PublicLandingContentDto(published.VersionNumber,
-            published.PublishedAtUtc.Value, document.RootElement.Clone()));
+            published.PublishedAtUtc ?? published.UpdatedAtUtc, document.RootElement.Clone()));
     }
 }
 

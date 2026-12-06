@@ -149,11 +149,11 @@ public sealed class SavePendingChangeCommandHandler(
             }
 
             if (request.CategoryId is { } categoryId
-                && !await dbContext.PoiCategories.AsNoTracking().AnyAsync(
-                    category => category.Id == categoryId, transactionCancellationToken))
+                && !await dbContext.TourCategories.AsNoTracking().AnyAsync(
+                    category => category.Id == categoryId && category.IsActive, transactionCancellationToken))
             {
                 return Result.Failure<PendingChangeSavedResponse>(
-                    OperatorTourErrorCodes.CategoryNotFound, "The selected category is unavailable.");
+                    OperatorTourErrorCodes.CategoryNotFound, "The selected tour category is unavailable.");
             }
 
             var policy = await dbContext.CancellationPolicyTemplates.Include(template => template.Rules)

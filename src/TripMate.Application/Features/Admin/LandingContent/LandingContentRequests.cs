@@ -156,7 +156,7 @@ public sealed class LandingContentHandler(IApplicationDbContext db, ICurrentUser
     private static LandingContentVersionDto ToDto(LandingContentVersion version, IReadOnlyDictionary<long, string> names) => new(
         version.Id.ToString(), version.VersionNumber,
         version.PublishedByUserId is long userId && names.TryGetValue(userId, out var name) ? name : "System",
-        version.PublishedAtUtc!.Value, CloneContent(version.ContentJson));
+        version.PublishedAtUtc ?? version.UpdatedAtUtc, CloneContent(version.ContentJson));
 
     private static JsonElement CloneContent(string contentJson)
     {
