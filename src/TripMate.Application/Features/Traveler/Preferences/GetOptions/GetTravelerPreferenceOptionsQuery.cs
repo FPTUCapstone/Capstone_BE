@@ -27,8 +27,9 @@ public sealed class GetTravelerPreferenceOptionsQueryHandler(IApplicationDbConte
                 "Only an active Traveler can access travel preferences.");
         }
 
+        var catalog = await InterestOptionCatalog.LoadAsync(dbContext, cancellationToken);
         return Result.Success(new TravelerPreferenceOptionsDto(
-            InterestOptionCatalog.Fixed.Options,
+            catalog.Options,
             TravelerPreferenceKeys.TransportModes,
             TravelerPreferenceKeys.TravelPaces,
             TravelerPreferenceKeys.FoodPreferences,

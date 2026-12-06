@@ -138,7 +138,9 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
     {
         var actor = request.ForProvider ? await ProviderRequestAccess.ActorAsync(db, current, token) : null;
         if (request.ForProvider && actor is null) return Forbidden<IReadOnlyList<CommercialServiceSlot>>();
-        if (!await Services(actor).AnyAsync(service => service.Id == request.ServiceId, token))
+        if (!await Services(actor).AnyAsync(
+                service => service.Id == request.ServiceId && service.ServiceCategory != CommercialService.CategoryHotel,
+                token))
             return NotFound<IReadOnlyList<CommercialServiceSlot>>();
 
         var from = request.From?.ToUniversalTime() ?? clock.UtcNow;
@@ -174,7 +176,10 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             var actor = await ProviderRequestAccess.ActorAsync(db, current, ct);
             if (actor is null) return Forbidden<CommercialServiceSlot>();
             var service = await db.ExecuteWithSerializableReadsAsync(
-                readToken => Services(actor).SingleOrDefaultAsync(item => item.Id == request.ServiceId, readToken), ct);
+                readToken => Services(actor).SingleOrDefaultAsync(
+                    item => item.Id == request.ServiceId && item.ServiceCategory != CommercialService.CategoryHotel,
+                    readToken),
+                ct);
             if (service is null) return NotFound<CommercialServiceSlot>();
             if (service.Capacity is int capacity && request.Quantity > capacity)
                 return Invalid<CommercialServiceSlot>("The published quantity exceeds the service capacity.");
@@ -398,12 +403,17 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
     private IQueryable<CommercialService> Services(long? providerUserId) =>
         db.CommercialServices.AsNoTracking().Where(service =>
-            db.ProviderPoiLinks.Any(link => link.PointOfInterestId == service.PoiId
+            ((service.PoiId != null && db.ProviderPoiLinks.Any(link => link.PointOfInterestId == service.PoiId
                 && link.Provider.Status == ServiceProvider.StatusActive
                 && link.Provider.User != null && link.Provider.User.Role == UserRole.ServiceProvider
                 && link.Provider.User.Status == AccountStatus.Active && !link.Provider.User.MustChangePassword
                 && (!providerUserId.HasValue || link.Provider.UserId == providerUserId)
-                && link.Poi.Status == PointOfInterestStatus.Active)
+                && link.Poi.Status == PointOfInterestStatus.Active))
+            || (service.PoiId == null
+                && service.Provider.Status == ServiceProvider.StatusActive
+                && service.Provider.User != null && service.Provider.User.Role == UserRole.ServiceProvider
+                && service.Provider.User.Status == AccountStatus.Active && !service.Provider.User.MustChangePassword
+                && (!providerUserId.HasValue || service.Provider.UserId == providerUserId)))
             && (providerUserId.HasValue || service.AvailabilityStatus == CommercialService.AvailabilityAvailable));
 
     // TM-77 finding P2-TM77-2: a multi-day vehicle rental occupies every day in

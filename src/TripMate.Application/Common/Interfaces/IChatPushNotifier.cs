@@ -21,7 +21,7 @@ public interface IChatPushNotifier
 
 public static partial class ChatPushMessageFormatter
 {
-    public const string AndroidChannelId = "tripmate_chat_messages";
+    public const string AndroidChannelId = "tripmate_chat_messages_v2";
     public const string PushType = "chat_message";
     public const int MaxPreviewLength = 120;
 

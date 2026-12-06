@@ -54,6 +54,7 @@ public sealed class GetTravelerTripQueryHandler(
                 StartAtUtc = booking.TourSchedule.StartAtUtc,
                 EndAtUtc = booking.TourSchedule.EndAtUtc,
                 booking.TourSchedule.MeetingPoint,
+                booking.TourSchedule.TourId,
                 TourTitle = booking.TourSchedule.Tour.Title,
                 booking.TourSchedule.Tour.DestinationSummary,
             })
@@ -90,7 +91,7 @@ public sealed class GetTravelerTripQueryHandler(
         var cancelled = row.Status == BookingStatus.Cancelled;
         return new TripDetailResponse(card)
         {
-            Tour = new TripTourInfo(row.TourTitle, row.DestinationSummary),
+            Tour = new TripTourInfo(row.TourTitle, row.DestinationSummary, row.TourId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             Schedule = new TripScheduleInfo(row.StartAtUtc, row.EndAtUtc, row.MeetingPoint),
             Participants = new TripParticipantCounts(
                 CountOf(ParticipantType.Adult), CountOf(ParticipantType.Child), CountOf(ParticipantType.Infant)),
