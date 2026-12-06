@@ -16,10 +16,10 @@ public sealed class AdminCommissionStatementsController(ISender sender) : ApiCon
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 20,
         [FromQuery] string? status = null, [FromQuery] string? period = null, [FromQuery] long? tourOperatorUserId = null,
-        CancellationToken cancellationToken = default)
+        [FromQuery] string? tourOperatorName = null, CancellationToken cancellationToken = default)
     {
         Response.Headers.CacheControl = "no-store";
-        var result = await Sender.Send(new ListDirectCommissionStatementsQuery(pageNumber, pageSize, status, period, true, tourOperatorUserId), cancellationToken);
+        var result = await Sender.Send(new ListDirectCommissionStatementsQuery(pageNumber, pageSize, status, period, true, tourOperatorUserId, tourOperatorName), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 
