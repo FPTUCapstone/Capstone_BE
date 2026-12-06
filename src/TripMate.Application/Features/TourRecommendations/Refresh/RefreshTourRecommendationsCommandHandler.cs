@@ -121,7 +121,8 @@ internal sealed class RefreshTourRecommendationsCommandHandler(
                                 candidate.TourId,
                                 score.Score,
                                 threshold,
-                                nowUtc));
+                                nowUtc,
+                                score.MatchingReasons));
                     }
 
                     await dbContext.SaveChangesAsync(transactionCancellationToken);
@@ -181,6 +182,7 @@ internal sealed class RefreshTourRecommendationsCommandHandler(
             {
                 log.TourId,
                 log.SimilarityScore,
+                log.MatchingReasonsJson,
                 log.Tour.Title,
                 log.Tour.BasePrice,
                 log.Tour.DurationDays,
@@ -261,7 +263,7 @@ internal sealed class RefreshTourRecommendationsCommandHandler(
                     thumbnails.GetValueOrDefault(row.TourId),
                     TripReviewAggregateDto.Round(row.RawAverage)),
                 row.SimilarityScore,
-                []);
+                TourRecommendationLog.DeserializeMatchingReasons(row.MatchingReasonsJson));
         }).ToArray();
         return Result.Success(new TourRecommendationPageDto(
             1,

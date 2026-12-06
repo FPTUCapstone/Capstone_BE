@@ -76,6 +76,21 @@ public sealed class AdjustItineraryItemsCommandHandler(
                         ItineraryNavigationLock.Message);
                 }
 
+                // IsInProgressAsync above only catches an itinerary currently being navigated — a
+                // trip that already finished (persisted Completed/Cancelled or a RouteFinished
+                // TripSession, since itineraries stay Active after a route finishes) must still be
+                // immutable (TM-58 finding P1-TM58-1).
+                if (access.CurrentItinerary.Status is Itinerary.CompletedStatus or Itinerary.CancelledStatus
+                    || await ItineraryNavigationLock.IsRouteFinishedAsync(
+                        dbContext,
+                        access.SchedulingRequestId,
+                        transactionCancellationToken))
+                {
+                    return Result.Failure<ItineraryDetailResponse>(
+                        ItineraryErrorCodes.InvalidState,
+                        "This itinerary has already finished and can no longer be adjusted.");
+                }
+
                 var requestHash = ComputeHash(command.ItineraryId, command.EffectiveStops, command.RequireCurrentVersion);
                 var operation = await dbContext.ItineraryVersionOperations
                     .SingleOrDefaultAsync(item =>
