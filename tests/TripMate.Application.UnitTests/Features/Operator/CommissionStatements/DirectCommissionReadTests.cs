@@ -50,6 +50,25 @@ public sealed class DirectCommissionReadTests
         Assert.Equal("commission.forbidden", denied.ErrorCode);
     }
 
+    [Fact]
+    public async Task StaffCanFilterByPartialCompanyNameAndReceiveTheDisplayName()
+    {
+        await using var db = Db();
+        db.OperatorProfiles.AddRange(
+            new OperatorProfile { UserId = 10, CompanyName = "Discovery Tours" },
+            new OperatorProfile { UserId = 11, CompanyName = "Heritage Travel" });
+        db.DirectCommissionStatements.AddRange(Statement(10, "2026-10"), Statement(11, "2026-10"));
+        await db.SaveChangesAsync();
+        var staff = new FakeCurrentUserService { UserId = 20, Role = "Staff" };
+
+        var result = await new ListDirectCommissionStatementsQueryHandler(db, staff)
+            .Handle(new(AdminView: true, TourOperatorName: " Discovery "), default);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Value!.TotalCount);
+        Assert.Equal("Discovery Tours", Assert.Single(result.Value.Items).TourOperatorName);
+    }
+
     [Theory]
     [InlineData(0, 20, null)]
     [InlineData(1, 101, null)]
