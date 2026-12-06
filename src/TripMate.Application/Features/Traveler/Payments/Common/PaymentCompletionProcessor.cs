@@ -161,6 +161,33 @@ public sealed class PaymentCompletionProcessor(
             return Result.Success(new PaymentCompletionResult(transaction, booking, !exists));
         }
 
+        // A Balance webhook can arrive after BalancePaymentLifecycleProcessor has already
+        // forfeited the deposit on overdue (Status Cancelled, PaymentStatus DepositForfeited) and
+        // marked this same transaction Expired — the gateway still took the traveler's money even
+        // though the local state moved on. Neither switch-case below handles a Cancelled booking,
+        // so without this guard the payment would be silently dropped: no refund case, no audit.
+        if (outcome == PaymentTransactionStatus.Success
+            && transaction.InstallmentType == PaymentInstallmentType.Balance
+            && booking.Status == BookingStatus.Cancelled
+            && booking.PaymentStatus == PaymentStatus.DepositForfeited
+            && verifiedAmount is { } balanceAmount && balanceAmount > 0 && balanceAmount == decimal.Truncate(balanceAmount)
+            && balanceAmount <= long.MaxValue && verifiedCurrency == "VND")
+        {
+            var balanceRefundExists = await dbContext.DirectRefundCases.AnyAsync(
+                item => item.BookingId == booking.Id
+                    && item.SourceType == DirectRefundCase.SourceLatePayment
+                    && item.SourceRefId == transaction.Id, cancellationToken);
+            if (!balanceRefundExists)
+            {
+                transaction.RecordLateGatewayNotification(gatewayRef, rawResponse, now);
+                dbContext.DirectRefundCases.Add(DirectRefundCase.Create(
+                    booking.Id, DirectRefundCase.SourceLatePayment, (long)balanceAmount, (long)balanceAmount,
+                    now, transaction.Id));
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+            return Result.Success(new PaymentCompletionResult(transaction, booking, !balanceRefundExists));
+        }
+
         switch (outcome)
         {
             case PaymentTransactionStatus.Success:

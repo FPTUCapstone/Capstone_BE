@@ -1067,6 +1067,45 @@ public sealed class PaymentTests
         }
     }
 
+    [Fact]
+    public async Task BalancePayment_ArrivingAfterDepositForfeiture_CreatesLateRefundCase()
+    {
+        await using var db = CreateDbContext();
+        var (_, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddDays(10));
+        booking.ConfigureDepositPlan(
+            depositPercent: 30m, depositAmount: 750_000m, balanceAmount: 1_750_000m,
+            balanceDueAtUtc: Now.AddDays(-1));
+        booking.MarkDepositPaid(750_000m, Now.AddDays(-5));
+        booking.ForfeitDepositOnOverdue(Now);
+
+        var balanceTransaction = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS,
+            1_750_000m, 99001, Now.AddMinutes(-20), installmentType: PaymentInstallmentType.Balance);
+        db.PaymentTransactions.Add(balanceTransaction);
+        await db.SaveChangesAsync();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        var result = await processor.CompleteAsync(balanceTransaction.Id, null,
+            PaymentTransactionStatus.Success, "REF", "raw", 1_750_000m, "VND", CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var storedBooking = (await db.Bookings.FindAsync(booking.Id))!;
+        storedBooking.Status.Should().Be(BookingStatus.Cancelled);
+        storedBooking.PaymentStatus.Should().Be(PaymentStatus.DepositForfeited);
+
+        var refunds = await db.DirectRefundCases.Where(r => r.BookingId == booking.Id).ToListAsync();
+        refunds.Should().ContainSingle();
+        refunds[0].SourceType.Should().Be(DirectRefundCase.SourceLatePayment);
+        refunds[0].SourceRefId.Should().Be(balanceTransaction.Id);
+        refunds[0].RefundAmountVnd.Should().Be(1_750_000L);
+
+        // A replayed webhook for the same transaction must not mint a second refund case.
+        var replay = await processor.CompleteAsync(balanceTransaction.Id, null,
+            PaymentTransactionStatus.Success, "REF", "raw", 1_750_000m, "VND", CancellationToken.None);
+        replay.IsSuccess.Should().BeTrue();
+        (await db.DirectRefundCases.CountAsync(r => r.BookingId == booking.Id)).Should().Be(1);
+    }
+
     // ── P1-TM74-1: expired booking or expired transaction with on-time paidAt ──
 
     [Fact]

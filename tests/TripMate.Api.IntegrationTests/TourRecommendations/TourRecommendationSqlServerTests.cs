@@ -44,7 +44,7 @@ public sealed class TourRecommendationSqlServerTests
         refreshed.IsSuccess.Should().BeTrue();
         refreshed.Value.Items.Should().ContainSingle();
         refreshed.Value.Items[0].MatchingScore.Should().Be(100m);
-        refreshed.Value.Items[0].MatchingReasons.Should().BeEmpty();
+        refreshed.Value.Items[0].MatchingReasons.Should().Equal("Interest tags", "Destination", "Date", "Budget");
         (await db.TourSearchRequests.CountAsync()).Should().Be(1);
         (await db.TourRecommendationLogs.CountAsync()).Should().Be(1);
 
@@ -54,7 +54,7 @@ public sealed class TourRecommendationSqlServerTests
 
         read.Value.Items.Should().ContainSingle();
         read.Value.Items[0].MatchingScore.Should().Be(100m);
-        read.Value.Items[0].MatchingReasons.Should().NotBeNull().And.BeEmpty();
+        read.Value.Items[0].MatchingReasons.Should().Equal("Interest tags", "Destination", "Date", "Budget");
         read.Value.Items[0].Tour.RemainingSlots.Should().Be(8);
 
         await database.ExecuteNonQueryAsync("""

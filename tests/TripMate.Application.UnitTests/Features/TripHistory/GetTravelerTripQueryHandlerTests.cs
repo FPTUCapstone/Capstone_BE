@@ -54,7 +54,7 @@ public sealed class GetTravelerTripQueryHandlerTests
         detail.DepartureAtUtc.Should().Be(Departure);
         detail.ReviewableRecord!.Id.Should().Be(booking.Id);
         detail.Actions.Should().Be(new TripActionsResponse(true, true, 12, false));
-        detail.Tour.Should().Be(new TripTourInfo("Hoi An Lantern Tour", "Hoi An"));
+        detail.Tour.Should().Be(new TripTourInfo("Hoi An Lantern Tour", "Hoi An", "1"));
         detail.Schedule.Should().Be(new TripScheduleInfo(Departure, Departure.AddHours(8), "Old Town gate"));
         detail.Participants.Should().Be(new TripParticipantCounts(2, 1, 1));
         detail.Cancellation.Should().BeNull();

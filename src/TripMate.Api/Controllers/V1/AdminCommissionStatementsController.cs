@@ -32,6 +32,7 @@ public sealed class AdminCommissionStatementsController(ISender sender) : ApiCon
     }
 
     [HttpPost]
+    [Authorize(Roles = nameof(UserRole.Administrator))]
     public async Task<IActionResult> Issue(IssueDirectCommissionStatementCommand request, CancellationToken cancellationToken)
     {
         var result = await Sender.Send(request, cancellationToken);

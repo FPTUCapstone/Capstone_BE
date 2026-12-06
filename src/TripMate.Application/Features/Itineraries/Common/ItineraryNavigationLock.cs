@@ -29,4 +29,16 @@ internal static class ItineraryNavigationLock
                 && (session.ExpiresAtUtc == null || session.ExpiresAtUtc > nowUtc)
                 && session.Itinerary.SchedulingRequestId == schedulingRequestId,
                 cancellationToken);
+
+    public static Task<bool> IsRouteFinishedAsync(
+        IApplicationDbContext dbContext,
+        long schedulingRequestId,
+        CancellationToken cancellationToken) =>
+        dbContext.TripSessions
+            .AsNoTracking()
+            .AnyAsync(session =>
+                session.EndedAtUtc != null
+                && session.CompletionReason == TripSession.RouteFinishedReason
+                && session.Itinerary.SchedulingRequestId == schedulingRequestId,
+                cancellationToken);
 }

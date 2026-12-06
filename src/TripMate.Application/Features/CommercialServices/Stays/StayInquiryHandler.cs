@@ -44,6 +44,11 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
     public const string FacilityClosedCode = "Stay.FacilityClosed";
     public const string InvalidContactCode = "Stay.InvalidContact";
 
+    // TM-77 finding P2-TM77-3: Guests and the stay length only had a lower bound (> 0),
+    // so an unbounded upper value passed validation and reached the provider as-is.
+    private const int MaxGuests = 50;
+    private const int MaxStayNights = 30;
+
     private const string InquiryEntity = "StayInquiry";
     private const int PageSize = 30;
 
@@ -56,6 +61,13 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
 
     private IQueryable<long> OwnedPoiIds(long actorId) =>
         HotelOperators.Where(link => link.Provider.UserId == actorId).Select(link => link.PointOfInterestId);
+
+    // TM-77 finding P2-TM77-3: the write path (SubmitStayInquiry) already re-checks the actor's
+    // current account state; these read paths only checked "is authenticated" and must apply the
+    // same Active/MustChangePassword gate a locked or not-yet-onboarded account should not pass.
+    private Task<bool> IsActiveActorAsync(long actorId, CancellationToken token) =>
+        db.Users.AnyAsync(user => user.Id == actorId
+            && user.Status == AccountStatus.Active && !user.MustChangePassword, token);
 
     private IQueryable<PointOfInterest> PublicStayPois()
     {
@@ -70,7 +82,8 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
         IQueryable<PointOfInterest> facilities;
         if (request.Provider)
         {
-            if (currentUser.UserId is not long actorId) return Forbidden<IReadOnlyList<StayFacility>>();
+            if (currentUser.UserId is not long actorId || !await IsActiveActorAsync(actorId, token))
+                return Forbidden<IReadOnlyList<StayFacility>>();
             facilities = db.PointsOfInterest.AsNoTracking().Where(poi => OwnedPoiIds(actorId).Contains(poi.Id));
         }
         else
@@ -166,7 +179,8 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
             ContactName = request.Body.ContactName?.Trim(),
             Note = string.IsNullOrWhiteSpace(request.Body.Note) ? null : request.Body.Note.Trim(),
         };
-        if (body.PoiId <= 0 || body.ItineraryId <= 0 || body.Guests <= 0 || body.Departure <= body.Arrival
+        if (body.PoiId <= 0 || body.ItineraryId <= 0 || body.Guests is <= 0 or > MaxGuests
+            || body.Departure <= body.Arrival || body.Departure.DayNumber - body.Arrival.DayNumber > MaxStayNights
             || body.ContactName is not { Length: > 0 and <= 150 } || body.Contact is not { Length: > 0 and <= 254 }
             || body.Note?.Length > 1000 || request.Key == Guid.Empty)
             return Invalid<StayInquiryView>("Kiểm tra ngày lưu trú, số khách và thông tin liên hệ.");
@@ -217,7 +231,8 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
 
     public async Task<Result<IReadOnlyList<StayInquiryView>>> Handle(ListStayInquiries request, CancellationToken token)
     {
-        if (currentUser.UserId is not long actorId) return Forbidden<IReadOnlyList<StayInquiryView>>();
+        if (currentUser.UserId is not long actorId || !await IsActiveActorAsync(actorId, token))
+            return Forbidden<IReadOnlyList<StayInquiryView>>();
         if (request.Status is not (null or StayInquiry.Sent or StayInquiry.Replied or StayInquiry.Declined))
             return Invalid<IReadOnlyList<StayInquiryView>>("Trạng thái yêu cầu lưu trú không hợp lệ.");
 
@@ -275,7 +290,8 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
 
     public async Task<Result<StayInquiryView>> Handle(GetStayInquiry request, CancellationToken token)
     {
-        if (currentUser.UserId is not long actorId) return Forbidden<StayInquiryView>();
+        if (currentUser.UserId is not long actorId || !await IsActiveActorAsync(actorId, token))
+            return Forbidden<StayInquiryView>();
         var inquiries = db.StayInquiries.AsNoTracking().Where(item => item.Id == request.Id);
         inquiries = request.Provider ? inquiries.Where(item => OwnedPoiIds(actorId).Contains(item.PoiId))
             : inquiries.Where(item => item.TravelerId == actorId);
