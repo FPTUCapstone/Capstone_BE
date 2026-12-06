@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 
 using TripMate.Api.Authorization;
 using TripMate.Api.Common;
-using TripMate.Application.Features.PointsOfInterest.Deactivate;
 using TripMate.Application.Features.PointsOfInterest.Create;
+using TripMate.Application.Features.PointsOfInterest.Deactivate;
 using TripMate.Application.Features.PointsOfInterest.Update;
 
 namespace TripMate.Api.Controllers.V1;

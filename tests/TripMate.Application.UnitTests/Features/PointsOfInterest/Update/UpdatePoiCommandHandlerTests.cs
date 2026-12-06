@@ -1,11 +1,11 @@
 using System.Text.Json;
-using TripMate.Application.Common.Media;
 
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using TripMate.Application.Common.Media;
 using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Application.Features.PointsOfInterest.Deactivate;
@@ -293,6 +293,35 @@ public class UpdatePoiCommandHandlerTests
         (await verify.PoiPhotos.CountAsync()).Should().Be(1);
         (await verify.PoiPhotos.SingleAsync()).Url.Should().Be("https://example.com/old.png");
         (await verify.AuditLogs.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_PhotoCommitFailureKeepsUploadedStorageForUnknownCommitOutcome()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        await using var db = TestDbContext.Create(dbName);
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Beach");
+        var poi = await SeedPoi(db, "My Khe Beach", category.Id);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            RetainedPhotoIds = [],
+            Photos = [NewPhoto()],
+        };
+        db.ChangeTracker.Clear();
+        var storage = new RecordingPoiPhotoStorage();
+        db.SerializableTransactionCompletionFailureFactory = _ => new InvalidOperationException("commit acknowledgement lost");
+
+        var act = () => CreateHandler(db, actor.Id, photoInspector: new AcceptingPoiImageInspector(), photoStorage: storage)
+            .Handle(command, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("commit acknowledgement lost");
+        storage.UploadPublicIds.Should().HaveCount(1);
+        storage.DeletePublicIds.Should().BeEmpty("a commit error can leave SQL committed even though the caller saw an exception");
+        await using var verify = TestDbContext.Create(dbName);
+        (await verify.PoiPhotos.CountAsync(photo => photo.PointOfInterestId == poi.Id)).Should().Be(1);
+        (await verify.PoiPhotos.SingleAsync()).Url.Should().Be("https://example.com/new.png");
+        (await verify.AuditLogs.CountAsync()).Should().Be(1);
     }
 
     [Theory]

@@ -1,5 +1,10 @@
 # UC-52 Update POI (Administrator / Staff) - Spec
 
+Photo editing extension (2026-12-06): the developer requested adding and replacing POI photos
+from the administrator editor. The photo exclusions in the original metadata-only scope below
+are superseded by the extension at the end of this document. Other exclusions and role rules
+remain applicable.
+
 Status: **APPROVED by the developer on 2026-11-28** (decisions D1-D11 accepted, with three
 notes: pipeline order wording, `expectedUpdatedAtUtc` precision, `dayOfWeek` wire format; all three
 are now written into section 5). `AuditFailureBehaviour` is opt-in per request type and
@@ -350,3 +355,38 @@ New code constants live in `PoiErrorCodes` / `PoiErrorMessages` (no raw strings,
 - Role constants differ between older POI endpoints (`Poi.AdminAccessRequired` Staff-only,
   `POI.Forbidden` Administrator-only, `POI_MANAGEMENT_ACCESS_REQUIRED` Administrator or Staff);
   this spec uses the last one, consistent with the other Administrator-or-Staff endpoint.
+
+## 9. Photo editing extension (2026-12-06)
+
+The developer requested adding and replacing photos in the existing administrator POI editor,
+including editing imported POIs that already have five photos. This supersedes the photo-only
+exclusions in sections 1, 2, and 8; commercial/contact edits remain excluded.
+
+- The admin detail response includes `photos` with each photo's `id`, `url`, `caption`, and
+  `sortOrder`. Clients must preserve 64-bit IDs without JavaScript number rounding.
+- The existing JSON `PUT /api/v1/admin/pois/{id}` remains compatible. An omitted/null
+  `retainedPhotoIds` preserves existing photos. Explicit retained IDs must be distinct and
+  belong to this POI; omitted IDs from an explicit selection are removed from its photo rows.
+- `PUT /api/v1/admin/pois/{id}/with-photos` accepts multipart field `poi` containing update JSON
+  and repeated file fields `photos`. It uses the same active Staff/Administrator authorization,
+  reference checks, confirmation flow, and exact `expectedUpdatedAtUtc` concurrency guard.
+  The route ID is authoritative; body values cannot supply upload streams or change the POI ID.
+- A changed group may contain at most `max(4, existing photo count)` photos. This preserves
+  existing five-photo groups without allowing their count to grow further. Uploads must be
+  nonempty JPG, PNG, or WebP, at most 4 MiB per file, and pass the existing image inspector.
+  The multipart request limit is 22 MiB. The web client/proxy additionally limits the combined
+  new file bytes to 4 MiB.
+- The configured `IPoiPhotoStorage` uploads accepted images before database persistence.
+  Photo rows, POI version, and changed-field audit are written in the same transaction.
+  Known failures before a successful save clean up attempted uploads. An uncertain commit
+  acknowledgement must retain new uploads for reconciliation rather than deleting images
+  that may already be referenced by committed rows. Old remote image assets are retained.
+- An upload/storage failure returns the existing POI photo error contract and does not replace
+  existing photo rows. Invalid retained IDs and invalid files are rejected before persistence.
+- No database schema, migration, or new configuration keys are required. Existing Cloudinary
+  configuration stays outside source control. The one-time image import and its credentials,
+  data backups, receipts, and source images are not part of this feature's code changes.
+
+Regression coverage includes metadata-only compatibility, retained-ID validation, upload
+failure cleanup, audit/transaction behavior, five-photo replacement, sixth-photo rejection,
+multipart binding/authorization, and the new admin detail/OpenAPI photo contract.

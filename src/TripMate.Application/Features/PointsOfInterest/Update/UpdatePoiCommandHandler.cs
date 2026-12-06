@@ -9,8 +9,8 @@ using TripMate.Application.Common.Models;
 using TripMate.Application.Features.PointsOfInterest.AdminDetail;
 using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Create;
-using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Application.Features.PointsOfInterest.Deactivate;
+using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Application.Features.PointsOfInterest.Management;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -39,6 +39,7 @@ public sealed class UpdatePoiCommandHandler(
 
         var attemptedUploads = new List<string>();
         var committed = false;
+        var transactionReadyToCommit = false;
         try
         {
             var result = await dbContext.ExecuteInSerializableTransactionAsync(async token =>
@@ -208,7 +209,11 @@ public sealed class UpdatePoiCommandHandler(
                     actorId.Value, poi.Id, beforeData, afterData, now));
                     // POI version, photo rows and audit share one save and transaction.
                     await dbContext.SaveChangesAsync(token);
-                    return await SuccessAsync(poi.Id, allChangedFields, token);
+                    var success = await SuccessAsync(poi.Id, allChangedFields, token);
+                    // Commit acknowledgement can be lost after SQL committed. Retain uploaded assets
+                    // from this point onward so a successful SQL commit cannot reference deleted media.
+                    transactionReadyToCommit = true;
+                    return success;
                 }, cancellationToken);
 
             if (result.IsSuccess)
@@ -219,9 +224,13 @@ public sealed class UpdatePoiCommandHandler(
         }
         finally
         {
-            if (!committed)
+            if (!committed && !transactionReadyToCommit)
                 foreach (var publicId in attemptedUploads)
                     await DeletePhotoAsync(publicId);
+            else if (!committed && attemptedUploads.Count > 0)
+                logger?.LogWarning(
+                    "POI {PoiId} update commit outcome is unknown; retaining uploaded photos for reconciliation.",
+                    request.PoiId);
         }
     }
 
