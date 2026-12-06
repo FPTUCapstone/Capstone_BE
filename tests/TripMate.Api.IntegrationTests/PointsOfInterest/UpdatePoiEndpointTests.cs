@@ -1,13 +1,20 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+using SkiaSharp;
 
 using TripMate.Api.IntegrationTests.Infrastructure;
+using TripMate.Application.Common.Media;
+using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -33,6 +40,63 @@ public class UpdatePoiEndpointTests
         new DateTimeOffset(2026, 11, 20, 9, 15, 30, TimeSpan.Zero).AddTicks(1234567);
 
     private static readonly DateTimeOffset SeedTime = new(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task PutWithPhotos_BindsPhotoFileAndRetainedIdsInsidePoiJson()
+    {
+        var storage = new TestPoiPhotoStorage();
+        await using var factory = new TripMateApiFactory(configureTestServices: services =>
+        {
+            services.RemoveAll<IPoiPhotoStorage>();
+            services.AddSingleton<IPoiPhotoStorage>(storage);
+        });
+        var seed = await SeedAsync(factory);
+        var oldPhotoId = await SeedPhotoAsync(factory, seed.PoiId, "https://example.com/keep.png");
+        using var client = factory.CreateAuthenticatedClient(seed.ActorId, UserRole.Staff);
+        var poi = await ReadEditBodyAsync(client, seed.PoiId);
+        poi["retainedPhotoIds"] = new[] { oldPhotoId };
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(JsonSerializer.Serialize(poi)), "poi");
+        using var bitmap = new SKBitmap(2, 2);
+        bitmap.Erase(SKColors.CadetBlue);
+        using var image = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        using var file = new ByteArrayContent(image.ToArray());
+        file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(file, "photos", "replacement.png");
+
+        var response = await client.PutAsync($"{BaseRoute}/{seed.PoiId}/with-photos", form);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        using var responseJson = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        responseJson.RootElement.GetProperty("changedFields").EnumerateArray()
+            .Select(item => item.GetString()).Should().Contain("photos");
+        var detailPhotos = responseJson.RootElement.GetProperty("poi").GetProperty("photos");
+        detailPhotos.GetArrayLength().Should().Be(2);
+        detailPhotos[0].GetProperty("url").GetString().Should().Be("https://example.com/keep.png");
+        detailPhotos[1].GetProperty("url").GetString().Should().Be("https://example.com/updated.png");
+        storage.Uploads.Should().HaveCount(1);
+        (await factory.WithDbContextAsync(context => context.PoiPhotos.CountAsync(photo => photo.PointOfInterestId == seed.PoiId)))
+            .Should().Be(2);
+    }
+
+    [Fact]
+    public async Task PutWithPhotos_AllPhotosRemovedWithoutFilePartsIsAccepted()
+    {
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory);
+        await SeedPhotoAsync(factory, seed.PoiId, "https://example.com/remove.png");
+        using var client = factory.CreateAuthenticatedClient(seed.ActorId, UserRole.Staff);
+        var poi = await ReadEditBodyAsync(client, seed.PoiId);
+        poi["retainedPhotoIds"] = Array.Empty<long>();
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(JsonSerializer.Serialize(poi)), "poi");
+
+        var response = await client.PutAsync($"{BaseRoute}/{seed.PoiId}/with-photos", form);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await factory.WithDbContextAsync(context => context.PoiPhotos.CountAsync(photo => photo.PointOfInterestId == seed.PoiId)))
+            .Should().Be(0);
+    }
 
     // ---------------------------------------------------------------- 400 validation
 
@@ -751,6 +815,27 @@ public class UpdatePoiEndpointTests
 
             return new SeedResult(actor.Id, category.Id, otherCategory.Id, tag.Id, otherTag.Id, poi.Id);
         });
+
+    private static Task<long> SeedPhotoAsync(TripMateApiFactory factory, long poiId, string url) =>
+        factory.WithDbContextAsync(async context =>
+        {
+            var poi = await context.PointsOfInterest.SingleAsync(item => item.Id == poiId);
+            var photo = PoiPhoto.Create(poi, url);
+            context.PoiPhotos.Add(photo);
+            await context.SaveChangesAsync();
+            return photo.Id;
+        });
+
+    private sealed class TestPoiPhotoStorage : IPoiPhotoStorage
+    {
+        public List<string> Uploads { get; } = [];
+        public Task<Uri?> UploadAsync(string publicId, InspectedTourMediaImage image, CancellationToken cancellationToken)
+        {
+            Uploads.Add(publicId);
+            return Task.FromResult<Uri?>(new Uri("https://example.com/updated.png"));
+        }
+        public Task DeleteAsync(string publicId, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 
     // Another Active POI at exactly the same coordinates as the seeded one.
     private static Task<long> SeedOtherPoiAsync(TripMateApiFactory factory, SeedResult seed, string name) =>

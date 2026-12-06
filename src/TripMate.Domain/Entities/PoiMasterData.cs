@@ -22,6 +22,7 @@ public static class PoiMasterDataFields
     public const string HasShelter = "hasShelter";
     public const string OpeningHours = "openingHours";
     public const string TagIds = "tagIds";
+    public const string Photos = "photos";
 }
 
 /// <summary>
