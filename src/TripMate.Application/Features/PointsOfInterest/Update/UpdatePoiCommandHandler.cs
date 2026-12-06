@@ -286,12 +286,12 @@ public sealed class UpdatePoiCommandHandler(
     private static Result<UpdatePoiResultDto> InvalidPhoto() =>
         Result.Failure<UpdatePoiResultDto>(
             PoiErrorCodes.InvalidPhoto,
-            "Upload up to four JPG, PNG or WebP images of 5 MB each.");
+            "The selected POI photos are invalid. Review the image format, size and allowed count.");
 
     private static Result<IReadOnlyList<Uri>> InvalidUploadedPhoto() =>
         Result.Failure<IReadOnlyList<Uri>>(
             PoiErrorCodes.InvalidPhoto,
-            "Upload up to four JPG, PNG or WebP images of 5 MB each.");
+            "The selected POI photos are invalid. Review the image format, size and allowed count.");
 
     private static Result<IReadOnlyList<Uri>> PhotoStorageUnavailable() =>
         Result.Failure<IReadOnlyList<Uri>>(

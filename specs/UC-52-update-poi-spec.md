@@ -373,7 +373,7 @@ exclusions in sections 1, 2, and 8; commercial/contact edits remain excluded.
   The route ID is authoritative; body values cannot supply upload streams or change the POI ID.
 - A changed group may contain at most `max(4, existing photo count)` photos. This preserves
   existing five-photo groups without allowing their count to grow further. Uploads must be
-  nonempty JPG, PNG, or WebP, at most 4 MiB per file, and pass the existing image inspector.
+  nonempty JPG, PNG, or WebP, at most 5 MiB per file, and pass the existing image inspector.
   The multipart request limit is 22 MiB. The web client/proxy additionally limits the combined
   new file bytes to 4 MiB.
 - The configured `IPoiPhotoStorage` uploads accepted images before database persistence.
