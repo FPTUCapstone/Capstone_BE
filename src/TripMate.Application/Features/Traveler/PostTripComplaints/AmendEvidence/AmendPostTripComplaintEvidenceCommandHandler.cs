@@ -84,7 +84,7 @@ public sealed class AmendPostTripComplaintEvidenceCommandHandler(
                 }
                 dbContext.PostTripComplaintEvidenceAmendmentOperations.Add(PostTripComplaintEvidenceAmendmentOperation.Create(travelerId, request.IdempotencyKey, fingerprint, complaint.Id, now));
                 dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(travelerId, "PostTripComplaintEvidenceAmended", "PostTripComplaint", complaint.Id, now, AuditOutcome.Success, afterData: JsonSerializer.Serialize(new { complaint.BookingId, EvidenceAdded = stored.Count })));
-                dbContext.Notifications.Add(new Notification { UserId = booking.TourSchedule.Tour.OperatorUserId, Channel = NotificationChannel.InApp, Type = "PostTripComplaintEvidenceAmended", Title = "Complaint evidence updated", Body = "A traveler added evidence to a post-trip complaint.", RelatedEntityType = "PostTripComplaint", RelatedEntityId = complaint.Id, CreatedAtUtc = now });
+                dbContext.Notifications.Add(new Notification { UserId = booking.TourSchedule.Tour.OperatorUserId, Channel = NotificationChannel.InApp, Type = "PostTripComplaintEvidenceAmended", Title = "Bằng chứng khiếu nại đã được cập nhật", Body = "Du khách đã bổ sung bằng chứng cho một khiếu nại sau chuyến đi.", RelatedEntityType = "PostTripComplaint", RelatedEntityId = complaint.Id, CreatedAtUtc = now });
                 await dbContext.SaveChangesAsync(token);
                 return Result.Success(new AmendPostTripComplaintEvidenceResponse(complaint.Id, complaint.EvidenceAmendmentUsedAtUtc!.Value, existingEvidence.Count + stored.Count, existingBytes + stored.Sum(item => item.ByteLength), false));
             }, cancellationToken);

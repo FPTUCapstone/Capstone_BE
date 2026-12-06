@@ -69,7 +69,7 @@ internal sealed class TourRejectionNoticeDeliveryProcessor(
             Channel = NotificationChannel.InApp,
             Type = Notification.TourRejectedType,
             Title = Notification.TourRejectedTitle,
-            Body = $"Your tour package \"{notice.TourTitle}\" was rejected. Reason: {notice.RejectionReason}",
+            Body = $"Gói tour \"{notice.TourTitle}\" của bạn bị từ chối. Lý do: {notice.RejectionReason}",
             RelatedEntityType = Notification.TourRelatedEntityType,
             RelatedEntityId = notice.TourId,
             CreatedAtUtc = clock.UtcNow,

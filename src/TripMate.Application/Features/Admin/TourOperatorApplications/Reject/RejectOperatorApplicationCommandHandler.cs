@@ -136,14 +136,14 @@ public class RejectOperatorApplicationCommandHandler(
             now));
 
         // 10. Create Notification row
-        var notificationBody = $"Tour Operator \"{profile.CompanyName}\" application was rejected. Reason: {trimmedReason}";
+        var notificationBody = $"Hồ sơ đơn vị tổ chức tour \"{profile.CompanyName}\" đã bị từ chối. Lý do: {trimmedReason}";
 
         dbContext.Notifications.Add(new Notification
         {
             User = user,
             Channel = NotificationChannel.Email,
             Type = "OperatorApplicationRejected",
-            Title = "Tour Operator Application Rejected",
+            Title = "Hồ sơ đơn vị tổ chức tour bị từ chối",
             Body = notificationBody,
             RelatedEntityType = "OperatorProfile",
             RelatedEntityId = user.Id,

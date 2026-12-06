@@ -226,10 +226,10 @@ public sealed class CommissionStatementService : ICommissionStatementService
                     beforeData: $"Status={previousStatus}",
                     afterData: $"Status={AccountStatus.Locked}"));
 
-                QueueAutoLockNotice(user.Id, user.Id, nowUtc,
-                    $"Your Service Provider account was locked because commission statement {statement.StatementCode} for {statement.Period} is still unpaid 15 days after its due date. Contact TripMate support for payment instructions if you cannot sign in. Staff can restore access after all overdue statements are paid.");
+                QueueAutoLockNotice(user.Id, user.Id, nowUtc, "Tài khoản đối tác dịch vụ đã bị khóa",
+                    $"Tài khoản đối tác dịch vụ của bạn đã bị khóa vì bảng kê hoa hồng {statement.StatementCode} kỳ {statement.Period} vẫn chưa được thanh toán sau 15 ngày quá hạn. Nếu không đăng nhập được, vui lòng liên hệ bộ phận hỗ trợ TripMate để được hướng dẫn thanh toán. Nhân viên TripMate có thể khôi phục quyền truy cập sau khi tất cả bảng kê quá hạn được thanh toán.");
                 foreach (var staffId in staffIds)
-                    QueueAutoLockNotice(staffId, user.Id, nowUtc,
+                    QueueAutoLockNotice(staffId, user.Id, nowUtc, "Service Provider account locked",
                         $"Service Provider {user.FullName} was locked because commission statement {statement.StatementCode} for {statement.Period} is still unpaid 15 days after its due date. The account can be unlocked after all overdue statements are paid.");
             }
         }
@@ -266,8 +266,8 @@ public sealed class CommissionStatementService : ICommissionStatementService
                 UserId = recipientId,
                 Channel = NotificationChannel.Email,
                 Type = OverdueReminderNotificationType,
-                Title = "Commission statement overdue",
-                Body = $"Commission statement {statement.StatementCode} for {statement.Period} ({amount} VND) was due on {dueDate}. Check your commission statement in TripMate. If you already transferred the money, contact support with the transfer reference before sending another payment.",
+                Title = "Bảng kê hoa hồng quá hạn",
+                Body = $"Bảng kê hoa hồng {statement.StatementCode} kỳ {statement.Period} ({amount} VNĐ) đã đến hạn ngày {dueDate}. Vui lòng kiểm tra bảng kê hoa hồng trên TripMate. Nếu bạn đã chuyển tiền, hãy liên hệ bộ phận hỗ trợ kèm mã giao dịch trước khi chuyển thêm lần nữa.",
                 RelatedEntityType = nameof(ServiceCommissionStatement),
                 RelatedEntityId = statement.Id,
                 Status = NotificationStatus.Pending,
@@ -276,13 +276,13 @@ public sealed class CommissionStatementService : ICommissionStatementService
         }
     }
 
-    private void QueueAutoLockNotice(long recipientId, long providerUserId, DateTimeOffset nowUtc, string body) =>
+    private void QueueAutoLockNotice(long recipientId, long providerUserId, DateTimeOffset nowUtc, string title, string body) =>
         _context.Notifications.Add(new Notification
         {
             UserId = recipientId,
             Channel = NotificationChannel.Email,
             Type = ProviderAutoLockNotificationType,
-            Title = "Service Provider account locked",
+            Title = title,
             Body = body,
             RelatedEntityType = AuditEntityTypes.User,
             RelatedEntityId = providerUserId,

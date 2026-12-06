@@ -267,6 +267,8 @@ public sealed class TourDepositAndBalanceTests
         afterDeposit.PaidAmount.Should().Be(300_000m);
         afterDeposit.RemainingBalanceAmount.Should().Be(700_000m);
         afterDeposit.Tickets.Should().BeEmpty();
+        var depositNotice = await db.Notifications.AsNoTracking().SingleAsync(n => n.Type == Notification.DepositConfirmedType && n.UserId == traveler.Id);
+        depositNotice.Body.Should().Contain("300.000 VNĐ").And.Contain("700.000 VNĐ").And.Contain("(giờ Việt Nam)");
         (await db.Itineraries.CountAsync(i => i.SourceBookingId == bookingId)).Should().Be(0);
 
         // Ticket cannot be issued while DepositPaid (D5)
@@ -327,6 +329,8 @@ public sealed class TourDepositAndBalanceTests
         var r1 = await processor1.ProcessDueAsync(CancellationToken.None);
         r1.RemindedCount.Should().Be(1);
         r1.ForfeitedCount.Should().Be(0);
+        var reminder = await db.Notifications.AsNoTracking().SingleAsync(n => n.UserId == traveler.Id && n.Title == "Nhắc hạn tất toán số dư đặt tour");
+        reminder.Body.Should().Contain("700.000 VNĐ").And.Contain("(giờ Việt Nam)");
         // Running again at same time is idempotent
         var r1Repeat = await processor1.ProcessDueAsync(CancellationToken.None);
         r1Repeat.RemindedCount.Should().Be(0);

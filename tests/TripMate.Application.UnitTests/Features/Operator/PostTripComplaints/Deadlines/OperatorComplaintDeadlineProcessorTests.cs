@@ -37,7 +37,7 @@ public sealed class OperatorComplaintDeadlineProcessorTests
         notifications[0].Body.Should().Be(
             $"Bạn đã không phản hồi khiếu nại #{complaint.Id} trước hạn chót. Khiếu nại đã được đóng.");
         notifications[1].Body.Should().Be(
-            "Đơn vị điều hành không phản hồi khiếu nại trước hạn chót. Khiếu nại đã được đóng.");
+            "Đơn vị tổ chức tour không phản hồi khiếu nại trước hạn chót. Khiếu nại đã được đóng.");
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class OperatorComplaintDeadlineProcessorTests
         notifications[0].Body.Should().Be(
             $"Bạn đã không gửi lại đề xuất hoàn tiền một phần cho khiếu nại #{complaint.Id} trước hạn chót.");
         notifications[1].Body.Should().Be(
-            "Đơn vị điều hành không gửi lại đề xuất hoàn tiền một phần trước hạn chót.");
+            "Đơn vị tổ chức tour không gửi lại đề xuất hoàn tiền một phần trước hạn chót.");
     }
 
     private static OperatorComplaintDeadlineProcessor Processor(TestDbContext db) =>

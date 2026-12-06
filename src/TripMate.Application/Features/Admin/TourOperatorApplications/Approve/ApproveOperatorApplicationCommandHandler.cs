@@ -186,13 +186,18 @@ public class ApproveOperatorApplicationCommandHandler(
             ? $"Hồ sơ {profile.CompanyName} đã được duyệt. Vui lòng đăng nhập để đọc và ký hợp đồng đối tác trước khi tài khoản được kích hoạt."
             : TourOperatorApplicationMessages.FormatApproveSuccess(msgRow?.ContentTemplate, profile.CompanyName);
 
+        // The Messages template answers the Administrator; the operator always reads Vietnamese.
+        var operatorText = contractEnabled
+            ? messageText
+            : $"Hồ sơ {profile.CompanyName} đã được duyệt. Tài khoản của bạn đã được kích hoạt.";
+
         dbContext.Notifications.Add(new Notification
         {
             User = user,
             Channel = NotificationChannel.Email,
             Type = "OperatorApplicationApproved",
-            Title = "Tour Operator Application Approved",
-            Body = messageText,
+            Title = "Hồ sơ đơn vị tổ chức tour đã được duyệt",
+            Body = operatorText,
             RelatedEntityType = "OperatorProfile",
             RelatedEntityId = user.Id,
             Status = NotificationStatus.Pending,

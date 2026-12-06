@@ -47,8 +47,8 @@ public sealed class RespondToPartialRefundProposalCommandHandlerTests
         notification.RelatedEntityType.Should().Be(Notification.PostTripComplaintRelatedEntityType);
         notification.RelatedEntityId.Should().Be(ComplaintId);
         notification.Body.Should().Be(
-            "The traveler accepted your partial refund proposal of 500,000 VND for booking BK-UC75. "
-            + "Please confirm the refund request.");
+            "Du khách đã chấp nhận đề xuất hoàn tiền một phần 500.000 VNĐ của bạn cho đơn đặt tour BK-UC75. "
+            + "Vui lòng xác nhận yêu cầu hoàn tiền.");
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public sealed class RespondToPartialRefundProposalCommandHandlerTests
         notification.UserId.Should().Be(OperatorId);
         notification.Type.Should().Be("PartialRefundCounterOffer");
         notification.Body.Should().Be(
-            "The traveler requested 500,000 VND for booking BK-UC75. "
-            + "Review and submit your final revised proposal within 3 days.");
+            "Du khách đề nghị mức hoàn 500.000 VNĐ cho đơn đặt tour BK-UC75. "
+            + "Vui lòng xem xét và gửi đề xuất điều chỉnh cuối cùng trong vòng 3 ngày.");
     }
 
     [Fact]

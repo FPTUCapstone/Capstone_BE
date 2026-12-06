@@ -14,8 +14,8 @@ namespace TripMate.Application.UnitTests.Features.Complaints.PartialRefundPropos
 public sealed class PartialRefundProposalDeadlineProcessorTests
 {
     private const string Msg168 =
-        "The partial refund proposal for booking BK-UC75 received no response within 3 days and has been closed "
-        + "as declined. The complaint will be handled under the partnership contract.";
+        "Đề xuất hoàn tiền một phần cho đơn đặt tour BK-UC75 không được phản hồi trong 3 ngày nên đã đóng "
+        + "như bị từ chối. Khiếu nại sẽ được xử lý theo hợp đồng hợp tác.";
 
     [Fact]
     public async Task CloseOverdue_PastDeadline_DeclinesAndNotifiesTravelerAndOperatorWithMsg168()

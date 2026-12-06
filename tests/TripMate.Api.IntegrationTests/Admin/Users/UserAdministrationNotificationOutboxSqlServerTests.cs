@@ -72,13 +72,13 @@ public sealed class UserAdministrationNotificationOutboxSqlServerTests
         claims.Should().Contain(claim => claim.Subject == UserAdministrationNotificationTypes.AccountUnlocked);
         claims.Should().NotContain(claim => claim.Subject == unrelatedType);
         claims.Should().ContainSingle(claim => claim.DestinationEmail == providerEmail
-            && claim.Subject == "Service Provider account locked" && claim.Body.Contains("STMT-OUTBOX-1"));
+            && claim.Subject == "Tài khoản đối tác dịch vụ đã bị khóa" && claim.Body.Contains("STMT-OUTBOX-1"));
         claims.Should().ContainSingle(claim => claim.DestinationEmail == staffEmail
             && claim.Subject == "Service Provider account locked" && claim.Body.Contains("STMT-OUTBOX-1"));
         claims.Should().ContainSingle(claim => claim.DestinationEmail == providerEmail
-            && claim.Subject == "Commission statement overdue" && claim.Body.Contains("STMT-OUTBOX-1"));
+            && claim.Subject == "Bảng kê hoa hồng quá hạn" && claim.Body.Contains("STMT-OUTBOX-1"));
         claims.Should().NotContain(claim => claim.DestinationEmail == staffEmail
-            && claim.Subject == "Commission statement overdue");
+            && claim.Subject == "Bảng kê hoa hồng quá hạn");
 
         User NewUser(string email, UserRole role) => new()
         {
@@ -131,6 +131,6 @@ public sealed class UserAdministrationNotificationOutboxSqlServerTests
         var outbox = new SqlServerUserAdministrationNotificationOutboxStore(verification);
         var claims = await outbox.ClaimDueAsync(now.AddMinutes(1), TimeSpan.FromMinutes(2), 20, CancellationToken.None);
         claims.Should().ContainSingle(claim => claim.DestinationEmail == operatorEmail
-            && claim.Subject == "Commission statement overdue" && claim.Body.Contains("DCO-OUTBOX-1"));
+            && claim.Subject == "Bảng kê hoa hồng quá hạn" && claim.Body.Contains("DCO-OUTBOX-1"));
     }
 }

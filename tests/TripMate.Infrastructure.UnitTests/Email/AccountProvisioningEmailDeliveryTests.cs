@@ -43,8 +43,9 @@ public sealed class AccountProvisioningEmailDeliveryTests
         result.Should().Be(EmailDeliveryResult.Delivered);
         transport.Message.Should().NotBeNull();
         transport.Message!.To.Mailboxes.Should().ContainSingle().Which.Address.Should().Be(recipient);
-        transport.Message.Subject.Should().Be("Your TripMate account");
-        transport.Message.TextBody.Should().Contain(temporaryPassword);
+        transport.Message.Subject.Should().Be("Tài khoản TripMate của bạn");
+        transport.Message.TextBody.Should().Contain($"Mật khẩu tạm thời của bạn là {temporaryPassword}");
+        transport.Message.TextBody.Should().Contain("Vui lòng đổi mật khẩu này ngay lần đăng nhập đầu tiên.");
     }
 
     private sealed class RecordingGmailTransport : HttpMessageHandler
