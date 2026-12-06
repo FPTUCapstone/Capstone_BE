@@ -72,9 +72,9 @@ public sealed class OperatorConfirmationDeadlineProcessor(
             UserId = booking.TourSchedule.Tour.OperatorUserId,
             Channel = NotificationChannel.Push,
             Type = "RefundAutoConfirmed",
-            Title = "A refund request was automatically confirmed",
-            Body = $"Refund for booking {booking.BookingCode} was automatically confirmed after 3 working days " +
-                "without your response.",
+            Title = "Yêu cầu hoàn tiền đã được tự động xác nhận",
+            Body = $"Yêu cầu hoàn tiền cho đơn đặt tour {booking.BookingCode} đã được tự động xác nhận " +
+                "vì bạn không phản hồi sau 3 ngày làm việc.",
             RelatedEntityType = "Refund",
             RelatedEntityId = refund.Id,
             Status = NotificationStatus.Pending,

@@ -28,11 +28,11 @@ public class Notification : BaseEntity
     // UC-60 PC-03: the owning Tour Operator is told that Staff approved the tour package.
     public const string TourApprovedType = "TourApproved";
     public const string TourRelatedEntityType = "Tour";
-    public const string TourApprovedTitle = "Your tour package was approved";
+    public const string TourApprovedTitle = "Gói tour của bạn đã được duyệt";
 
     // UC-60 reject: the owning Tour Operator is told why Staff rejected the tour package.
     public const string TourRejectedType = "TourRejected";
-    public const string TourRejectedTitle = "Your tour package was rejected";
+    public const string TourRejectedTitle = "Gói tour của bạn bị từ chối";
 
     // TM-82 / UC-36: the submitting Tour Operator is told the outcome of their draft version's
     // moderation decision (spec §5.7-§5.8, §3 point B/G5). Attempted once, after the decision
@@ -40,8 +40,8 @@ public class Notification : BaseEntity
     public const string TourPendingChangeApprovedType = "TourPendingChangeApproved";
     public const string TourPendingChangeRejectedType = "TourPendingChangeRejected";
     public const string TourPendingChangeRelatedEntityType = "TourPendingChangeSet";
-    public const string TourPendingChangeApprovedTitle = "Your draft version was approved";
-    public const string TourPendingChangeRejectedTitle = "Your draft version was rejected";
+    public const string TourPendingChangeApprovedTitle = "Phiên bản nháp của bạn đã được duyệt";
+    public const string TourPendingChangeRejectedTitle = "Phiên bản nháp của bạn bị từ chối";
     public const string PartialRefundProposalAcceptedType = "PartialRefundProposalAccepted";
     public const string PartialRefundProposalDeclinedType = "PartialRefundProposalDeclined";
     public const string PartialRefundProposalExpiredType = "PartialRefundProposalExpired";

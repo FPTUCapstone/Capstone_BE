@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
@@ -245,8 +246,9 @@ public sealed class RefundProcessor(
             UserId = booking.TravelerUserId,
             Channel = NotificationChannel.Push,
             Type = "BookingRefundProcessed",
-            Title = "Refund completed",
-            Body = $"Your refund of {refund.Amount:N0} VND has been processed.",
+            Title = "Hoàn tiền đã hoàn tất",
+            Body = string.Create(CultureInfo.GetCultureInfo("vi-VN"),
+                $"Khoản hoàn tiền {refund.Amount:N0} VNĐ của bạn đã được xử lý."),
             RelatedEntityType = "Refund",
             RelatedEntityId = refund.Id,
             Status = NotificationStatus.Pending,
@@ -257,8 +259,8 @@ public sealed class RefundProcessor(
             UserId = booking.TourSchedule.Tour.OperatorUserId,
             Channel = NotificationChannel.Push,
             Type = "BookingRefundProcessed",
-            Title = "Refund completed",
-            Body = $"Refund for booking {booking.BookingCode} has been processed.",
+            Title = "Hoàn tiền đã hoàn tất",
+            Body = $"Khoản hoàn tiền cho đơn đặt tour {booking.BookingCode} đã được xử lý.",
             RelatedEntityType = "Refund",
             RelatedEntityId = refund.Id,
             Status = NotificationStatus.Pending,
@@ -269,13 +271,13 @@ public sealed class RefundProcessor(
     private async Task AddManualReviewNotificationsAsync(Booking booking, Refund refund, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        const string body = "Your refund is awaiting manual payment-provider processing.";
+        const string body = "Khoản hoàn tiền của bạn đang chờ đơn vị thanh toán xử lý thủ công.";
         dbContext.Notifications.Add(new Notification
         {
             UserId = booking.TravelerUserId,
             Channel = NotificationChannel.Push,
             Type = "BookingRefundManualReview",
-            Title = "Refund is under review",
+            Title = "Khoản hoàn tiền đang được xem xét",
             Body = body,
             RelatedEntityType = "Refund",
             RelatedEntityId = refund.Id,
@@ -287,8 +289,8 @@ public sealed class RefundProcessor(
             UserId = booking.TourSchedule.Tour.OperatorUserId,
             Channel = NotificationChannel.Push,
             Type = "BookingRefundManualReview",
-            Title = "Refund is under review",
-            Body = $"Refund for booking {booking.BookingCode} requires manual payment-provider processing.",
+            Title = "Khoản hoàn tiền đang được xem xét",
+            Body = $"Khoản hoàn tiền cho đơn đặt tour {booking.BookingCode} cần đơn vị thanh toán xử lý thủ công.",
             RelatedEntityType = "Refund",
             RelatedEntityId = refund.Id,
             Status = NotificationStatus.Pending,

@@ -14,13 +14,13 @@ internal static class PasswordResetEmailComposer
         var validityMinutes = (int)PasswordResetPolicy.OtpTimeToLive.TotalMinutes;
 
         return new PasswordResetEmailContent(
-            Subject: "Your TripMate password reset code",
+            Subject: "Mã đặt lại mật khẩu TripMate của bạn",
             TextBody: $"""
-                You (or someone else) requested a password reset for your TripMate account.
+                Bạn (hoặc ai đó) đã yêu cầu đặt lại mật khẩu cho tài khoản TripMate của bạn.
 
-                Your verification code is: {otp}
+                Mã xác minh của bạn là: {otp}
 
-                The code is valid for {validityMinutes} minutes. If you did not request a password reset, you can safely ignore this email.
+                Mã có hiệu lực trong {validityMinutes} phút. Nếu bạn không yêu cầu đặt lại mật khẩu, bạn có thể bỏ qua email này.
                 """);
     }
 }
