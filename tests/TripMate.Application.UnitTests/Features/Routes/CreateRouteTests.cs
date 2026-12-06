@@ -123,6 +123,39 @@ public class CreateRouteTests
         (await db.AuditLogs.CountAsync()).Should().Be(0);
     }
 
+    [Fact]
+    public async Task ConcurrentRouteTripleUniqueConflict_ReturnsDuplicateRoute409NotMsg127()
+    {
+        await using var db = TestDbContext.Create();
+        var (staff, from, to) = await Seed(db);
+        db.SaveChangesFailureFactory = () => new DbUpdateException(
+            "Duplicate route", new SimulatedRouteUniqueConflictException());
+
+        var result = await Handler(db, staff.Id).Handle(Command(from.Id, to.Id), default);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(RouteErrors.DuplicateRoute);
+        result.ErrorMessage.Should().Be(RouteErrors.DuplicateRouteMessage);
+        (await db.RouteSegments.CountAsync()).Should().Be(0);
+        (await db.AuditLogs.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ConcurrentIdempotencyUniqueConflict_ReturnsDuplicateSubmission409NotMsg127()
+    {
+        await using var db = TestDbContext.Create();
+        var (staff, from, to) = await Seed(db);
+        db.SaveChangesFailureFactory = () => new DbUpdateException(
+            "Duplicate submission", new SimulatedRouteSubmissionUniqueConflictException());
+
+        var result = await Handler(db, staff.Id).Handle(Command(from.Id, to.Id), default);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(RouteErrors.DuplicateSubmission);
+        (await db.RouteSegments.CountAsync()).Should().Be(0);
+        (await db.AuditLogs.CountAsync()).Should().Be(0);
+    }
+
     private static CreateRouteCommand Command(long from, long to) => new()
     {
         FromPoiId = from,

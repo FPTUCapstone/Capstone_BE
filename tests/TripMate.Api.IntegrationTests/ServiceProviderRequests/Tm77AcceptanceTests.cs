@@ -63,7 +63,9 @@ public sealed class Tm77AcceptanceTests(ITestOutputHelper output)
         db.Itineraries.Add(itinerary);
         await db.SaveChangesAsync();
         var start = seed.Now.AddDays(1);
-        db.ServiceAvailability.AddRange(new ServiceAvailability(vehicle.Id, start, 5),
+        db.ServiceAvailability.AddRange(
+            new ServiceAvailability(vehicle.Id, start, 5),
+            new ServiceAvailability(vehicle.Id, start.AddDays(1), 5),
             new ServiceAvailability(restaurant.Id, start, 10));
         await db.SaveChangesAsync();
 

@@ -200,13 +200,14 @@ public sealed class TourMediaManagementHandlerTests
     }
 
     [Fact]
-    public async Task Delete_PrimaryMedia_SoftDeletesCompactsOrdersQueuesCleanupAndDoesNotPromote()
+    public async Task Delete_PrimaryMedia_SoftDeletesCompactsOrdersQueuesCleanupAndPromotesFirstRemaining()
     {
         await using var db = TestDbContext.Create();
         var actor = SeedOperator(db, 7);
         var tour = SeedTour(db, 42, actor.Id, TourStatus.Draft);
         var primary = SeedMedia(db, tour, 1, true, "one");
-        var remaining = SeedMedia(db, tour, 2, false, "two");
+        var second = SeedMedia(db, tour, 2, false, "two");
+        var third = SeedMedia(db, tour, 3, false, "three");
         await db.SaveChangesAsync();
 
         var result = await new DeleteTourMediaCommandHandler(
@@ -216,11 +217,54 @@ public sealed class TourMediaManagementHandlerTests
         result.IsSuccess.Should().BeTrue();
         (await db.TourMedia.FindAsync(primary.Id))!.LifecycleStatus.Should().Be(TourMediaLifecycleStatus.Deleted);
         (await db.TourMedia.FindAsync(primary.Id))!.IsPrimary.Should().BeFalse();
-        (await db.TourMedia.FindAsync(remaining.Id))!.SortOrder.Should().Be(1);
-        (await db.TourMedia.AnyAsync(media => media.TourId == tour.Id && media.IsPrimary)).Should().BeFalse();
+        var reloadedSecond = (await db.TourMedia.FindAsync(second.Id))!;
+        var reloadedThird = (await db.TourMedia.FindAsync(third.Id))!;
+        reloadedSecond.SortOrder.Should().Be(1);
+        reloadedSecond.IsPrimary.Should().BeTrue("deleting the primary media must promote the first remaining active media by SortOrder");
+        reloadedThird.SortOrder.Should().Be(2);
+        reloadedThird.IsPrimary.Should().BeFalse();
         var cleanup = await db.TourMediaCleanupOutbox.SingleAsync();
         cleanup.NotBeforeAtUtc.Should().Be(Now.AddDays(30));
-        (await db.AuditLogs.CountAsync()).Should().Be(1);
+        var audit = await db.AuditLogs.SingleAsync();
+        audit.AfterData.Should().Contain(second.Id.ToString());
+    }
+
+    [Fact]
+    public async Task Delete_NonPrimaryMedia_PreservesExistingPrimaryWithoutPromotingAnother()
+    {
+        await using var db = TestDbContext.Create();
+        var actor = SeedOperator(db, 7);
+        var tour = SeedTour(db, 42, actor.Id, TourStatus.Draft);
+        var first = SeedMedia(db, tour, 1, false, "one");
+        var second = SeedMedia(db, tour, 2, true, "two");
+        await db.SaveChangesAsync();
+
+        var result = await new DeleteTourMediaCommandHandler(
+            db, new FixedDateTimeProvider(), new NoopTourMediaLock()).Handle(
+            new DeleteTourMediaCommand(tour.Id, first.Id, actor.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var reloadedSecond = (await db.TourMedia.FindAsync(second.Id))!;
+        reloadedSecond.SortOrder.Should().Be(1);
+        reloadedSecond.IsPrimary.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Delete_OnlyPrimaryMedia_SucceedsWithNoRemainingMedia()
+    {
+        await using var db = TestDbContext.Create();
+        var actor = SeedOperator(db, 7);
+        var tour = SeedTour(db, 42, actor.Id, TourStatus.Draft);
+        var only = SeedMedia(db, tour, 1, true, "only");
+        await db.SaveChangesAsync();
+
+        var result = await new DeleteTourMediaCommandHandler(
+            db, new FixedDateTimeProvider(), new NoopTourMediaLock()).Handle(
+            new DeleteTourMediaCommand(tour.Id, only.Id, actor.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        (await db.TourMedia.FindAsync(only.Id))!.LifecycleStatus.Should().Be(TourMediaLifecycleStatus.Deleted);
+        (await db.TourMedia.FindAsync(only.Id))!.IsPrimary.Should().BeFalse();
     }
 
     [Fact]

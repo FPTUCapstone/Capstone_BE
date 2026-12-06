@@ -229,6 +229,8 @@ public class TestDbContext(
 
     public DbSet<SystemConfig> SystemConfigs => Set<SystemConfig>();
 
+    public DbSet<LandingContentVersion> LandingContentVersions => Set<LandingContentVersion>();
+
     public DbSet<TourSearchRequest> TourSearchRequests => Set<TourSearchRequest>();
 
     public DbSet<TourRecommendationLog> TourRecommendationLogs => Set<TourRecommendationLog>();
@@ -494,6 +496,12 @@ public class TestDbContext(
 
     public bool IsEmergencyDecisionUniqueConflict(DbUpdateException exception) =>
         WalkChain<SimulatedEmergencyDecisionUniqueConflictException>(exception);
+
+    public bool IsRouteUniqueConflict(Exception exception) =>
+        WalkChain<SimulatedRouteUniqueConflictException>(exception);
+
+    public bool IsRouteSubmissionUniqueConflict(Exception exception) =>
+        WalkChain<SimulatedRouteSubmissionUniqueConflictException>(exception);
 
     private static bool WalkChain<TException>(Exception exception)
         where TException : Exception

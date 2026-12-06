@@ -26,8 +26,11 @@ internal static class ProviderRequestAccess
 
     public static IQueryable<ServiceBooking> Owned(IApplicationDbContext db, long actorId) =>
         db.ServiceBookings.Where(booking => booking.RequestSubmittedAtUtc != null
-            && db.ProviderPoiLinks.Any(link => link.PointOfInterestId == booking.Service.PoiId
-                && link.Provider.UserId == actorId && link.Provider.Status == ServiceProvider.StatusActive));
+            && ((booking.Service.PoiId != null && db.ProviderPoiLinks.Any(link => link.PointOfInterestId == booking.Service.PoiId
+                    && link.Provider.UserId == actorId && link.Provider.Status == ServiceProvider.StatusActive))
+                || (booking.Service.PoiId == null
+                    && booking.Service.Provider.UserId == actorId
+                    && booking.Service.Provider.Status == ServiceProvider.StatusActive)));
 }
 
 public sealed class ListServiceProviderRequestsHandler(IApplicationDbContext db, ICurrentUserService current)

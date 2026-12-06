@@ -89,7 +89,8 @@ public sealed class TravelerPreferencesEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         var body = await response.Content.ReadFromJsonAsync<TravelerPreferenceOptionsDto>();
-        body!.Interests.Select(i => i.Key).Should().Equal(TravelerPreferenceKeys.InterestKeys);
+        body!.Interests.Select(i => i.Key).Should().Equal("beach");
+        body.Interests.Single().Label.Should().Be("Beach");
         body.PreferredTransportModes.Should().Contain("PublicTransit");
     }
 
@@ -167,6 +168,41 @@ public sealed class TravelerPreferencesEndpointTests
         (await CountProfilesAsync(factory)).Should().Be(0);
     }
 
+    [Fact]
+    public async Task DetailedTags_AreOfferedAndRoundTripWithVietnameseAndLegacyAliases()
+    {
+        await using var factory = new TripMateApiFactory();
+        var userId = await SeedUserAsync(factory, AccountStatus.Active, "Ẩm thực", "Hải sản", "Địa phương");
+        using var client = factory.CreateAuthenticatedClient(userId, UserRole.Traveler);
+        using var optionsResponse = await client.GetAsync(OptionsRoute);
+        var options = await optionsResponse.Content.ReadFromJsonAsync<TravelerPreferenceOptionsDto>();
+        options!.Interests.Select(option => option.Key).Should().Equal("culinary", "Hải sản", "Địa phương");
+        options.Interests.Single(option => option.Key == "culinary").Label.Should().Be("Ẩm thực");
+        using var put = await client.PutAsJsonAsync(Route, new
+        {
+            interests = new[] { "culinary", "Ẩm thực", "hai san", "Địa phương", "dia phuong" },
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var get = await client.GetAsync(Route);
+        var body = await get.Content.ReadFromJsonAsync<TravelerPreferencesDto>();
+        body!.Interests.Should().Equal("culinary", "Hải sản", "Địa phương");
+    }
+
+    [Fact]
+    public async Task Put_ElevenDistinctDatabaseTags_RejectsWithoutWriting()
+    {
+        await using var factory = new TripMateApiFactory();
+        var names = Enumerable.Range(1, 11).Select(index => $"Interest {index}").ToArray();
+        var userId = await SeedUserAsync(factory, AccountStatus.Active, names);
+        using var client = factory.CreateAuthenticatedClient(userId, UserRole.Traveler);
+        using var response = await client.PutAsJsonAsync(Route, new { interests = names });
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("errors").GetProperty("interests")[0].GetString()
+            .Should().Be(TravelerPreferenceErrors.TooManyInterests);
+        (await CountProfilesAsync(factory)).Should().Be(0);
+    }
+
     private static readonly (string Method, string Route)[] AllEndpoints =
     [
         ("GET", Route),
@@ -199,6 +235,7 @@ public sealed class TravelerPreferencesEndpointTests
             };
             context.Users.Add(user);
             context.PoiCategories.AddRange(categories.Select(name => PoiCategory.Create(name, null)));
+            context.Tags.AddRange(categories.Select(Tag.Create));
             await context.SaveChangesAsync();
             return user.Id;
         });

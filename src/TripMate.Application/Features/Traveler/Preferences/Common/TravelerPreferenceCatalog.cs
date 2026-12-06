@@ -11,44 +11,52 @@ using TripMate.Domain.Enums;
 namespace TripMate.Application.Features.Traveler.Preferences.Common;
 
 /// <summary>
-/// Authoritative UC-09 interest catalogue. Keys are an intentionally small, stable English
-/// contract shared by persistence, Web, Mobile, and personalization. They must never be derived
-/// from mutable POI categories or tags.
+/// The selectable interests come from the shared POI tag dictionary. The original English
+/// keys remain stable aliases for their Vietnamese dictionary names.
 /// </summary>
 internal sealed class InterestOptionCatalog
 {
-    private readonly Dictionary<string, InterestOptionDto> _byToken;
+    private readonly Dictionary<string, string> _byToken = new(StringComparer.Ordinal);
 
-    private InterestOptionCatalog(IReadOnlyList<InterestOptionDto> options)
+    private InterestOptionCatalog(IEnumerable<string> tagNames)
     {
-        Options = options;
-        _byToken = options.ToDictionary(
-            option => TravelerPreferenceScoring.NormalizePreferenceToken(option.Key),
-            StringComparer.Ordinal);
+        Options = tagNames
+            .Select(name => new InterestOptionDto(
+                CanonicalLegacyKey(name) ?? name,
+                TravelerPreferenceKeys.InterestSourceTag,
+                name))
+            .OrderBy(option => option.Key, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(option => option.Label, StringComparer.Ordinal)
+            .ToArray();
+        foreach (var option in Options)
+        {
+            _byToken.TryAdd(TravelerPreferenceScoring.NormalizePoiPreferenceToken(option.Key), option.Key);
+            _byToken.TryAdd(TravelerPreferenceScoring.NormalizePoiPreferenceToken(option.Label!), option.Key);
+        }
     }
 
     public IReadOnlyList<InterestOptionDto> Options { get; }
 
-    public static InterestOptionCatalog Fixed { get; } = new(
-        TravelerPreferenceKeys.InterestKeys
-            .Select(key => new InterestOptionDto(key, TravelerPreferenceKeys.InterestSourceTag))
-            .ToArray());
+    public static async Task<InterestOptionCatalog> LoadAsync(
+        IApplicationDbContext dbContext,
+        CancellationToken cancellationToken) =>
+        new(await dbContext.Tags.AsNoTracking()
+            .Select(tag => tag.Name)
+            .ToArrayAsync(cancellationToken));
 
-    /// <summary>Returns the canonical key for a submitted or stored value, or null when unknown.</summary>
-    public string? Canonicalize(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        return _byToken.TryGetValue(
-            TravelerPreferenceScoring.NormalizePreferenceToken(value),
-            out var option)
-            ? option.Key
+    /// <summary>Resolves only currently selectable dictionary values and their aliases.</summary>
+    public string? Canonicalize(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && _byToken.TryGetValue(TravelerPreferenceScoring.NormalizePoiPreferenceToken(value), out var key)
+            ? key
             : null;
-    }
 
+    /// <summary>Preserves known legacy data on read even while a dictionary row is absent.</summary>
+    public static string? CanonicalLegacyKey(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? null
+            : TravelerPreferenceKeys.InterestKeys.FirstOrDefault(key =>
+                key == TravelerPreferenceScoring.NormalizePoiPreferenceToken(value));
 }
 
 /// <summary>Serialization and mapping helpers shared by the UC-09 handlers.</summary>
@@ -95,8 +103,8 @@ internal static class TravelerPreferenceMapping
     }
 
     /// <summary>
-    /// Builds the API representation. Interest and food keys that are no longer offered are
-    /// omitted (D-08).
+    /// Builds the API representation from dictionary tags and preserves known legacy interests.
+    /// Unknown interests and food keys are omitted.
     /// </summary>
     public static TravelerPreferencesDto ToDto(
         TravelerProfile? profile,
@@ -108,7 +116,7 @@ internal static class TravelerPreferenceMapping
         }
 
         var interests = ParseKeys(profile.InterestTagsJson)
-            .Select(catalog.Canonicalize)
+            .Select(value => catalog.Canonicalize(value) ?? InterestOptionCatalog.CanonicalLegacyKey(value))
             .Where(key => key is not null)
             .Select(key => key!)
             .Distinct(StringComparer.Ordinal)

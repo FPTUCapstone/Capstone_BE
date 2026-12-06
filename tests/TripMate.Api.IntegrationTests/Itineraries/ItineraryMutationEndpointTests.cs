@@ -143,6 +143,94 @@ public sealed class ItineraryMutationEndpointTests
         (await factory.WithDbContextAsync(context => context.ItineraryVersionOperations.CountAsync())).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(Itinerary.CompletedStatus)]
+    [InlineData(Itinerary.CancelledStatus)]
+    public async Task AdjustItems_OnAFinishedItinerary_ReturnsConflictInsteadOfMutatingIt(string finishedStatus)
+    {
+        // TM-58 finding P1-TM58-1: IsInProgressAsync alone only catches a trip currently being
+        // navigated — a trip that already finished (RouteFinished -> Completed) or was cancelled
+        // is no longer "in progress" but must still be immutable.
+        await using var factory = new TripMateApiFactory();
+        var itineraryId = await factory.WithDbContextAsync(async context =>
+        {
+            await SeedUsersAsync(context);
+            var now = DateTimeOffset.UtcNow;
+            var start = now.AddDays(-7);
+            var request = SchedulingRequest.Create(
+                1, Guid.NewGuid(), new string('a', SchedulingRequest.RequestHashLength), start, "Asia/Ho_Chi_Minh",
+                16.0471m, 108.2068m, 16.0471m, 108.2068m, null, true, 480, TransportMode.Motorbike,
+                10m, 800_000m, "[]", RestPreference.None, now);
+            context.SchedulingRequests.Add(request);
+            await context.SaveChangesAsync();
+            var itinerary = Itinerary.CreateCspGenerated(request, "Finished trip", start, start.AddHours(4));
+            typeof(Itinerary).GetProperty(nameof(Itinerary.Status))!.SetValue(itinerary, finishedStatus);
+            context.Itineraries.Add(itinerary);
+            await context.SaveChangesAsync();
+            return itinerary.Id;
+        });
+        using var client = factory.CreateAuthenticatedClient(1, UserRole.Traveler);
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var response = await client.PutAsJsonAsync($"/api/v1/itineraries/{itineraryId}/items",
+            new { stops = new[] { new { poiId = 1 } } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("already finished");
+        (await factory.WithDbContextAsync(context =>
+            context.Itineraries.SingleAsync(item => item.Id == itineraryId)))
+            .Status.Should().Be(finishedStatus);
+    }
+
+    [Fact]
+    public async Task AdjustItems_WhenRouteFinishedSessionExists_ReturnsUnprocessableAndDetailReportsCompleted()
+    {
+        // TM-58 finding P1-TM58-1: real finished trips keep Itinerary.Status == "Active" in SQL
+        // and record completion on TripSessions (CompletionReason == RouteFinishedReason).
+        await using var factory = new TripMateApiFactory();
+        var itineraryId = await factory.WithDbContextAsync(async context =>
+        {
+            await SeedUsersAsync(context);
+            var now = DateTimeOffset.UtcNow;
+            var start = now.AddDays(-2);
+            var request = SchedulingRequest.Create(
+                1, Guid.NewGuid(), new string('b', SchedulingRequest.RequestHashLength), start, "Asia/Ho_Chi_Minh",
+                16.0471m, 108.2068m, 16.0471m, 108.2068m, null, true, 480, TransportMode.Motorbike,
+                10m, 800_000m, "[]", RestPreference.None, now);
+            context.SchedulingRequests.Add(request);
+            await context.SaveChangesAsync();
+            var itinerary = Itinerary.CreateCspGenerated(request, "Route-finished trip", start, start.AddHours(4));
+            context.Itineraries.Add(itinerary);
+            await context.SaveChangesAsync();
+
+            var session = TripSession.Start(
+                itinerary.Id,
+                itinerary.Id,
+                1,
+                Guid.NewGuid(),
+                start,
+                start.AddHours(6),
+                [TripSessionItem.Snapshot(1, 1, 1, "Stop 1", 16.0471m, 108.2068m, start, start.AddHours(1), true)]);
+            session.ReachItem(1, start.AddMinutes(30));
+            context.TripSessions.Add(session);
+            await context.SaveChangesAsync();
+            return itinerary.Id;
+        });
+
+        using var client = factory.CreateAuthenticatedClient(1, UserRole.Traveler);
+
+        var detailResponse = await client.GetAsync($"/api/v1/itineraries/{itineraryId}");
+        detailResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await detailResponse.Content.ReadAsStringAsync()).Should().Contain("\"status\":\"Completed\"");
+
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var adjustResponse = await client.PutAsJsonAsync($"/api/v1/itineraries/{itineraryId}/items",
+            new { stops = new[] { new { poiId = 1 } } });
+
+        adjustResponse.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await adjustResponse.Content.ReadAsStringAsync()).Should().Contain("already finished");
+    }
+
     private static async Task<long> SeedManualItineraryAsync(
         TripMateApiFactory factory,
         string status)

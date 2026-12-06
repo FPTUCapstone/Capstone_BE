@@ -41,6 +41,7 @@ public sealed class ApprovePendingChangeCommandHandler(
         long adminUserId = currentUser.UserId.Value;
 
         long submittedByUserId = 0;
+        string tourTitle = string.Empty;
         // The Result variant rolls the transaction back on a returned failure, so a failure found
         // after Phase 1 below never leaves the old children deleted.
         Result<PendingChangeDecisionResponse> decision = await dbContext.ExecuteInSerializableResultTransactionAsync(
@@ -197,6 +198,7 @@ public sealed class ApprovePendingChangeCommandHandler(
             }
 
             submittedByUserId = changeSet.SubmittedByUserId;
+            tourTitle = tour.Title;
             return Result.Success(new PendingChangeDecisionResponse(
                 changeSet.Id, tour.Id, changeSet.Status.ToString(), tour.Status.ToString(),
                 "MSG144: the approval is confirmed and stored."));
@@ -207,6 +209,7 @@ public sealed class ApprovePendingChangeCommandHandler(
             await TourPendingChangeNotices.NotifyOperatorAsync(
                 dbContext, logger, submittedByUserId,
                 Notification.TourPendingChangeApprovedType, Notification.TourPendingChangeApprovedTitle,
+                $"Your draft version for \"{tourTitle}\" was approved.",
                 decision.Value.Id, adminUserId, clock.UtcNow, cancellationToken);
         }
 

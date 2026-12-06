@@ -141,6 +141,10 @@
 -- USE TripMateDb;
 -- GO
 
+-- Required when creating filtered indexes (including CMS draft uniqueness).
+SET QUOTED_IDENTIFIER ON;
+GO
+
 CREATE SCHEMA catalog AUTHORIZATION dbo;
 GO
 CREATE SCHEMA commerce AUTHORIZATION dbo;
@@ -154,6 +158,8 @@ GO
 CREATE SCHEMA commercial AUTHORIZATION dbo;
 GO
 CREATE SCHEMA social AUTHORIZATION dbo;
+GO
+CREATE SCHEMA cms AUTHORIZATION dbo;
 GO
 CREATE SCHEMA admin AUTHORIZATION dbo;
 GO
@@ -367,6 +373,36 @@ CREATE TABLE dbo.LandingPageContents (
     updated_by      BIGINT NULL REFERENCES dbo.Users(user_id),
     updated_at      DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
 );
+GO
+
+-- UC-66 authoring uses atomic JSON snapshots. The legacy section table above remains for
+-- backward compatibility only; the API writes this versioned source of truth.
+CREATE TABLE cms.LandingContentVersions (
+    content_version_id BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_LandingContentVersions PRIMARY KEY,
+    version_number INT NOT NULL,
+    is_published BIT NOT NULL,
+    base_version_number INT NULL,
+    content_json NVARCHAR(MAX) NOT NULL,
+    published_by_user_id BIGINT NULL REFERENCES dbo.Users(user_id),
+    published_at DATETIME2 NULL,
+    updated_by_user_id BIGINT NULL REFERENCES dbo.Users(user_id),
+    updated_at DATETIME2 NOT NULL CONSTRAINT DF_LandingContentVersions_UpdatedAt DEFAULT SYSUTCDATETIME(),
+    row_version ROWVERSION NOT NULL,
+    CONSTRAINT CK_LandingContentVersions_State CHECK (
+        (is_published = 1 AND version_number > 0 AND base_version_number IS NULL) OR
+        (is_published = 0 AND version_number = 0 AND base_version_number IS NOT NULL)),
+    CONSTRAINT FK_LandingContentVersions_PublishedBy FOREIGN KEY (published_by_user_id) REFERENCES dbo.Users(user_id),
+    CONSTRAINT FK_LandingContentVersions_UpdatedBy FOREIGN KEY (updated_by_user_id) REFERENCES dbo.Users(user_id)
+);
+GO
+CREATE UNIQUE INDEX UX_LandingContentVersions_Version
+    ON cms.LandingContentVersions(version_number);
+CREATE UNIQUE INDEX UX_LandingContentVersions_SingleDraft
+    ON cms.LandingContentVersions(is_published) WHERE is_published = 0;
+CREATE INDEX IX_LandingContentVersions_Published ON cms.LandingContentVersions(is_published);
+GO
+INSERT INTO cms.LandingContentVersions (version_number, is_published, content_json, updated_at)
+VALUES (1, 1, N'{"hero":{"headline":"Discover Vietnam","subHeadline":"","backgroundImage":null,"ctaLabel":"Explore tours","ctaTarget":"/tours"},"destinations":[],"featuredTourIds":[],"banner":{"image":null,"link":"","displayStart":"","displayEnd":""}}', SYSUTCDATETIME());
 GO
 
 CREATE TABLE dbo.Notifications (
@@ -1194,7 +1230,8 @@ CREATE TABLE commerce.TourRecommendationLogs (
     tour_id                      BIGINT NOT NULL REFERENCES commerce.Tours(tour_id),
     similarity_score                DECIMAL(5,2) NOT NULL CHECK (similarity_score BETWEEN 0 AND 100),
     is_recommended                     BIT NOT NULL,   -- true when similarity_score > the configured 80% threshold
-    recommended_at                        DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    recommended_at                        DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    matching_reasons             NVARCHAR(MAX) NULL   -- JSON array of strings, e.g. ["Destination","Budget"]
 );
 GO
 CREATE INDEX IX_TourRecommendationLogs_Search ON commerce.TourRecommendationLogs(search_request_id);

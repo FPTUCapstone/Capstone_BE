@@ -78,10 +78,18 @@ public sealed class ProcessPayOsWebhookCommandHandler(
             .AnyAsync(t => t.OrderCode == payload.Data.OrderCode
                 && (t.OperatorChannelId != null || t.Booking.PaymentFlow == PaymentFlow.OperatorDirect), cancellationToken);
         if (operatorPayment)
-            return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, "This payment requires its operator channel webhook.");
+        {
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transactionId: null,
+                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.OperatorPaymentOnPlatformWebhook, cancellationToken);
+            return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, PaymentCallbackAudit.OperatorPaymentOnPlatformWebhook);
+        }
 
         if (payload.Code != "00" || payload.Data.Code != "00")
-            return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, "Only successful payment notifications are accepted.");
+        {
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transactionId: null,
+                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.NonSuccessCode, cancellationToken);
+            return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, PaymentCallbackAudit.NonSuccessCode);
+        }
         if (CommissionPaymentAttempt.IsCommissionOrderCode(payload.Data.OrderCode))
             return await CommissionPaymentSettlement.SettleAsync(dbContext, payload.Data.OrderCode, payload.Data.Amount,
                 payload.Data.Currency, payload.Data.PaymentLinkId, payload.Data.Reference, PaymentGateway.PayOS,
@@ -112,6 +120,8 @@ public sealed class ProcessPayOsWebhookCommandHandler(
                     PaymentErrorCodes.PaymentNotFound,
                     StringComparison.Ordinal))
             {
+                await PaymentCallbackAudit.RecordPlatformUnmatchedAsync(dbContext,
+                    payload.Data.OrderCode, clock?.UtcNow ?? DateTimeOffset.UtcNow, cancellationToken);
                 return Result.Success(true);
             }
 

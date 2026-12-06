@@ -68,7 +68,10 @@ public sealed class RefreshTourRecommendationsCommandHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Items.Should().ContainSingle();
-        result.Value.Items.Single().MatchingReasons.Should().NotBeNull().And.BeEmpty();
+        // TM-71 finding P1-TM71-1: the recommended candidate matches both the traveler's
+        // "beach" interest and the requested "Da Nang" destination, so MatchingReasons must
+        // reflect that instead of the persisted/hardcoded empty array the bug produced.
+        result.Value.Items.Single().MatchingReasons.Should().BeEquivalentTo(["Interest tags", "Destination"]);
         db.TransactionExecutionCount.Should().Be(1);
         (db.SaveChangesAsyncCallCount - savesBefore).Should().Be(2);
         var snapshot = await db.TourSearchRequests.Include(request => request.Recommendations).SingleAsync();

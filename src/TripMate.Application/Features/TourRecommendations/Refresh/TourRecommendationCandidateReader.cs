@@ -198,21 +198,20 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
             ["ngam binh minh"] = "nature",
             ["cheo sup"] = "adventure",
 
-            // Canonical Vietnamese POI category/tag names from production data (ASCII-folded,
-            // diacritics stripped per RemoveDiacritics — 'đ' is not a combining mark under NFD
-            // and is kept as-is, not folded to 'd').
+            // Canonical Vietnamese POI category/tag names from production data, ASCII-folded per
+            // RemoveDiacritics (which also folds 'đ'/'Đ' to 'd'/'D' before stripping marks).
             ["bai bien"] = "beach",
             ["bien"] = "beach",
             ["danh lam & di san"] = "heritage",
             ["giai tri"] = "adventure",
             ["thien nhien"] = "nature",
             ["van hoa"] = "culture",
-            ["gia đinh"] = "relaxation",
+            ["gia dinh"] = "relaxation",
             ["mien phi"] = "relaxation",
             ["ngam hoang hon"] = "nature",
             ["phieu luu"] = "adventure",
-            ["chup anh đep"] = "photography",
-            ["đem"] = "nature",
+            ["chup anh dep"] = "photography",
+            ["dem"] = "nature",
             ["lich su"] = "history",
             ["tam linh"] = "heritage",
             ["mua sam"] = "shopping",
@@ -242,7 +241,7 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
             ["entertainment"] = "adventure",
             ["vui choi"] = "adventure",
             ["nightlife"] = "nature",
-            ["ve đem"] = "nature",
+            ["ve dem"] = "nature",
 
             // Note: "architecture" is a canonical TravelerPreferenceKeys.InterestKeys value, but
             // the 2026-11-25 production query found no POI category or tag resembling it at all
@@ -291,8 +290,16 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
         }
     }
 
+    /// <summary>
+    /// TM-71 finding P2-TM71-1: 'đ'/'Đ' is its own Unicode code point, not a base letter plus a
+    /// combining mark, so NFD normalization alone leaves it untouched — a fully undiacritized
+    /// user input (e.g. "gia dinh") never matched the dictionary keys below while they still held
+    /// a literal 'đ' (e.g. "gia đinh"). Folding it to 'd'/'D' first makes diacritic stripping total.
+    /// </summary>
     private static string RemoveDiacritics(string value) =>
         new(value
+            .Replace('đ', 'd')
+            .Replace('Đ', 'D')
             .Normalize(NormalizationForm.FormD)
             .Where(character => CharUnicodeInfo.GetUnicodeCategory(character)
                 != UnicodeCategory.NonSpacingMark)

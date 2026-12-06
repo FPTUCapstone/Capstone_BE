@@ -71,11 +71,15 @@ public sealed class DeleteTourMediaCommandHandler(
                 .OrderBy(candidate => candidate.SortOrder)
                 .ThenBy(candidate => candidate.Id)
                 .ToListAsync(transactionCancellationToken);
+            long? promotedPrimaryMediaId = wasPrimary && remaining.Count > 0 ? remaining[0].Id : null;
             for (var index = 0; index < remaining.Count; index++)
             {
+                bool isPrimary = wasPrimary
+                    ? index == 0
+                    : remaining[index].IsPrimary;
                 remaining[index].SetOrderAndPrimary(
                     index + 1,
-                    remaining[index].IsPrimary,
+                    isPrimary,
                     now);
             }
 
@@ -95,6 +99,7 @@ public sealed class DeleteTourMediaCommandHandler(
                 {
                     LifecycleStatus = nameof(TourMediaLifecycleStatus.Deleted),
                     DeletedAtUtc = now,
+                    PromotedPrimaryMediaId = promotedPrimaryMediaId,
                 })));
             await dbContext.SaveChangesAsync(transactionCancellationToken);
             return Result.Success();

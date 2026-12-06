@@ -138,7 +138,9 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
     {
         var actor = request.ForProvider ? await ProviderRequestAccess.ActorAsync(db, current, token) : null;
         if (request.ForProvider && actor is null) return Forbidden<IReadOnlyList<CommercialServiceSlot>>();
-        if (!await Services(actor).AnyAsync(service => service.Id == request.ServiceId, token))
+        if (!await Services(actor).AnyAsync(
+                service => service.Id == request.ServiceId && service.ServiceCategory != CommercialService.CategoryHotel,
+                token))
             return NotFound<IReadOnlyList<CommercialServiceSlot>>();
 
         var from = request.From?.ToUniversalTime() ?? clock.UtcNow;
@@ -174,7 +176,10 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             var actor = await ProviderRequestAccess.ActorAsync(db, current, ct);
             if (actor is null) return Forbidden<CommercialServiceSlot>();
             var service = await db.ExecuteWithSerializableReadsAsync(
-                readToken => Services(actor).SingleOrDefaultAsync(item => item.Id == request.ServiceId, readToken), ct);
+                readToken => Services(actor).SingleOrDefaultAsync(
+                    item => item.Id == request.ServiceId && item.ServiceCategory != CommercialService.CategoryHotel,
+                    readToken),
+                ct);
             if (service is null) return NotFound<CommercialServiceSlot>();
             if (service.Capacity is int capacity && request.Quantity > capacity)
                 return Invalid<CommercialServiceSlot>("The published quantity exceeds the service capacity.");
@@ -251,14 +256,26 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                     && (duration < TimeSpan.FromMinutes(30) || duration > TimeSpan.FromHours(6)))
                     return Invalid<CommercialServiceSubmission>("Restaurant reservation duration must be between 30 minutes and 6 hours.");
             }
-            var slot = await db.ServiceAvailability.AsNoTracking().SingleOrDefaultAsync(
-                item => item.ServiceId == service.Id && item.StartsAtUtc == body.StartsAt, ct);
-            if (slot is null || slot.Quantity == 0)
-                return Result.Failure<CommercialServiceSubmission>(SlotUnavailable, "The selected time is unavailable.");
-            var confirmed = await CountConfirmedAsync(db, service.Id, body.StartsAt, ct);
-            if (body.Quantity > slot.Quantity - confirmed)
-                return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable, "The requested quantity exceeds the remaining availability.");
             var billingUnits = CalculateBillingUnits(service, body.StartsAt, body.EndsAt);
+            // TM-77 finding P2-TM77-2: a multi-day Vehicle/PerDay rental must hold inventory for
+            // every day it occupies, not only the day it starts — otherwise a second rental whose
+            // own StartsAt falls on day 2+ of an already-confirmed multi-day rental could still
+            // book the same vehicle for that day.
+            var occupiedDays = service.ServiceCategory == CommercialService.CategoryVehicle
+                && service.PriceUnit == CommercialService.PriceUnitPerDay
+                && billingUnits > 1
+                ? Enumerable.Range(0, billingUnits).Select(offset => body.StartsAt.AddDays(offset)).ToArray()
+                : [body.StartsAt];
+            foreach (var day in occupiedDays)
+            {
+                var slot = await db.ServiceAvailability.AsNoTracking().SingleOrDefaultAsync(
+                    item => item.ServiceId == service.Id && item.StartsAtUtc == day, ct);
+                if (slot is null || slot.Quantity == 0)
+                    return Result.Failure<CommercialServiceSubmission>(SlotUnavailable, "The selected time is unavailable.");
+                var confirmed = await CountConfirmedAsync(db, service.Id, day, ct);
+                if (body.Quantity > slot.Quantity - confirmed)
+                    return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable, "The requested quantity exceeds the remaining availability.");
+            }
             var estimatedAmount = service.PriceAmount * body.Quantity * billingUnits;
             if (estimatedAmount > ServiceBooking.MaximumAmount)
                 return Invalid<CommercialServiceSubmission>("The estimated amount exceeds the supported limit.");
@@ -386,17 +403,29 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
     private IQueryable<CommercialService> Services(long? providerUserId) =>
         db.CommercialServices.AsNoTracking().Where(service =>
-            db.ProviderPoiLinks.Any(link => link.PointOfInterestId == service.PoiId
+            ((service.PoiId != null && db.ProviderPoiLinks.Any(link => link.PointOfInterestId == service.PoiId
                 && link.Provider.Status == ServiceProvider.StatusActive
                 && link.Provider.User != null && link.Provider.User.Role == UserRole.ServiceProvider
                 && link.Provider.User.Status == AccountStatus.Active && !link.Provider.User.MustChangePassword
                 && (!providerUserId.HasValue || link.Provider.UserId == providerUserId)
-                && link.Poi.Status == PointOfInterestStatus.Active)
+                && link.Poi.Status == PointOfInterestStatus.Active))
+            || (service.PoiId == null
+                && service.Provider.Status == ServiceProvider.StatusActive
+                && service.Provider.User != null && service.Provider.User.Role == UserRole.ServiceProvider
+                && service.Provider.User.Status == AccountStatus.Active && !service.Provider.User.MustChangePassword
+                && (!providerUserId.HasValue || service.Provider.UserId == providerUserId)))
             && (providerUserId.HasValue || service.AvailabilityStatus == CommercialService.AvailabilityAvailable));
 
+    // TM-77 finding P2-TM77-2: a multi-day vehicle rental occupies every day in
+    // [StartAtUtc, EndAtUtc), not just the slot it was booked against — matching on
+    // StartAtUtc == startsAt alone let a second rental overbook a day already held by an
+    // earlier, still-running multi-day booking that started on a different day.
     internal static Task<int> CountConfirmedAsync(IApplicationDbContext db, long serviceId, DateTimeOffset startsAt, CancellationToken token) =>
-        db.ServiceBookings.Where(booking => booking.ServiceId == serviceId && booking.StartAtUtc == startsAt
-            && booking.Status == ServiceBooking.Confirmed).SumAsync(booking => booking.Quantity, token);
+        db.ServiceBookings.Where(booking => booking.ServiceId == serviceId
+            && booking.Status == ServiceBooking.Confirmed
+            && booking.StartAtUtc <= startsAt
+            && (booking.EndAtUtc == null ? booking.StartAtUtc == startsAt : booking.EndAtUtc > startsAt))
+            .SumAsync(booking => booking.Quantity, token);
 
     private static CommercialServiceSubmission Submitted(ServiceBooking item) =>
         Receipt(item, ServiceBooking.PendingConfirmation);

@@ -598,7 +598,10 @@ public class Tour : BaseEntity
                 : null;
             if (matched is not null)
             {
-                matched.ApplyProposedFields(proposedSchedule);
+                if (matched.StartAtUtc > nowUtc)
+                {
+                    matched.ApplyProposedFields(proposedSchedule);
+                }
             }
             else
             {
