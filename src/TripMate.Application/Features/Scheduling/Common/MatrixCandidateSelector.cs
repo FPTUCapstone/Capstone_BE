@@ -53,7 +53,7 @@ internal static class MatrixCandidateSelector
         }
 
         int optionalCapacity = Math.Max(0, maximumCandidates - mandatory.Length);
-        long[] selectedOptionalIds = optionalCandidates
+        PoiRankingSnapshotEntry[] orderedOptional = optionalCandidates
             .OrderByDescending(candidate => candidate.EffectiveDesirabilityScore)
             .ThenByDescending(candidate =>
                 candidate.ScenicScoreForRanking ?? decimal.MinValue)
@@ -63,7 +63,9 @@ internal static class MatrixCandidateSelector
             .ThenBy(candidate =>
                 candidate.EstimatedVisitCostForRanking ?? decimal.MaxValue)
             .ThenBy(candidate => candidate.PoiId)
-            .Take(optionalCapacity)
+            .ToArray();
+        long[] selectedOptionalIds = DiversityStratifiedSelector
+            .Select(orderedOptional, optionalCapacity, candidate => candidate.CategoryName)
             .Select(candidate => candidate.PoiId)
             .ToArray();
 

@@ -97,14 +97,19 @@ public static class TimeOfDayScorer
     private static bool In(TimeOnly time, TimeOnly start, TimeOnly end) => time >= start && time < end;
 
     public static bool IsSunriseSpot(TimeOfDayTraits traits) =>
-        string.Equals(PoiCategoryNames.NormalizeToCanonical(traits.CategoryName), BeachCategory, StringComparison.OrdinalIgnoreCase)
-        || traits.Tags.Contains(SunriseTag, StringComparer.OrdinalIgnoreCase);
+        IsCategory(traits, BeachCategory)
+        || traits.Tags.Contains(SunriseTag, StringComparer.OrdinalIgnoreCase)
+        || traits.Tags.Contains("sunrise", StringComparer.OrdinalIgnoreCase);
 
     private static bool IsOutdoorOrNature(TimeOfDayTraits traits) =>
         traits.IndoorOutdoor == IndoorOutdoorType.Outdoor
-        || string.Equals(PoiCategoryNames.NormalizeToCanonical(traits.CategoryName), NatureCategory, StringComparison.OrdinalIgnoreCase);
+        || IsCategory(traits, NatureCategory);
 
     private static bool IsScenic(TimeOfDayTraits traits) =>
-        string.Equals(PoiCategoryNames.NormalizeToCanonical(traits.CategoryName), BeachCategory, StringComparison.OrdinalIgnoreCase)
+        IsCategory(traits, BeachCategory)
         || traits.ScenicScore >= ScenicThreshold;
+
+    // Compare canonical names so Vietnamese catalogue names ("Bãi biển") behave like "Beach".
+    private static bool IsCategory(TimeOfDayTraits traits, string canonicalName) =>
+        string.Equals(PoiCategoryNames.NormalizeToCanonical(traits.CategoryName), canonicalName, StringComparison.OrdinalIgnoreCase);
 }

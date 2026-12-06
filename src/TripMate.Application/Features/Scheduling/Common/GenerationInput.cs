@@ -34,7 +34,8 @@ public sealed record GenerationInput(
     RestPreference RestPreference,
     decimal? BudgetVnd,
     IReadOnlyCollection<GenerationCandidate> Candidates,
-    IReadOnlyCollection<long> MandatoryPoiIds);
+    IReadOnlyCollection<long> MandatoryPoiIds,
+    IReadOnlySet<string>? LovedCategories = null);
 
 public sealed record GeneratedItineraryItem(
     int SequenceNo,

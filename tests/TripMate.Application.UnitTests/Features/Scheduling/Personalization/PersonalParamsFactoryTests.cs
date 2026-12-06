@@ -273,6 +273,31 @@ public class PersonalParamsFactoryTests
         logger.Entries.Should().NotContain(entry => entry.Text.Contains("private-interest-marker"));
     }
 
+    [Fact]
+    public void Create_VietnameseInterestNames_YieldSameLovedCategoriesAsEnglishKeys()
+    {
+        var factory = new PersonalParamsFactory(Microsoft.Extensions.Options.Options.Create(CreateStandardOptions()));
+
+        PersonalParams Build(string interestTagsJson)
+        {
+            var profile = TravelerProfile.CreateEmpty(1, DateTimeOffset.UtcNow);
+            profile.ReplacePreferences(
+                interestTagsJson: interestTagsJson,
+                preferredTransportMode: null,
+                travelPace: TravelerPace.Moderate,
+                riskTolerance: RiskToleranceLevel.Medium,
+                foodPreferencesJson: null,
+                nowUtc: DateTimeOffset.UtcNow);
+            return factory.Create(profile);
+        }
+
+        var vietnamese = Build("[\"Biển\", \"Bảo tàng\", \"Miễn phí\"]");
+        var english = Build("[\"beach\", \"museum\"]");
+
+        vietnamese.LovedCategories.Should().BeEquivalentTo(english.LovedCategories)
+            .And.Contain([PoiCategoryNames.Beach, PoiCategoryNames.Museum]);
+    }
+
     private sealed class RecordingLogger : ILogger<PersonalParamsFactory>
     {
         public List<(LogLevel Level, string Text)> Entries { get; } = [];

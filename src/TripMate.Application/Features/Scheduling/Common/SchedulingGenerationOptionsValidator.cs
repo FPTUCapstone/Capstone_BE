@@ -60,6 +60,45 @@ public sealed class SchedulingGenerationOptionsValidator : IValidateOptions<Sche
             failures.Add($"{miniRouting}.{nameof(routing.GlsLambdaFactor)} must be a finite, non-negative number.");
         }
 
+        const string diversityCaps = nameof(SchedulingGenerationOptions.DiversityCaps);
+        var caps = options.DiversityCaps;
+        if (caps is null)
+        {
+            failures.Add($"{diversityCaps} must not be null.");
+        }
+        else
+        {
+            AddIfNotPositive(failures, diversityCaps, nameof(caps.DefaultLoved), caps.DefaultLoved);
+            AddIfNotPositive(failures, diversityCaps, nameof(caps.DefaultOther), caps.DefaultOther);
+
+            if (caps.GroupOverrides is not null)
+            {
+                foreach (var (groupName, limit) in caps.GroupOverrides)
+                {
+                    if (string.IsNullOrWhiteSpace(groupName))
+                    {
+                        failures.Add($"{diversityCaps}.{nameof(caps.GroupOverrides)} contains a null or empty group name.");
+                        continue;
+                    }
+
+                    if (limit is null)
+                    {
+                        failures.Add($"{diversityCaps}.{nameof(caps.GroupOverrides)}[{groupName}] must not be null.");
+                        continue;
+                    }
+
+                    if (limit.Loved is null && limit.Other is null)
+                    {
+                        failures.Add($"{diversityCaps}.{nameof(caps.GroupOverrides)}[{groupName}] must specify at least Loved or Other.");
+                        continue;
+                    }
+
+                    AddIfNotPositive(failures, $"{diversityCaps}.{nameof(caps.GroupOverrides)}[{groupName}]", nameof(limit.Loved), limit.Loved);
+                    AddIfNotPositive(failures, $"{diversityCaps}.{nameof(caps.GroupOverrides)}[{groupName}]", nameof(limit.Other), limit.Other);
+                }
+            }
+        }
+
         return failures.Count > 0 ? ValidateOptionsResult.Fail(failures) : ValidateOptionsResult.Success;
     }
 

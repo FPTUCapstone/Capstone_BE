@@ -674,7 +674,8 @@ public sealed class PoiRankingOrchestratorTests
             8m,
             7m,
             1.5m,
-            25m));
+            25m,
+            "Culture"));
         provider.LastRequest!.Context.PreferenceTokens.Should().Equal("culture");
         provider.LastRequest.Candidates.Single().TagNames.Should().Equal("museum");
         PublicPropertyNames<PoiRankingSnapshotEntry>().Should().NotContain("AiScore", "Reason");

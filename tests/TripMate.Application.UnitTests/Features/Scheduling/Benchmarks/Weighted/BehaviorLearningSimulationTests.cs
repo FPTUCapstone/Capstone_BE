@@ -40,11 +40,15 @@ public sealed class BehaviorLearningSimulationTests
     [Fact]
     public async Task WithBehavior_TheAiReceivesWhatTheTravelerRemovedAndVisited_FromTheSecondTrip()
     {
+        // On the 08:00-16:00 fixture, ADR-004 drops midday Beach #9 and the Culture & Museum cap of 1 is used by
+        // mandatory museum #1, so legacy "Culture" #5 Dragon Bridge no longer fits: Day 1 has one optional stop,
+        // #8 APEC Park. Hating "relaxation" makes it the removed stop; liked weights are covered by BehaviorProfileBuilderTests.
+        var traveler = MuseumLover with { HatedTags = ["relaxation", "shopping"] };
         var requests = new List<PoiRankingRequest>();
 
         var rounds = await BehaviorLearningSimulation.RunAsync(
             Scenario,
-            MuseumLover,
+            traveler,
             Configuration,
             BehaviorLearningMode.AiWithBehavior,
             rounds: 3,
@@ -66,12 +70,13 @@ public sealed class BehaviorLearningSimulationTests
             .ToArray();
         PoiRankingBehavior profile = requests[1].Context.Behavior!;
         profile.Disliked.Select(poi => poi.PoiId).Should().BeEquivalentTo(
-            firstTripStops.Where(stop => BehaviorLearningSimulation.IsHated(stop, MuseumLover)).Select(stop => stop.Id));
+            firstTripStops.Where(stop => BehaviorLearningSimulation.IsHated(stop, traveler)).Select(stop => stop.Id));
         profile.Liked.Select(poi => poi.PoiId).Should().BeEquivalentTo(
-            firstTripStops.Where(stop => !BehaviorLearningSimulation.IsHated(stop, MuseumLover)).Select(stop => stop.Id));
-        // A removed stop is a full dislike; a visited one a weak like, already a day old at the next trip.
+            firstTripStops.Where(stop => !BehaviorLearningSimulation.IsHated(stop, traveler)).Select(stop => stop.Id));
+        // A removed stop is a full dislike, already a day old at the next trip.
+        profile.Disliked.Select(poi => poi.PoiId).Should().Equal(8L);
         profile.Disliked.Should().OnlyContain(poi => poi.Weight > 0.9m && poi.Weight <= 1.0m);
-        profile.Liked.Should().OnlyContain(poi => poi.Weight > 0.25m && poi.Weight <= 0.3m);
+        profile.Liked.Should().BeEmpty();
         rounds[1].DislikedProfileSize.Should().Be(profile.Disliked.Count);
     }
 

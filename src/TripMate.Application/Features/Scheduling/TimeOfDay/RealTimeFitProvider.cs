@@ -18,9 +18,6 @@ public readonly record struct TimeFitWindow(int Open, int Close, double Factor);
 /// </summary>
 public sealed class RealTimeFitProvider : ITimeFitProvider
 {
-    private const string BeachCategory = "Beach";
-    private const string NatureCategory = "Nature";
-    private const string NaturalAttractionCategory = "Natural attraction";
     private const decimal ScenicThreshold = 8m;
 
     private readonly TimeFitWindow[][] _windows;
@@ -55,15 +52,19 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
             var candidate = ctx.Nodes[v].Candidate;
             var nodeWindows = new List<TimeFitWindow>();
 
-            var r1Applies = IsSunriseSpot(candidate);
+            CategoryTimeFitProfile? categoryProfile = null;
+            var hasCategoryProfile = candidate.IndoorOutdoor == IndoorOutdoorType.Outdoor
+                && opts.TryGetCategoryProfile(candidate.CategoryName, out categoryProfile);
+
+            var r1Applies = !hasCategoryProfile && IsSunriseSpot(candidate);
             var f1 = 1.0 + opts.SunriseBonusFactor * sunriseFactor;
 
-            var r2Applies = IsOutdoorOrNature(candidate);
+            var r2Applies = !hasCategoryProfile && IsOutdoorOrNature(candidate);
             var f2 = opts.CoolMorningFactor;
 
-            var (r3Applies, f3) = GetMiddayFactor(candidate, opts);
+            var (r3Applies, f3) = hasCategoryProfile ? (false, 1.0) : GetMiddayFactor(candidate, opts);
 
-            var r4Applies = IsSunsetSpot(candidate);
+            var r4Applies = !hasCategoryProfile && IsSunsetSpot(candidate);
             var f4 = opts.SunsetFactor;
 
             var r6Applies = IsNightNatureSpot(candidate);
@@ -82,51 +83,59 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
                 var sunriseDt = date.Add(sunrise.ToTimeSpan());
                 var sunsetDt = date.Add(sunset.ToTimeSpan());
 
-                // R1 Bình minh: [sunrise - 45', sunrise + 60']
-                if (r1Applies && f1 != 1.0)
+                if (hasCategoryProfile)
                 {
-                    var open = RoutingContext.ToMinutes(input, sunriseDt.AddMinutes(-opts.SunriseBeforeMinutes), ceiling: false);
-                    var close = RoutingContext.ToMinutes(input, sunriseDt.AddMinutes(opts.SunriseAfterMinutes), ceiling: false);
-                    if (close > open)
+                    AddProfileWindows(nodeWindows, input, date, categoryProfile!.GoodWindows);
+                    AddProfileWindows(nodeWindows, input, date, categoryProfile.AvoidWindows);
+                }
+                else
+                {
+                    // R1 Bình minh: [sunrise - 45', sunrise + 60']
+                    if (r1Applies && f1 != 1.0)
                     {
-                        nodeWindows.Add(new TimeFitWindow(open, close, f1));
+                        var open = RoutingContext.ToMinutes(input, sunriseDt.AddMinutes(-opts.SunriseBeforeMinutes), ceiling: false);
+                        var close = RoutingContext.ToMinutes(input, sunriseDt.AddMinutes(opts.SunriseAfterMinutes), ceiling: false);
+                        if (close > open)
+                        {
+                            nodeWindows.Add(new TimeFitWindow(open, close, f1));
+                        }
+                    }
+
+                    // R2 Sáng mát: [06:00, 09:30]
+                    if (r2Applies)
+                    {
+                        var open = RoutingContext.ToMinutes(input, date.Add(opts.CoolMorningStart.ToTimeSpan()), ceiling: false);
+                        var close = RoutingContext.ToMinutes(input, date.Add(opts.CoolMorningEnd.ToTimeSpan()), ceiling: false);
+                        if (close > open)
+                        {
+                            nodeWindows.Add(new TimeFitWindow(open, close, f2));
+                        }
+                    }
+
+                    // R3 Trưa nắng: [11:00, 16:00]
+                    if (r3Applies)
+                    {
+                        var open = RoutingContext.ToMinutes(input, date.Add(opts.MiddayStart.ToTimeSpan()), ceiling: false);
+                        var close = RoutingContext.ToMinutes(input, date.Add(opts.MiddayEnd.ToTimeSpan()), ceiling: false);
+                        if (close > open)
+                        {
+                            nodeWindows.Add(new TimeFitWindow(open, close, f3));
+                        }
+                    }
+
+                    // R4 Hoàng hôn: [sunset - 90', sunset + 15']
+                    if (r4Applies)
+                    {
+                        var open = RoutingContext.ToMinutes(input, sunsetDt.AddMinutes(-opts.SunsetBeforeMinutes), ceiling: false);
+                        var close = RoutingContext.ToMinutes(input, sunsetDt.AddMinutes(opts.SunsetAfterMinutes), ceiling: false);
+                        if (close > open)
+                        {
+                            nodeWindows.Add(new TimeFitWindow(open, close, f4));
+                        }
                     }
                 }
 
-                // R2 Sáng mát: [06:00, 09:30]
-                if (r2Applies)
-                {
-                    var open = RoutingContext.ToMinutes(input, date.Add(opts.CoolMorningStart.ToTimeSpan()), ceiling: false);
-                    var close = RoutingContext.ToMinutes(input, date.Add(opts.CoolMorningEnd.ToTimeSpan()), ceiling: false);
-                    if (close > open)
-                    {
-                        nodeWindows.Add(new TimeFitWindow(open, close, f2));
-                    }
-                }
-
-                // R3 Trưa nắng: [11:00, 14:30]
-                if (r3Applies)
-                {
-                    var open = RoutingContext.ToMinutes(input, date.Add(opts.MiddayStart.ToTimeSpan()), ceiling: false);
-                    var close = RoutingContext.ToMinutes(input, date.Add(opts.MiddayEnd.ToTimeSpan()), ceiling: false);
-                    if (close > open)
-                    {
-                        nodeWindows.Add(new TimeFitWindow(open, close, f3));
-                    }
-                }
-
-                // R4 Hoàng hôn: [sunset - 90', sunset + 15']
-                if (r4Applies)
-                {
-                    var open = RoutingContext.ToMinutes(input, sunsetDt.AddMinutes(-opts.SunsetBeforeMinutes), ceiling: false);
-                    var close = RoutingContext.ToMinutes(input, sunsetDt.AddMinutes(opts.SunsetAfterMinutes), ceiling: false);
-                    if (close > open)
-                    {
-                        nodeWindows.Add(new TimeFitWindow(open, close, f4));
-                    }
-                }
-
-                // R6 Tối: [sunset + 30', hết horizon]
+                // R6 Tối: [sunset + 30', hết horizon] (giữ nguyên cho cả điểm có cấu hình riêng)
                 if (r6Applies)
                 {
                     var open = RoutingContext.ToMinutes(input, sunsetDt.AddMinutes(opts.NightAfterSunsetMinutes), ceiling: false);
@@ -140,25 +149,48 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
                 }
             }
 
-            _windows[v] = nodeWindows.ToArray();
+            var windowsArray = nodeWindows.ToArray();
+            _windows[v] = windowsArray;
 
             var maxBoost = 1.0;
-            if (r1Applies && f1 > 1.0)
+            for (var i = 0; i < windowsArray.Length; i++)
             {
-                maxBoost *= f1;
-            }
-
-            if (r2Applies && f2 > 1.0)
-            {
-                maxBoost *= f2;
-            }
-
-            if (r4Applies && f4 > 1.0)
-            {
-                maxBoost *= f4;
+                var factor = windowsArray[i].Factor;
+                if (factor > 1.0)
+                {
+                    maxBoost *= factor;
+                }
             }
 
             _maxFactors[v] = Math.Min(1.5, maxBoost);
+        }
+    }
+
+    private static void AddProfileWindows(
+        List<TimeFitWindow> nodeWindows,
+        GenerationInput input,
+        DateTime date,
+        List<TimeFitWindowRule>? rules)
+    {
+        if (rules is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            if (rule is null || !rule.TryGetRange(out var start, out var end))
+            {
+                continue;
+            }
+
+            var open = RoutingContext.ToMinutes(input, date.Add(start.ToTimeSpan()), ceiling: false);
+            var close = RoutingContext.ToMinutes(input, date.Add(end.ToTimeSpan()), ceiling: false);
+            if (close > open)
+            {
+                nodeWindows.Add(new TimeFitWindow(open, close, rule.Factor));
+            }
         }
     }
 
@@ -256,7 +288,7 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
 
     private static bool IsSunriseSpot(GenerationCandidate candidate)
     {
-        if (IsCategory(candidate, BeachCategory))
+        if (IsCategory(candidate, PoiCategoryNames.Beach))
         {
             return true;
         }
@@ -284,7 +316,7 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
             return true;
         }
 
-        return IsCategory(candidate, NatureCategory) || IsCategory(candidate, NaturalAttractionCategory);
+        return IsCategory(candidate, PoiCategoryNames.Nature) || IsCategory(candidate, PoiCategoryNames.NaturalAttraction);
     }
 
     private static (bool Applies, double Factor) GetMiddayFactor(GenerationCandidate candidate, TimeFitOptions options)
@@ -304,7 +336,7 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
 
     private static bool IsSunsetSpot(GenerationCandidate candidate)
     {
-        if (IsCategory(candidate, BeachCategory))
+        if (IsCategory(candidate, PoiCategoryNames.Beach))
         {
             return true;
         }
@@ -320,7 +352,7 @@ public sealed class RealTimeFitProvider : ITimeFitProvider
             return false;
         }
 
-        return IsCategory(candidate, NatureCategory) || IsCategory(candidate, NaturalAttractionCategory);
+        return IsCategory(candidate, PoiCategoryNames.Nature) || IsCategory(candidate, PoiCategoryNames.NaturalAttraction);
     }
 
     private static bool IsCategory(GenerationCandidate candidate, string canonicalCategory) =>

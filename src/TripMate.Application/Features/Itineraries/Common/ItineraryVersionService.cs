@@ -130,6 +130,8 @@ public sealed class ItineraryVersionService(
         var end = endPoi is null
             ? new RoutePoint(request.StartLatitude, request.StartLongitude)
             : new RoutePoint(endPoi.Latitude, endPoi.Longitude, endPoi.Id);
+        var inputsFactory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
+        var lovedCategories = inputsFactory.DeriveLovedCategories(travelerProfile);
         var input = new GenerationInput(
             request.StartAtUtc,
             timeZone,
@@ -140,13 +142,13 @@ public sealed class ItineraryVersionService(
             request.RestPreference,
             request.BudgetVnd,
             candidates,
-            mandatoryIds);
+            mandatoryIds,
+            lovedCategories);
         var routing = new MemoizingRouteDurationProvider(routeDurationProvider);
         WeightedRequestInputs? weightedInputs = null;
         if (effectiveGenerationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
         {
-            var factory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
-            weightedInputs = factory.Create(
+            weightedInputs = inputsFactory.Create(
                 input.Candidates,
                 travelerProfile,
                 input,
@@ -672,15 +674,20 @@ public sealed class ItineraryVersionService(
         var mandatory = materialized
             .Where(candidate => mandatoryIds.Contains(candidate.Id))
             .OrderBy(candidate => candidate.Id);
-        var optional = materialized
+        var orderedOptional = materialized
             .Where(candidate => !mandatoryIds.Contains(candidate.Id))
             .OrderByDescending(candidate => candidate.EffectiveDesirabilityScore ?? decimal.MinValue)
             .ThenByDescending(candidate => candidate.ScenicScoreForRanking ?? decimal.MinValue)
             .ThenByDescending(candidate => candidate.PhotoRatingForRanking ?? decimal.MinValue)
             .ThenBy(candidate => candidate.EstimatedVisitCostForRanking ?? decimal.MaxValue)
             .ThenBy(candidate => candidate.Id)
-            .Take(Math.Max(0, (generationOptions ?? new SchedulingGenerationOptions())
-                .EffectiveMaxMatrixCandidates - mandatoryIds.Count));
+            .ToArray();
+        int optionalCapacity = Math.Max(0, (generationOptions ?? new SchedulingGenerationOptions())
+            .EffectiveMaxMatrixCandidates - mandatoryIds.Count);
+        var optional = DiversityStratifiedSelector.Select(
+            orderedOptional,
+            optionalCapacity,
+            candidate => candidate.CategoryName);
         return mandatory.Concat(optional).ToArray();
     }
 

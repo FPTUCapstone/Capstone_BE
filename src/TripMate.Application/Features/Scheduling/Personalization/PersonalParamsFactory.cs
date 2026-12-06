@@ -81,7 +81,7 @@ public sealed class PersonalParamsFactory(
                     continue;
                 }
 
-                var tag = rawTag.Trim();
+                var tag = TripMate.Domain.Constants.InterestTagAliases.ToKey(rawTag) ?? rawTag.Trim();
                 if (tagToCategory.TryGetValue(tag, out var categories) && categories is not null)
                 {
                     foreach (var category in categories)

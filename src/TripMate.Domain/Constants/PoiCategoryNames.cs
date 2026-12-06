@@ -1,42 +1,73 @@
+using System.Globalization;
+using System.Text;
+
 namespace TripMate.Domain.Constants;
 
 public static class PoiCategoryNames
 {
+    public const string Adventure = "Adventure";
+    public const string Architecture = "Architecture";
     public const string Beach = "Beach";
     public const string Culture = "Culture";
     public const string FoodAndDrink = "Food & Drink";
     public const string General = "General";
+    public const string Heritage = "Heritage";
+    public const string History = "History";
     public const string Museum = "Museum";
     public const string NaturalAttraction = "Natural attraction";
     public const string Nature = "Nature";
+    public const string Relaxation = "Relaxation";
+    public const string Shopping = "Shopping";
     public const string ThemePark = "Theme park";
     public const string WaterPark = "Water park";
 
+    public const string AdventureGroup = "Adventure";
     public const string CulturalGroup = "Culture & Museum";
     public const string NatureGroup = "Nature & Natural attraction";
 
-    private static readonly IReadOnlyDictionary<string, string> VietnameseAliases =
+    private static readonly IReadOnlyDictionary<string, string> VietnameseDisplayAliases =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Bãi biển"] = Beach,
             ["Biển"] = Beach,
-            ["Văn hóa"] = Culture,
-            ["Bảo tàng"] = Museum,
             ["Thiên nhiên"] = Nature,
             ["Điểm tham quan thiên nhiên"] = NaturalAttraction,
             ["Điểm tham quan tự nhiên"] = NaturalAttraction,
+            ["Thư giãn"] = Relaxation,
+            ["Danh lam & Di sản"] = Heritage,
+            ["Lịch sử"] = History,
+            ["Bảo tàng"] = Museum,
+            ["Kiến trúc"] = Architecture,
+            ["Mua sắm"] = Shopping,
+            ["Giải trí"] = Adventure,
             ["Công viên chủ đề"] = ThemePark,
             ["Công viên nước"] = WaterPark,
+            ["Văn hóa"] = Culture,
         };
+
+    /// <summary>
+    /// Vietnamese names stored in <c>catalog.POICategories</c> mapped to canonical names, keyed by <see cref="Fold"/>
+    /// so accents and case do not matter. "Lưu trú" (accommodation) is intentionally absent: it is not a visit category.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> VietnameseAliases =
+        VietnameseDisplayAliases
+            .GroupBy(entry => Fold(entry.Key), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Value, StringComparer.Ordinal);
 
     public static readonly IReadOnlySet<string> AllCanonical = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
+        Adventure,
+        Architecture,
         Beach,
         Culture,
         FoodAndDrink,
+        Heritage,
+        History,
         Museum,
         NaturalAttraction,
         Nature,
+        Relaxation,
+        Shopping,
         ThemePark,
         WaterPark,
     };
@@ -111,7 +142,7 @@ public static class PoiCategoryNames
         }
 
         var trimmed = categoryName.Trim();
-        if (VietnameseAliases.TryGetValue(trimmed, out var translated))
+        if (VietnameseDisplayAliases.TryGetValue(trimmed, out var translated))
         {
             return translated;
         }
@@ -133,6 +164,11 @@ public static class PoiCategoryNames
             return NaturalAttraction;
         }
 
+        if (TryGetVietnameseCanonical(trimmed, out var vietnameseCanonical))
+        {
+            return vietnameseCanonical;
+        }
+
         return trimmed;
     }
 
@@ -141,7 +177,7 @@ public static class PoiCategoryNames
     {
         var canonical = NormalizeToCanonical(categoryName);
         if (canonical == FoodAndDrink) return FoodAndDrinkAliases.ToArray();
-        return VietnameseAliases.Where(alias => alias.Value == canonical)
+        return VietnameseDisplayAliases.Where(alias => alias.Value == canonical)
             .Select(alias => alias.Key)
             .Prepend(canonical)
             .Append(categoryName.Trim())
@@ -149,14 +185,50 @@ public static class PoiCategoryNames
             .ToArray();
     }
 
+    /// <summary>Maps a Vietnamese category name (accent/case-insensitive) to its canonical name.</summary>
+    public static bool TryGetVietnameseCanonical(string? categoryName, out string canonical)
+    {
+        if (VietnameseAliases.TryGetValue(Fold(categoryName), out var found))
+        {
+            canonical = found;
+            return true;
+        }
+
+        canonical = string.Empty;
+        return false;
+    }
+
+    /// <summary>Lower-cases, trims and strips Vietnamese diacritics (including đ → d) for alias lookups.</summary>
+    public static string Fold(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var decomposed = value.Trim().Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(decomposed.Length);
+        foreach (var character in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark)
+            {
+                continue;
+            }
+
+            builder.Append(character is 'đ' or 'Đ' ? 'd' : character);
+        }
+
+        return builder.ToString().ToLowerInvariant();
+    }
+
     /// <summary>
-    /// Returns the diversity discount group name for the given POI category.
-    /// Diminishing marginal utility discount (gamma) is shared across categories belonging to the same group.
-    /// Culture and Museum share "Culture &amp; Museum".
-    /// Nature and Natural attraction share "Nature &amp; Natural attraction".
-    /// Beach, Theme park, Water park, Food &amp; Drink are independent groups.
-    /// Null/whitespace category resolves to "General" (exempt from discount).
-    /// Unknown non-empty categories return their trimmed canonical name as an independent group.
+    /// Returns the diversity group name for the given POI category.
+    /// Diminishing marginal utility discount (gamma) and C7 caps are shared across categories in the same group:
+    /// - Legacy Culture and Museum share "Culture &amp; Museum" (Heritage, History, Architecture stay independent).
+    /// - Nature and Natural attraction share "Nature &amp; Natural attraction".
+    /// - Adventure, Theme park and Water park share "Adventure".
+    /// - Every other category (Beach, Heritage, History, Architecture, Relaxation, Shopping, Food &amp; Drink) is independent.
+    /// Null/whitespace category resolves to "General" (exempt from discount and C7).
     /// </summary>
     public static string GetDiversityGroup(string? categoryName)
     {
@@ -173,6 +245,40 @@ public static class PoiCategoryNames
             return NatureGroup;
         }
 
+        if (string.Equals(canonical, Adventure, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(canonical, ThemePark, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(canonical, WaterPark, StringComparison.OrdinalIgnoreCase))
+        {
+            return AdventureGroup;
+        }
+
         return canonical;
+    }
+
+    /// <summary>
+    /// Returns true when any canonical category belonging to <paramref name="diversityGroupName"/>
+    /// is present in <paramref name="lovedCategories"/> (case-insensitive).
+    /// </summary>
+    public static bool IsDiversityGroupLoved(string diversityGroupName, IReadOnlySet<string>? lovedCategories)
+    {
+        if (string.IsNullOrWhiteSpace(diversityGroupName) || lovedCategories is null || lovedCategories.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var raw in lovedCategories)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            if (string.Equals(GetDiversityGroup(raw), diversityGroupName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

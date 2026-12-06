@@ -172,15 +172,14 @@ public class TimeFitFactorTests
     }
 
     [Fact]
-    public void Beach_Midday_Overlap_0_75_Yields_0_775()
+    public void UnprofiledOutdoor_Midday_Overlap_0_75_Yields_0_775()
     {
-        // Bài test quy chuẩn từ prompt:
-        // biển 10:30–12:30, R3 = 0.70, overlap 0.75 → Factor = 0.775.
-        var beach = new GenerationCandidate(
-            10, "My Khe Beach", new RoutePoint(16.05m, 108.20m), 120, null, [], 1.0m, 1.0m, null, null, null,
-            CategoryName: "Beach", IndoorOutdoor: IndoorOutdoorType.Outdoor, HasShelter: false);
+        // Outdoor unprofiled POI 10:30–12:30, generic R3 = 0.70, overlap 0.75 → Factor = 0.775.
+        var outdoor = new GenerationCandidate(
+            10, "Outdoor Heritage Citadel", new RoutePoint(16.05m, 108.20m), 120, null, [], 1.0m, 1.0m, null, null, null,
+            CategoryName: "Heritage", IndoorOutdoor: IndoorOutdoorType.Outdoor, HasShelter: false);
 
-        var (ctx, _) = CreateContext(beach);
+        var (ctx, _) = CreateContext(outdoor);
         var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
 
         // Ghé từ 10:30 đến 12:30
@@ -189,9 +188,29 @@ public class TimeFitFactorTests
 
         var factor = provider.Factor(0, startMin, endMin);
 
-        // Overlap với R3 [11:00, 14:30] là [11:00, 12:30] = 90 phút / 120 phút = 0.75
+        // Overlap với R3 [11:00, 16:00] là [11:00, 12:30] = 90 phút / 120 phút = 0.75
         // 1 + (0.70 - 1) * 0.75 = 1 - 0.225 = 0.775
         factor.Should().BeApproximately(0.775, 1e-4);
+    }
+
+    [Fact]
+    public void R3_Midday_ExtendedTo1600_AppliesAt1530_AndNotAt1630()
+    {
+        // Generic R3 [11:00, 16:00] applies to unprofiled exposed outdoor POIs (D3).
+        var outdoor = new GenerationCandidate(
+            11, "Exposed Adventure Park", new RoutePoint(16.05m, 108.20m), 30, null, [], 1.0m, 1.0m, null, null, null,
+            CategoryName: "Adventure", IndoorOutdoor: IndoorOutdoorType.Outdoor, HasShelter: false);
+
+        var (ctx, _) = CreateContext(outdoor);
+        var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
+
+        var start1530 = RoutingContext.ToMinutes(ctx.Input, new DateTime(2026, 6, 21, 15, 15, 0), ceiling: false);
+        var end1530 = RoutingContext.ToMinutes(ctx.Input, new DateTime(2026, 6, 21, 15, 45, 0), ceiling: false);
+        provider.Factor(0, start1530, end1530).Should().BeApproximately(0.70, 1e-4);
+
+        var start1630 = RoutingContext.ToMinutes(ctx.Input, new DateTime(2026, 6, 21, 16, 15, 0), ceiling: false);
+        var end1630 = RoutingContext.ToMinutes(ctx.Input, new DateTime(2026, 6, 21, 16, 45, 0), ceiling: false);
+        provider.Factor(0, start1630, end1630).Should().BeApproximately(1.0, 1e-4);
     }
 
     [Fact]

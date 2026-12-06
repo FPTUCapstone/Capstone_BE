@@ -39,14 +39,16 @@ public sealed class WeightedPersonalizationEndpointTests
         new("Theme park", "Themepark-A", IndoorOutdoorType.Outdoor),
     ];
 
+    // Spans 5 canonical non-food diversity groups so C7 (1 auto-selected stop per non-loved group, ADR-003)
+    // does not cap the high-risk fast traveler before the consecutive-outdoor penalty separates low vs high risk.
     private static readonly PoiDefinition[] OutdoorPois =
     [
         new("Nature", "Nature-A", IndoorOutdoorType.Outdoor),
-        new("Nature", "Nature-B", IndoorOutdoorType.Outdoor),
-        new("Nature", "Nature-C", IndoorOutdoorType.Outdoor),
         new("Beach", "Beach-A", IndoorOutdoorType.Outdoor),
-        new("Beach", "Beach-B", IndoorOutdoorType.Outdoor),
-        new("Beach", "Beach-C", IndoorOutdoorType.Outdoor),
+        new("Culture", "Culture-A", IndoorOutdoorType.Outdoor),
+        new("Theme park", "Themepark-A", IndoorOutdoorType.Outdoor),
+        new("Water park", "Waterpark-A", IndoorOutdoorType.Outdoor),
+        new("Nature", "Nature-B", IndoorOutdoorType.Outdoor),
     ];
 
     [Fact]
@@ -69,12 +71,21 @@ public sealed class WeightedPersonalizationEndpointTests
         culture.Should().NotEqual(coldStart);
     }
 
+    // Extends MixedPois with Heritage and History (loved by CultureInterests) so C7 (ADR-003) and midday Beach
+    // avoidance (ADR-004) do not cap Fast at 3 stops on the 08:00-16:00 full-day window.
+    private static readonly PoiDefinition[] PacePois =
+    [
+        .. MixedPois,
+        new("Heritage", "Heritage-A", IndoorOutdoorType.Mixed),
+        new("History", "History-A", IndoorOutdoorType.Mixed),
+    ];
+
     [Fact]
     public async Task Pace_OrdersTheNumberOfStops_RelaxedThenModerateThenFast()
     {
-        var relaxed = await GenerateVisitsAsync(MixedPois, Profile(CultureInterests, TravelerPace.Relaxed), FullDayMinutes);
-        var moderate = await GenerateVisitsAsync(MixedPois, Profile(CultureInterests, TravelerPace.Moderate), FullDayMinutes);
-        var fast = await GenerateVisitsAsync(MixedPois, Profile(CultureInterests, TravelerPace.Fast), FullDayMinutes);
+        var relaxed = await GenerateVisitsAsync(PacePois, Profile(CultureInterests, TravelerPace.Relaxed), FullDayMinutes);
+        var moderate = await GenerateVisitsAsync(PacePois, Profile(CultureInterests, TravelerPace.Moderate), FullDayMinutes);
+        var fast = await GenerateVisitsAsync(PacePois, Profile(CultureInterests, TravelerPace.Fast), FullDayMinutes);
 
         relaxed.Count.Should().BeLessThan(fast.Count, "a relaxed traveler should get fewer stops than a fast one");
         moderate.Count.Should().BeInRange(relaxed.Count, fast.Count);

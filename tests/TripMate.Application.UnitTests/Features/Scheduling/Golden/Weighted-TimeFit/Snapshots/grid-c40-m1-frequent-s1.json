@@ -18,7 +18,7 @@
   "BestEstimatedCost": 75000,
   "EndAtUtc": "2026-10-20T06:22:00+00:00",
   "NodesExpanded": 200000,
-  "PrunedByConstraints": 166379,
+  "PrunedByConstraints": 166375,
   "PrunedByForwardChecking": 0,
   "PrunedByBound": 25286,
   "SolutionsFound": 199999,

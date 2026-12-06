@@ -26,7 +26,10 @@ public sealed class GenerationProvenanceTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Provenance.Should().Be(new SchedulingProvenance(
-            SchedulingSolverOutcomes.Csp, nameof(ObjectiveMode.Lexicographic), SearchCompleted: true));
+            SchedulingSolverOutcomes.Csp,
+            nameof(ObjectiveMode.Lexicographic),
+            SearchCompleted: true,
+            DiversityCapLevel: DiversityCapLevel.Personalized));
     }
 
     [Fact]
@@ -39,7 +42,10 @@ public sealed class GenerationProvenanceTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Provenance.Should().Be(new SchedulingProvenance(
-            SchedulingSolverOutcomes.HeuristicFallbackCspTimeLimit, nameof(ObjectiveMode.Lexicographic), SearchCompleted: false));
+            SchedulingSolverOutcomes.HeuristicFallbackCspTimeLimit,
+            nameof(ObjectiveMode.Lexicographic),
+            SearchCompleted: false,
+            DiversityCapLevel: DiversityCapLevel.Personalized));
         result.Value.Provenance!.SolverKind.Should().Be(SchedulingSolverKinds.CspFallback);
     }
 

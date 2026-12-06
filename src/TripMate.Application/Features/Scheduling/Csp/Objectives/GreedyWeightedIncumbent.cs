@@ -15,7 +15,8 @@ public static class GreedyWeightedIncumbent
         RoutingContext ctx,
         WeightedObjectiveInputs inputs,
         CspOptions options,
-        IReadOnlyCollection<int>? initialDomain = null)
+        IReadOnlyCollection<int>? initialDomain = null,
+        int[]? diversityGroupCaps = null)
     {
         ArgumentNullException.ThrowIfNull(ctx);
         ArgumentNullException.ThrowIfNull(inputs);
@@ -81,6 +82,8 @@ public static class GreedyWeightedIncumbent
         }
         optionalCandidates.Sort();
 
+        var optionalGroupCounts = diversityGroupCaps is not null ? new int[ctx.DiversityGroupCount] : null;
+
         while (currentSeq.Count < maxStops)
         {
             var bestNode = -1;
@@ -90,6 +93,12 @@ public static class GreedyWeightedIncumbent
             foreach (var v in optionalCandidates)
             {
                 if (currentSeq.Contains(v)) continue;
+                if (optionalGroupCounts is not null
+                    && ctx.IsDiversityCappedNode[v]
+                    && optionalGroupCounts[ctx.DiversityGroupIndex[v]] >= diversityGroupCaps![ctx.DiversityGroupIndex[v]])
+                {
+                    continue;
+                }
 
                 for (var pos = 0; pos <= currentSeq.Count; pos++)
                 {
@@ -116,6 +125,10 @@ public static class GreedyWeightedIncumbent
             }
 
             currentSeq.Insert(bestPos, bestNode);
+            if (optionalGroupCounts is not null && ctx.IsDiversityCappedNode[bestNode])
+            {
+                optionalGroupCounts[ctx.DiversityGroupIndex[bestNode]]++;
+            }
             currentJ += bestDeltaJ;
         }
 
@@ -128,10 +141,11 @@ public static class GreedyWeightedIncumbent
         CspOptions options,
         Func<RoutingContext, IReadOnlyList<int>, CspStatistics, EvaluatedItinerarySchedule?> evaluate,
         CspStatistics? statistics = null,
-        IReadOnlyCollection<int>? initialDomain = null)
+        IReadOnlyCollection<int>? initialDomain = null,
+        int[]? diversityGroupCaps = null)
     {
         ArgumentNullException.ThrowIfNull(evaluate);
-        var seq = BuildSequence(ctx, inputs, options, initialDomain);
+        var seq = BuildSequence(ctx, inputs, options, initialDomain, diversityGroupCaps);
         if (seq.Count == 0)
         {
             return null;

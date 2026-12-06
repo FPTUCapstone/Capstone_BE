@@ -167,24 +167,24 @@ public class CategoryGroupingDiversityTests
     }
 
     [Fact]
-    public void ThemePark_And_WaterPark_Do_NOT_Share_DiversityGroup_Counter()
+    public void Adventure_ThemePark_And_WaterPark_Share_DiversityGroup_Counter()
     {
-        // Arrange: C1 (Theme park) and C2 (Water park).
-        // Under Plan B, Theme park and Water park are SEPARATE groups.
-        // Both start at k=0 -> each gets gamma^0 = 1.0 -> Total = 20,000.
+        // Arrange: Adventure, Theme park, and Water park share one diversity group (D4).
+        // Neither is loved -> k=0 (1.0), k=1 (0.60), k=2 (0.36) -> Total = 19,600.
         var (ctx, inputs) = CreateScenario([
+            ("Adventure Park", "Adventure"),
             ("Amusement Park", PoiCategoryNames.ThemePark),
             ("Aqua Park", PoiCategoryNames.WaterPark)
         ]);
 
         var groupScratch = new int[inputs.DiversityGroupCount];
-        var seq = new[] { 0, 1 };
-        var earliest = new[] { 0, 30 };
+        var seq = new[] { 0, 1, 2 };
+        var earliest = new[] { 0, 30, 60 };
 
         // Act
         var totalJ = ObjectiveCalculator.Replay(inputs, ctx, seq, earliest, groupScratch);
 
-        var expectedJ = 10_000L + 10_000L;
+        var expectedJ = 10_000L + 6_000L + 3_600L;
         totalJ.Should().Be(expectedJ);
     }
 

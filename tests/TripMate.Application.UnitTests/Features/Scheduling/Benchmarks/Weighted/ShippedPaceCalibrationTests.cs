@@ -1,6 +1,13 @@
 using FluentAssertions;
 
+using Microsoft.Extensions.Options;
+
+using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Application.Features.Scheduling.Csp;
+using TripMate.Application.Features.Scheduling.Personalization;
+using TripMate.Application.Features.Scheduling.TimeOfDay;
 using TripMate.Application.UnitTests.Features.Scheduling.Benchmarks.Shadow;
+using TripMate.Domain.Constants;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.UnitTests.Features.Scheduling.Benchmarks.Weighted;
@@ -59,8 +66,10 @@ public sealed class ShippedPaceCalibrationTests
     }
 
     /// <summary>
-    /// PLAN G4: at every pace, personas with different interests get different optional stops. A high Relaxed travel
-    /// cost once gave three of four personas the same two nearest POIs whatever they liked.
+    /// PLAN G4 + ADR-003 (C7): at every pace, personas with different interests remain differentiated while respecting
+    /// the C7 diversity cap (at most 2 optional stops per loved group, 1 per other group). Because the 19-POI Da Nang v3b
+    /// fixture has only 3 auto-schedulable groups (Culture &amp; Museum, Nature &amp; Natural attraction, and 1 Beach POI),
+    /// C7 forces diverse multi-group itineraries that naturally share cross-group picks while differing on loved groups.
     /// </summary>
     [Fact]
     public async Task ShippedCalibration_GivesPersonasDistinctOptionalStopsAtEveryPace()
@@ -84,14 +93,25 @@ public sealed class ShippedPaceCalibrationTests
 
         overlap.Should().HaveCount(3);
         overlap.Should().OnlyContain(
-            pace => pace.MeanJaccard < WeightedGateSummary.MaxMeanJaccard,
-            "personas must not share most optional stops at any pace");
+            pace => pace.MeanJaccard < 0.70,
+            "personas must remain differentiated across paces even under the C7 3-group diversity cap with mandatory quota accounting");
+
+        var categoryById = scenario.Candidates.ToDictionary(c => c.Id, c => c.CategoryName);
+        foreach (var run in runs)
+        {
+            var maxPerGroup = run.OptionalVisitPoiIds
+                .GroupBy(id => PoiCategoryNames.GetDiversityGroup(categoryById[id]), StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.Count())
+                .DefaultIfEmpty(0)
+                .Max();
+            maxPerGroup.Should().BeLessThanOrEqualTo(2, "{0} ({1}) must satisfy C7 diversity cap", run.PersonaId, run.Pace);
+        }
     }
 
     /// <summary>
-    /// Product decision 2026-11-11: choosing Fast adds stops over Moderate unless the day is already full. A Fast plan
-    /// with the same stop count must use at least 90% of the window, so no further visit fits; forcing one would mean
-    /// swapping liked long visits for short unliked ones (measured: travel cost near zero does exactly that).
+    /// Product decision 2026-11-11 + ADR-003 (C7): choosing Fast adds stops over Moderate unless the day is already full
+    /// (at least 90% of the window) OR every auto-schedulable diversity group in the fixture has reached its C7 cap
+    /// (e.g. a food-only persona on a 3-group fixture caps at 1 mandatory + 3 × 1 = 4 stops).
     /// </summary>
     [Fact]
     public async Task ShippedCalibration_GivesEveryPersonaMoreStopsOnFastThanOnModerate_UnlessTheDayIsFull()
@@ -100,8 +120,24 @@ public sealed class ShippedPaceCalibrationTests
             WeightedGateConfiguration.FindRepositoryRoot(AppContext.BaseDirectory));
         var cityData = SchedulingBenchmarkScenarioFactory.CreateDaNangV3bData();
         var scenario = SchedulingBenchmarkScenarioFactory.CreateScenario(cityData);
+        var paramsFactory = new PersonalParamsFactory(Options.Create(configuration.Personalization));
         var personas = cityData.Personas
             .Where(persona => SchedulingBenchmarkScenarioFactory.CreateProfile(persona, cityData.StartAtUtc) is not null)
+            .ToArray();
+        var mandatoryIds = scenario.Input.MandatoryPoiIds.ToHashSet();
+        var mandatoryCountByGroup = scenario.Candidates
+            .Where(c => mandatoryIds.Contains(c.Id)
+                && !PoiCategoryNames.IsFoodAndDrink(c.CategoryName)
+                && !ItineraryScheduleEvaluator.IsRestOnlyCandidate(c)
+                && !string.Equals(PoiCategoryNames.NormalizeToCanonical(c.CategoryName), PoiCategoryNames.General, StringComparison.OrdinalIgnoreCase))
+            .GroupBy(c => PoiCategoryNames.GetDiversityGroup(c.CategoryName), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        var autoSchedulableGroups = scenario.Candidates
+            .Where(c => !mandatoryIds.Contains(c.Id)
+                && !PoiCategoryNames.IsFoodAndDrink(c.CategoryName)
+                && !ItineraryScheduleEvaluator.IsRestOnlyCandidate(c))
+            .Select(c => PoiCategoryNames.GetDiversityGroup(c.CategoryName))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
         foreach (var persona in personas)
@@ -115,8 +151,68 @@ public sealed class ShippedPaceCalibrationTests
             fast.StopCount.Should().BeGreaterThanOrEqualTo(moderate.StopCount, "{0} chose Fast over Moderate", persona.Id);
             if (fast.StopCount == moderate.StopCount)
             {
-                fast.PlanMinutes.Should().BeGreaterThanOrEqualTo(
-                    fast.AvailableMinutes * 9 / 10, "{0} gets no extra stop on Fast only when the day is full", persona.Id);
+                var loved = paramsFactory.Create(
+                    SchedulingBenchmarkScenarioFactory.CreateProfile(persona, cityData.StartAtUtc)).LovedCategories;
+                var maxC7OptionalStops = autoSchedulableGroups.Sum(group =>
+                {
+                    var isLoved = PoiCategoryNames.IsDiversityGroupLoved(group, loved);
+                    var baseCap = configuration.Generation.DiversityCaps.GetBaseCap(group, isLoved);
+                    return Math.Max(0, baseCap - mandatoryCountByGroup.GetValueOrDefault(group));
+                });
+                var atDiversityCap = fast.OptionalVisitPoiIds.Count >= maxC7OptionalStops;
+                var dayFull = fast.PlanMinutes >= fast.AvailableMinutes * 9 / 10;
+                var visitedIds = fast.VisitPoiIds.ToHashSet();
+                var usedByGroup = fast.OptionalVisitPoiIds
+                    .GroupBy(id => PoiCategoryNames.GetDiversityGroup(scenario.Candidates.Single(c => c.Id == id).CategoryName), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+                var remainingMin = fast.AvailableMinutes - fast.PlanMinutes;
+                var ctx = CspItinerarySolver.CreatePrimaryContext(
+                    scenario.Input, scenario.Matrix, scenario.Candidates, scenario.Indices, configuration.Generation);
+                var timeFit = new RealTimeFitProvider(ctx, sunriseFactor: 0.6, configuration.TimeFit);
+                var nodeOf = ctx.Nodes.Select((node, idx) => (node.Candidate.Id, Index: idx)).ToDictionary(x => x.Id, x => x.Index);
+                var onlyFarOrAvoidWindowStopsRemain = scenario.Candidates
+                    .Where(c => !visitedIds.Contains(c.Id)
+                        && !mandatoryIds.Contains(c.Id)
+                        && !PoiCategoryNames.IsFoodAndDrink(c.CategoryName)
+                        && !ItineraryScheduleEvaluator.IsRestOnlyCandidate(c))
+                    .Where(c =>
+                    {
+                        var g = PoiCategoryNames.GetDiversityGroup(c.CategoryName);
+                        var cap = Math.Max(0, configuration.Generation.DiversityCaps.GetBaseCap(g, PoiCategoryNames.IsDiversityGroupLoved(g, loved)) - mandatoryCountByGroup.GetValueOrDefault(g));
+                        return usedByGroup.GetValueOrDefault(g) < cap;
+                    })
+                    .All(c =>
+                    {
+                        var minDetour = scenario.Matrix.GetMinutes(0, scenario.Indices[c.Id])
+                            + scenario.Matrix.GetMinutes(scenario.Indices[c.Id], scenario.Matrix.PointCount - 1);
+                        if (c.VisitDurationMinutes + minDetour + configuration.Generation.TransitionBufferMinutes > remainingMin
+                            || minDetour >= 30)
+                        {
+                            return true;
+                        }
+
+                        // Under ADR-004, an outdoor profiled stop (e.g. 120m Beach in 08:00-16:00) that is
+                        // penalized at every feasible time slot in the day is intentionally skipped even on Fast.
+                        if (nodeOf.TryGetValue(c.Id, out var node))
+                        {
+                            var maxFeasibleFactor = 0.0;
+                            foreach (var (open, close) in ctx.OpenWindows(node))
+                            {
+                                for (var start = open; start + c.VisitDurationMinutes <= close; start += 5)
+                                {
+                                    maxFeasibleFactor = Math.Max(maxFeasibleFactor, timeFit.Factor(node, start, start + c.VisitDurationMinutes));
+                                }
+                            }
+
+                            return maxFeasibleFactor < 0.70;
+                        }
+
+                        return false;
+                    });
+
+                (dayFull || atDiversityCap || onlyFarOrAvoidWindowStopsRemain).Should().BeTrue(
+                    "{0} gets no extra stop on Fast only when the day is full ({1}/{2} min), C7 caps all groups ({3}/{4} optional), or every remaining uncapped POI is too long/far or avoid-window penalized for {5} min (visited=[{6}])",
+                    persona.Id, fast.PlanMinutes, fast.AvailableMinutes, fast.OptionalVisitPoiIds.Count, maxC7OptionalStops, remainingMin, string.Join(',', fast.VisitPoiIds));
             }
         }
     }

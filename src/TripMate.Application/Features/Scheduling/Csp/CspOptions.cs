@@ -68,3 +68,18 @@ public enum ObjectiveMode
     Lexicographic = 0,
     WeightedUtility = 1
 }
+
+/// <summary>
+/// Mức áp dụng ràng buộc cứng C7 (giới hạn số điểm tự chọn cùng nhóm đa dạng, ADR-003).
+/// </summary>
+public enum DiversityCapLevel
+{
+    /// <summary>Giới hạn cá nhân hóa: tối đa 2 điểm cho nhóm yêu thích, 1 điểm cho nhóm khác.</summary>
+    Personalized = 0,
+
+    /// <summary>Nới thêm +1 cho mọi nhóm khi mức Personalized không có lịch hoặc không có điểm tùy chọn.</summary>
+    Relaxed = 1,
+
+    /// <summary>Tắt C7 khi cả Personalized và Relaxed vẫn không có lịch hoặc không có điểm tùy chọn.</summary>
+    Off = 2
+}

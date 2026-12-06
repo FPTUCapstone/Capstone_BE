@@ -160,8 +160,8 @@
       "Feasible": true,
       "SearchCompleted": false,
       "NodesExpanded": 200000,
-      "BestModelObjective": -7084,
-      "BestEvaluatedObjective": -7084,
+      "BestModelObjective": -7752,
+      "BestEvaluatedObjective": -7752,
       "BestHasTimeFitFactorNotOne": true,
       "BestVisitTimeFitFactors": [
         1.1,
@@ -171,7 +171,7 @@
         0.7,
         0.7,
         0.7,
-        0.93
+        0.7
       ]
     },
     {
@@ -297,20 +297,18 @@
       "Feasible": true,
       "SearchCompleted": false,
       "NodesExpanded": 200000,
-      "BestModelObjective": -8365,
-      "BestEvaluatedObjective": -8365,
+      "BestModelObjective": -12157,
+      "BestEvaluatedObjective": -12157,
       "BestHasTimeFitFactorNotOne": true,
       "BestVisitTimeFitFactors": [
         1.1,
         1.0767,
         1,
-        0.87,
         0.7,
         0.7,
         0.7,
-        0.92,
-        1,
-        1
+        0.7,
+        0.7
       ]
     },
     {
@@ -367,8 +365,8 @@
       "Feasible": true,
       "SearchCompleted": false,
       "NodesExpanded": 200000,
-      "BestModelObjective": -7084,
-      "BestEvaluatedObjective": -1023,
+      "BestModelObjective": -7752,
+      "BestEvaluatedObjective": -1894,
       "BestHasTimeFitFactorNotOne": true,
       "BestVisitTimeFitFactors": [
         1.1,
@@ -378,7 +376,7 @@
         0.7,
         0.7,
         0.7,
-        1
+        0.7
       ]
     },
     {
@@ -507,20 +505,18 @@
       "Feasible": true,
       "SearchCompleted": false,
       "NodesExpanded": 200000,
-      "BestModelObjective": -8365,
-      "BestEvaluatedObjective": -3988,
+      "BestModelObjective": -12157,
+      "BestEvaluatedObjective": -8157,
       "BestHasTimeFitFactorNotOne": true,
       "BestVisitTimeFitFactors": [
         1.1,
         1.0767,
         1,
-        0.87,
         0.7,
         0.7,
         0.7,
-        1,
-        1,
-        1
+        0.7,
+        0.7
       ]
     },
     {
@@ -577,8 +573,8 @@
       "Feasible": true,
       "SearchCompleted": false,
       "NodesExpanded": 200000,
-      "BestModelObjective": -7084,
-      "BestEvaluatedObjective": 3627,
+      "BestModelObjective": -7752,
+      "BestEvaluatedObjective": 2106,
       "BestHasTimeFitFactorNotOne": true,
       "BestVisitTimeFitFactors": [
         1.1,
@@ -587,8 +583,8 @@
         0.7,
         0.7,
         0.7,
-        0.99,
-        1
+        0.7,
+        0.7
       ]
     },
     {
@@ -648,8 +644,8 @@
       "Feasible": true,
       "SearchCompleted": false,
       "NodesExpanded": 200000,
-      "BestModelObjective": -6509,
-      "BestEvaluatedObjective": 846,
+      "BestModelObjective": -6424,
+      "BestEvaluatedObjective": -754,
       "BestHasTimeFitFactorNotOne": true,
       "BestVisitTimeFitFactors": [
         1.1,
@@ -658,7 +654,7 @@
         0.7,
         0.7,
         0.7,
-        1
+        0.7
       ]
     },
     {
@@ -718,19 +714,17 @@
       "Feasible": true,
       "SearchCompleted": false,
       "NodesExpanded": 200000,
-      "BestModelObjective": null,
-      "BestEvaluatedObjective": 2127,
+      "BestModelObjective": -11627,
+      "BestEvaluatedObjective": -3627,
       "BestHasTimeFitFactorNotOne": true,
       "BestVisitTimeFitFactors": [
         1.1,
+        1.0767,
         1,
-        0.71,
         0.7,
         0.7,
-        0.76,
-        1,
-        1,
-        1
+        0.7,
+        0.7
       ]
     },
     {

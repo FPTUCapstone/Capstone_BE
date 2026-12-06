@@ -117,6 +117,7 @@ public static class SchedulingSolverDiagnostics
         activity.SetTag("csp.time_limit_reached", csp.TimeLimitReached);
         activity.SetTag("csp.used_relaxed_rest_model", csp.UsedRelaxedRestModel);
         activity.SetTag("csp.chose_relaxed_rest_model", csp.ChoseRelaxedRestModel);
+        activity.SetTag("csp.diversity_cap_level", csp.DiversityCapLevel.ToString());
 
         // Outcome csp với tag này true nghĩa là CSP chỉ xác nhận lịch heuristic, không tạo ra lịch mới: giám sát đếm phần
         // CSP cải thiện được bằng outcome csp và tag false.

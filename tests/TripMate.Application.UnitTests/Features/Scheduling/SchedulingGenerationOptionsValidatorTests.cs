@@ -146,4 +146,47 @@ public sealed class SchedulingGenerationOptionsValidatorTests
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain(nameof(options.MaxMatrixCandidates));
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_WithDiversityCapDefaultBelowOne_Fails(int invalidLimit)
+    {
+        var lovedBad = _validator.Validate(null, new SchedulingGenerationOptions
+        {
+            DiversityCaps = new DiversityCapOptions { DefaultLoved = invalidLimit },
+        });
+        var otherBad = _validator.Validate(null, new SchedulingGenerationOptions
+        {
+            DiversityCaps = new DiversityCapOptions { DefaultOther = invalidLimit },
+        });
+
+        lovedBad.Failed.Should().BeTrue();
+        lovedBad.FailureMessage.Should().Contain(nameof(DiversityCapOptions.DefaultLoved));
+        otherBad.Failed.Should().BeTrue();
+        otherBad.FailureMessage.Should().Contain(nameof(DiversityCapOptions.DefaultOther));
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    [InlineData(-2, 1)]
+    public void Validate_WithDiversityCapGroupOverrideBelowOne_Fails(int loved, int other)
+    {
+        var options = new SchedulingGenerationOptions
+        {
+            DiversityCaps = new DiversityCapOptions
+            {
+                GroupOverrides = new Dictionary<string, DiversityGroupCapLimit>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Heritage"] = new() { Loved = loved, Other = other },
+                },
+            },
+        };
+
+        var result = _validator.Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("DiversityCaps");
+    }
 }

@@ -65,13 +65,14 @@ public class RealTimeFitProviderTests
     }
 
     [Fact]
-    public void R1_Sunrise_Window_Computed_In_Model_Minutes_For_Beach()
+    public void R1_Sunrise_Window_Computed_In_Model_Minutes_For_UnprofiledSunriseSpot()
     {
-        var beach = new GenerationCandidate(
-            10, "My Khe Beach", new RoutePoint(16.05m, 108.20m), 60, null, [], 1.0m, 1.0m, null, null, null,
-            CategoryName: "Beach", IndoorOutdoor: IndoorOutdoorType.Outdoor);
+        // Outdoor Beach now uses its category profile (D1/D2); unprofiled sunrise spots still get generic R1.
+        var sunriseSpot = new GenerationCandidate(
+            10, "Sunrise Hill Viewpoint", new RoutePoint(16.05m, 108.20m), 60, null, [], 1.0m, 1.0m, null, null, null,
+            CategoryName: "Heritage", IndoorOutdoor: IndoorOutdoorType.Outdoor, Tags: ["sunrise"]);
 
-        var (ctx, _) = CreateContextWithCandidate(beach);
+        var (ctx, _) = CreateContextWithCandidate(sunriseSpot);
         var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
 
         var windows = provider.GetWindows(0);
@@ -94,13 +95,14 @@ public class RealTimeFitProviderTests
     }
 
     [Fact]
-    public void R2_CoolMorning_Window_Computed_In_Model_Minutes_For_Outdoor()
+    public void R2_CoolMorning_Window_Computed_In_Model_Minutes_For_UnprofiledOutdoor()
     {
-        var park = new GenerationCandidate(
-            20, "Son Tra Nature Park", new RoutePoint(16.05m, 108.20m), 60, null, [], 1.0m, 1.0m, null, null, null,
-            CategoryName: "Nature", IndoorOutdoor: IndoorOutdoorType.Outdoor);
+        // Outdoor Nature now uses its category profile (D1/D2); unprofiled outdoor POIs still get generic R2.
+        var monument = new GenerationCandidate(
+            20, "Outdoor Heritage Courtyard", new RoutePoint(16.05m, 108.20m), 60, null, [], 1.0m, 1.0m, null, null, null,
+            CategoryName: "Heritage", IndoorOutdoor: IndoorOutdoorType.Outdoor);
 
-        var (ctx, _) = CreateContextWithCandidate(park);
+        var (ctx, _) = CreateContextWithCandidate(monument);
         var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
 
         var windows = provider.GetWindows(0);
@@ -123,12 +125,12 @@ public class RealTimeFitProviderTests
         var provider = new RealTimeFitProvider(ctx, sunriseFactor: 0.6);
 
         var windows = provider.GetWindows(0);
-        // R3: [11:00, 14:30]
-        // 11:00 -> 300 phút, 14:30 -> 510 phút. Factor = 0.70
+        // R3: [11:00, 16:00]
+        // 11:00 -> 300 phút, 16:00 -> 600 phút. Factor = 0.70
         var r3Window = windows.FirstOrDefault(w => Math.Abs(w.Factor - 0.70) < 1e-6);
         r3Window.Should().NotBeNull();
         r3Window.Open.Should().Be(300);
-        r3Window.Close.Should().Be(510);
+        r3Window.Close.Should().Be(600);
     }
 
     [Fact]
@@ -145,7 +147,7 @@ public class RealTimeFitProviderTests
         var r3Window = windows.FirstOrDefault(w => Math.Abs(w.Factor - 0.85) < 1e-6);
         r3Window.Should().NotBeNull();
         r3Window.Open.Should().Be(300);
-        r3Window.Close.Should().Be(510);
+        r3Window.Close.Should().Be(600);
     }
 
     [Fact]
@@ -218,7 +220,8 @@ public class RealTimeFitProviderTests
         var vietnamese = CreateCandidate(localized, outdoor);
 
         GetWindows(english).Should().BeEquivalentTo(GetWindows(vietnamese));
-        GetWindows(vietnamese).Select(window => window.Factor).Should().Contain(1.10);
+        var expectedMorningFactor = outdoor == IndoorOutdoorType.Outdoor ? 1.15 : 1.10;
+        GetWindows(vietnamese).Select(window => window.Factor).Should().Contain(expectedMorningFactor);
         if (outdoor == IndoorOutdoorType.Outdoor)
         {
             GetWindows(vietnamese).Select(window => window.Factor).Should().Contain(0.30);

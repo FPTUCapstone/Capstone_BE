@@ -37,7 +37,7 @@ public sealed class ItineraryExplanationInputPrivacyTests
         item.PoiName.Should().Be("Bảo tàng Đà Lạt");
         item.CategoryName.Should().Be("Văn hóa");
         item.TagNames.Should().Equal("culture", "Nature");
-        input.Context.PreferenceTokens.Should().Equal("am thuc", "beach");
+        input.Context.PreferenceTokens.Should().Equal("beach", "culinary");
         input.Context.StartAtUtc.Should().Be(StartAtUtc);
         input.Context.TimeZoneId.Should().Be("Asia/Ho_Chi_Minh");
         input.Context.TotalDurationMinutes.Should().Be(plan.TotalDurationMinutes);
