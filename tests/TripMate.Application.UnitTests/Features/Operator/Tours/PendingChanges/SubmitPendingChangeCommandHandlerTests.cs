@@ -119,6 +119,60 @@ public sealed class SubmitPendingChangeCommandHandlerTests
         result.ErrorCode.Should().Be("operator_tour.pending_change_review_prerequisites_missing");
     }
 
+    [Fact]
+    public async Task Handle_WhenDraftHasActiveTourCategoryNotInPoiCategories_Succeeds()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db);
+        var tourCategory = TourCategory.Create("CULTURAL_44", "Cultural");
+        typeof(TourCategory).GetProperty(nameof(TourCategory.Id))!.SetValue(tourCategory, 44);
+        db.TourCategories.Add(tourCategory);
+        await db.SaveChangesAsync();
+
+        var changeSet = await CreateDraftAsync(db, actor, tour);
+        changeSet.SaveDraft(
+            44, "T", "D", 100_000m, 1, null, null, null, null, Tour.DefaultTimeZoneId,
+            changeSet.DestinationIdsJson, changeSet.DestinationSummary, changeSet.CancellationPolicyTemplateId,
+            changeSet.ItineraryItemsJson, changeSet.SchedulesJson, Now.AddHours(1));
+        await db.SaveChangesAsync();
+
+        var handler = new SubmitPendingChangeCommandHandler(db,
+            new FakeCurrentUserService { UserId = actor.Id }, new FakeDateTimeProvider { UtcNow = Now.AddHours(2) });
+
+        var result = await handler.Handle(
+            new SubmitPendingChangeCommand(tour.Id, changeSet.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be("PendingReview");
+    }
+
+    [Fact]
+    public async Task Handle_WhenDraftCategoryExistsOnlyInPoiCategories_ReturnsCategoryNotFound()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db);
+        var poiCategory = PoiCategory.Create("Food & Drink", null);
+        typeof(PoiCategory).GetProperty(nameof(PoiCategory.Id))!.SetValue(poiCategory, 67);
+        db.PoiCategories.Add(poiCategory);
+        await db.SaveChangesAsync();
+
+        var changeSet = await CreateDraftAsync(db, actor, tour);
+        changeSet.SaveDraft(
+            67, "T", "D", 100_000m, 1, null, null, null, null, Tour.DefaultTimeZoneId,
+            changeSet.DestinationIdsJson, changeSet.DestinationSummary, changeSet.CancellationPolicyTemplateId,
+            changeSet.ItineraryItemsJson, changeSet.SchedulesJson, Now.AddHours(1));
+        await db.SaveChangesAsync();
+
+        var handler = new SubmitPendingChangeCommandHandler(db,
+            new FakeCurrentUserService { UserId = actor.Id }, new FakeDateTimeProvider { UtcNow = Now.AddHours(2) });
+
+        var result = await handler.Handle(
+            new SubmitPendingChangeCommand(tour.Id, changeSet.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be("operator_tour.category_not_found");
+    }
+
     private static async Task<(User Actor, Tour Tour)> SeedApprovedTourAsync(TestDbContext db)
     {
         await TourAuthoringTestData.SeedReferenceDataAsync(db);

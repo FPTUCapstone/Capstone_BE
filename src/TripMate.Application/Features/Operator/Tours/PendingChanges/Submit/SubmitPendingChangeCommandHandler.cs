@@ -72,11 +72,11 @@ public sealed class SubmitPendingChangeCommandHandler(
             // The stored draft could have been valid when last Saved, but its referenced
             // category/POI may have since been deleted or deactivated — re-check freshness here
             // rather than letting a stale FK survive through to Approve.
-            if (changeSet.CategoryId != 0 && !await dbContext.PoiCategories.AsNoTracking().AnyAsync(
-                    category => category.Id == changeSet.CategoryId, transactionCancellationToken))
+            if (changeSet.CategoryId != 0 && !await dbContext.TourCategories.AsNoTracking().AnyAsync(
+                    category => category.Id == changeSet.CategoryId && category.IsActive, transactionCancellationToken))
             {
                 return Result.Failure<PendingChangeSubmittedResponse>(
-                    OperatorTourErrorCodes.CategoryNotFound, "The selected category is unavailable.");
+                    OperatorTourErrorCodes.CategoryNotFound, "The selected tour category is unavailable.");
             }
 
             long[] poiIds = PendingChangePayload.DeserializeItineraryItems(changeSet.ItineraryItemsJson)
