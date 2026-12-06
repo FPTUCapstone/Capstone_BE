@@ -107,14 +107,17 @@ public sealed class ApprovePendingChangeCommandHandlerTests
     {
         await using var db = TestDbContext.Create();
         var (actor, tour) = await SeedApprovedTourAsync(db);
-        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour);
+        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour, title: "Updated Coastal Tour");
         var handler = BuildHandler(db);
 
         await handler.Handle(new ApprovePendingChangeCommand(changeSet.Id), CancellationToken.None);
 
-        db.Notifications.Should().ContainSingle(notification =>
-            notification.UserId == actor.Id
-            && notification.Type == Notification.TourPendingChangeApprovedType);
+        var notification = db.Notifications.Should().ContainSingle(item =>
+            item.UserId == actor.Id
+            && item.Type == Notification.TourPendingChangeApprovedType).Subject;
+        notification.Title.Should().Be(Notification.TourPendingChangeApprovedTitle);
+        notification.Body.Should().NotBeNullOrWhiteSpace();
+        notification.Body.Should().Contain("Updated Coastal Tour");
     }
 
     [Fact]
@@ -237,6 +240,51 @@ public sealed class ApprovePendingChangeCommandHandlerTests
         result.IsSuccess.Should().BeTrue();
         db.ChangeTracker.Clear();
         db.TourSchedules.Count(schedule => schedule.TourId == tour.Id).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Handle_WhenAMatchedScheduleCrossedIntoThePastBeforeApproval_PreservesPastScheduleFields()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db, extraFutureSchedule: true);
+        var ordered = tour.Schedules.OrderBy(schedule => schedule.Id).ToList();
+        var pastSchedule = ordered.First();
+        var futureSchedule = ordered.Last();
+        var originalPastStart = pastSchedule.StartAtUtc;
+        var originalPastCapacity = pastSchedule.TotalCapacity;
+        var originalPastPrice = pastSchedule.AdultPrice;
+
+        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour);
+        var updatedSchedules = new[]
+        {
+            new PendingChangeScheduleItem(
+                pastSchedule.Id, Now.AddDays(20), Now.AddDays(21), "Should not apply",
+                TotalCapacity: 50, AdultPrice: 999_000m),
+            new PendingChangeScheduleItem(
+                futureSchedule.Id, futureSchedule.StartAtUtc, futureSchedule.EndAtUtc, "Updated future gate",
+                TotalCapacity: 25, AdultPrice: 250_000m),
+        };
+        typeof(TourPendingChangeSet).GetProperty(nameof(TourPendingChangeSet.SchedulesJson))!
+            .SetValue(changeSet, PendingChangePayload.SerializeSchedules(updatedSchedules));
+        await db.SaveChangesAsync();
+
+        // Staff approves 7 days later: the first schedule (day +5) is now in the past, while the
+        // second schedule (day +9) is still in the future.
+        var result = await BuildHandler(db, clockOffset: TimeSpan.FromDays(7))
+            .Handle(new ApprovePendingChangeCommand(changeSet.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        db.ChangeTracker.Clear();
+        var reloadedPast = (await db.TourSchedules.FindAsync(pastSchedule.Id))!;
+        reloadedPast.StartAtUtc.Should().Be(originalPastStart);
+        reloadedPast.TotalCapacity.Should().Be(originalPastCapacity);
+        reloadedPast.AdultPrice.Should().Be(originalPastPrice);
+        reloadedPast.MeetingPoint.Should().BeNull();
+
+        var reloadedFuture = (await db.TourSchedules.FindAsync(futureSchedule.Id))!;
+        reloadedFuture.TotalCapacity.Should().Be(25);
+        reloadedFuture.AdultPrice.Should().Be(250_000m);
+        reloadedFuture.MeetingPoint.Should().Be("Updated future gate");
     }
 
     [Fact]

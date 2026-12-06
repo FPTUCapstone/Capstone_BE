@@ -206,9 +206,42 @@ public sealed class CheckInTravelerCommandHandler(
                     "The booking is not confirmed and paid.");
             }
 
+            // 8. QR credential validity (when a QR was presented) takes priority over the ticket's
+            // single-use state, EXCEPT when the presented QR is the very credential that was
+            // consumed by this ticket's own completed check-in (the ordinary "repeat scan of the
+            // same QR after success" case, which must still read as AlreadyUsed). A QR that is
+            // Revoked, missing, or mismatched (a different/replaced credential than what the ticket
+            // was actually checked in with) must never disclose AlreadyUsed with passenger/booking
+            // identifying data. Manual booking-code check-ins have no QR credential to validate and
+            // are unaffected.
+            if (verifiedQr is not null)
+            {
+                var persistedQr = await dbContext.TicketQrCodes.AsNoTracking()
+                    .Where(c => c.TicketId == ticketId && c.QrToken == verifiedQr.QrToken)
+                    .Select(c => new { c.Id, c.Status, c.QrToken, c.IssuedAtUtc })
+                    .SingleOrDefaultAsync(cancellationToken);
+
+                var matchesPresentedCredential = persistedQr is not null
+                    && persistedQr.QrToken == verifiedQr.QrToken
+                    && persistedQr.IssuedAtUtc.ToUnixTimeSeconds() == verifiedQr.IssuedAtUtc.ToUnixTimeSeconds();
+
+                var isUsableCredential = matchesPresentedCredential
+                    && (persistedQr!.Status == TicketQrCodeStatus.Active
+                        || (persistedQr.Status == TicketQrCodeStatus.Consumed && ticketData.Status == TicketStatus.Used));
+
+                if (!isUsableCredential)
+                {
+                    return await RejectAsync(
+                        scanAttemptId, operatorId, request.ScheduleId, ticketId, nowUtc,
+                        CheckInErrorCodes.InvalidQr, "Invalid or revoked QR code.");
+                }
+
+                qrCodeIdFromPayload = persistedQr!.Id;
+            }
+
             var passengerName = await ResolvePassengerNameAsync(ticketData.BookingId, ticketData.TravelerUserId, cancellationToken);
 
-            // 8. Strict single-use ticket check under D3 / BR-85
+            // 9. Strict single-use ticket check under D3 / BR-85
             if (ticketData.Status == TicketStatus.Used)
             {
                 var metadata = new Dictionary<string, object?>
@@ -268,24 +301,28 @@ public sealed class CheckInTravelerCommandHandler(
                                 || ticket.Booking.PaymentStatus != PaymentStatus.Paid))
                             return new CheckInTransactionOutcome(BookingNotConfirmed: true);
 
-                        if (ticket.Status == TicketStatus.Used)
-                            return new CheckInTransactionOutcome(AlreadyUsed: true, CheckedInAt: ticket.CheckedInAtUtc);
-
-                        if (ticket.Status != TicketStatus.Valid)
-                            return new CheckInTransactionOutcome();
-
+                        // QR credential validity takes priority over the ticket's single-use state,
+                        // except when the presented QR is the very credential consumed by this
+                        // ticket's own completed check-in (see the identical pre-check ordering
+                        // above this transaction; this re-check keeps both in sync under
+                        // concurrency). A Revoked, missing, or mismatched QR must never disclose
+                        // AlreadyUsed for an already-used ticket.
                         TicketQrCode? activeQr;
                         if (verifiedQr is not null)
                         {
                             // Refresh revokes the old credential. Never substitute the replacement QR.
-                            activeQr = await dbContext.TicketQrCodes
+                            var presentedQr = await dbContext.TicketQrCodes
                                 .Where(c => c.TicketId == ticketId && c.QrToken == verifiedQr.QrToken)
                                 .SingleOrDefaultAsync(txToken);
-                            if (activeQr is null || activeQr.Status != TicketQrCodeStatus.Active
-                                || activeQr.QrToken != verifiedQr.QrToken
-                                || activeQr.IssuedAtUtc.ToUnixTimeSeconds() != verifiedQr.IssuedAtUtc.ToUnixTimeSeconds())
+                            var isUsableCredential = presentedQr is not null
+                                && presentedQr.QrToken == verifiedQr.QrToken
+                                && presentedQr.IssuedAtUtc.ToUnixTimeSeconds() == verifiedQr.IssuedAtUtc.ToUnixTimeSeconds()
+                                && (presentedQr.Status == TicketQrCodeStatus.Active
+                                    || (presentedQr.Status == TicketQrCodeStatus.Consumed && ticket.Status == TicketStatus.Used));
+                            if (!isUsableCredential || presentedQr is null)
                                 return new CheckInTransactionOutcome(InvalidQr: true);
 
+                            activeQr = presentedQr;
                             qrCodeIdFromPayload = activeQr.Id;
                         }
                         else
@@ -295,6 +332,12 @@ public sealed class CheckInTravelerCommandHandler(
                                 .Where(c => c.TicketId == ticketId && c.Status == TicketQrCodeStatus.Active)
                                 .SingleOrDefaultAsync(txToken);
                         }
+
+                        if (ticket.Status == TicketStatus.Used)
+                            return new CheckInTransactionOutcome(AlreadyUsed: true, CheckedInAt: ticket.CheckedInAtUtc);
+
+                        if (ticket.Status != TicketStatus.Valid)
+                            return new CheckInTransactionOutcome();
 
                         ticket.CheckIn(nowUtc);
                         activeQr?.Consume(nowUtc);

@@ -75,6 +75,16 @@ public sealed class CreateRouteCommandHandler(IApplicationDbContext dbContext,
             dbContext.ClearTrackedEntities();
             return await HandleAttempt(request, cancellationToken, attempt + 1);
         }
+        catch (Exception exception) when (dbContext.IsRouteSubmissionUniqueConflict(exception))
+        {
+            dbContext.ClearTrackedEntities();
+            return Result.Failure<RouteDto>(RouteErrors.DuplicateSubmission, "This route creation has already been submitted.");
+        }
+        catch (Exception exception) when (dbContext.IsRouteUniqueConflict(exception))
+        {
+            dbContext.ClearTrackedEntities();
+            return Result.Failure<RouteDto>(RouteErrors.DuplicateRoute, RouteErrors.DuplicateRouteMessage);
+        }
         catch (Exception exception)
         {
             // Transaction disposal rolls back route and audit on every persistence failure.

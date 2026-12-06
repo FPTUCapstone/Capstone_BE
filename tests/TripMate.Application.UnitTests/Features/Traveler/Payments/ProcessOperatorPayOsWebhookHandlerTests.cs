@@ -333,5 +333,75 @@ public sealed class ProcessOperatorPayOsWebhookHandlerTests
 
         result.IsSuccess.Should().BeFalse();
         completer.CompleteCallCount.Should().Be(0);
+        // P2-TM74-1: a non-00 code rejection must be audited too, like every other rejection branch.
+        var audit = await db.AuditLogs.SingleAsync();
+        audit.ActionType.Should().Be(AuditActionTypes.PaymentCallbackRejected);
+        audit.AffectedEntityId.Should().NotBeNull();
+    }
+
+    // ── P2-TM74-1: wrong operator channel → audited rejection ────────────────
+
+    [Fact]
+    public async Task WrongOperatorChannel_AuditsTheTransactionWithoutCompletingIt()
+    {
+        await using var db = TestDbContext.Create();
+        var ownerChannelId = SeedReadyChannel(db);
+        var otherChannel = OperatorPaymentChannel.Create(20, Now);
+        const string otherRawKey = "checksum-key-operator-2";
+        otherChannel.SetCredentialRefs("ref:client-2", "ref:api-2", $"ref:{otherRawKey}",
+            "987654321", "Other TO Account", "VCB", Now);
+        otherChannel.MarkReady("987654321", "Other TO Account", "VCB",
+            "https://hook.example.com/channel2/webhook", Now);
+        db.OperatorPaymentChannels.Add(otherChannel);
+        await db.SaveChangesAsync();
+
+        var completer = new FakePaymentCompletionProcessor();
+        var handler = BuildHandler(db, completer);
+        var payload = BuildPayload(20261125001L, 100_000m, RawChecksumKey);
+
+        var result = await handler.Handle(
+            new ProcessOperatorPayOsWebhookCommand(otherChannel.Id, payload), default);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(PaymentErrorCodes.PaymentCallbackInvalid);
+        completer.CompleteCallCount.Should().Be(0);
+        var audit = await db.AuditLogs.SingleAsync();
+        audit.ActionType.Should().Be(AuditActionTypes.PaymentCallbackRejected);
+        audit.AffectedEntityId.Should().NotBeNull();
+        _ = ownerChannelId;
+    }
+
+    // ── P2-TM74-1: PaymentLinkId mismatch → audited rejection ────────────────
+
+    [Fact]
+    public async Task PaymentLinkIdMismatch_AuditsTheTransactionWithoutCompletingIt()
+    {
+        await using var db = TestDbContext.Create();
+        var channelId = SeedReadyChannel(db);
+        var completer = new FakePaymentCompletionProcessor();
+        var handler = BuildHandler(db, completer);
+        var data = new PayOsWebhookData(
+            OrderCode: 20261125001L,
+            Amount: 100_000m,
+            Description: "Test payment",
+            AccountNumber: "123456789",
+            Reference: "ref-001",
+            TransactionDateTime: "2026-11-25T12:00:00+07:00",
+            Currency: "VND",
+            PaymentLinkId: "link-id-DIFFERENT",
+            Code: "00",
+            Desc: "Thanh cong");
+        var signature = ComputeHmac(data, RawChecksumKey);
+        var payload = new PayOsWebhookPayload(Code: "00", Desc: "00", Data: data, Signature: signature);
+
+        var result = await handler.Handle(
+            new ProcessOperatorPayOsWebhookCommand(channelId, payload), default);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be(PaymentErrorCodes.PaymentCallbackInvalid);
+        completer.CompleteCallCount.Should().Be(0);
+        var audit = await db.AuditLogs.SingleAsync();
+        audit.ActionType.Should().Be(AuditActionTypes.PaymentCallbackRejected);
+        audit.AffectedEntityId.Should().NotBeNull();
     }
 }

@@ -8,6 +8,9 @@ namespace TripMate.Infrastructure.Persistence.Configurations;
 
 public sealed class RouteSegmentConfiguration : IEntityTypeConfiguration<RouteSegment>
 {
+    public const string RouteTripleIndexName = "UQ_RouteSegments";
+    public const string ActorOperationIndexName = "UX_RouteSegments_ActorOperation";
+
     public void Configure(EntityTypeBuilder<RouteSegment> builder)
     {
         builder.ToTable("RouteSegments", "catalog", table => table.UseSqlOutputClause(false));
@@ -29,8 +32,8 @@ public sealed class RouteSegmentConfiguration : IEntityTypeConfiguration<RouteSe
         builder.HasOne<TripMate.Domain.Entities.User>().WithMany().HasForeignKey(route => route.CreatedById).OnDelete(DeleteBehavior.NoAction);
         builder.Property(route => route.IdempotencyKey).HasColumnName("idempotency_key");
         builder.Property(route => route.CreatedAtUtc).HasColumnName("created_at").AsUtcDateTime2();
-        builder.HasIndex(route => new { route.FromPoiId, route.ToPoiId, route.TransportMode }).IsUnique().HasDatabaseName("UQ_RouteSegments");
+        builder.HasIndex(route => new { route.FromPoiId, route.ToPoiId, route.TransportMode }).IsUnique().HasDatabaseName(RouteTripleIndexName);
         builder.HasIndex(route => new { route.CreatedById, route.IdempotencyKey }).IsUnique()
-            .HasFilter("[idempotency_key] IS NOT NULL").HasDatabaseName("UX_RouteSegments_ActorOperation");
+            .HasFilter("[idempotency_key] IS NOT NULL").HasDatabaseName(ActorOperationIndexName);
     }
 }

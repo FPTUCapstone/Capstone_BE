@@ -497,6 +497,12 @@ public class TestDbContext(
     public bool IsEmergencyDecisionUniqueConflict(DbUpdateException exception) =>
         WalkChain<SimulatedEmergencyDecisionUniqueConflictException>(exception);
 
+    public bool IsRouteUniqueConflict(Exception exception) =>
+        WalkChain<SimulatedRouteUniqueConflictException>(exception);
+
+    public bool IsRouteSubmissionUniqueConflict(Exception exception) =>
+        WalkChain<SimulatedRouteSubmissionUniqueConflictException>(exception);
+
     private static bool WalkChain<TException>(Exception exception)
         where TException : Exception
     {

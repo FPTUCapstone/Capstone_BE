@@ -451,6 +451,43 @@ public sealed class TourTests
         tour.Schedules.Should().Contain(schedule => schedule.Id != 501 && schedule.TotalCapacity == 5);
     }
 
+    [Theory]
+    [InlineData(5)] // exact boundary: StartAtUtc == appliedAtUtc
+    [InlineData(7)] // strictly in the past: StartAtUtc < appliedAtUtc
+    public void ApplyPendingChange_DoesNotOverwriteMatchedScheduleThatAlreadyDeparted(int appliedAfterDays)
+    {
+        var tour = NewDraft();
+        tour.SubmitForReview(Now);
+        tour.Approve(2, Now);
+        var departedSchedule = tour.Schedules.Single();
+        departedSchedule.Id = 501;
+        var originalStart = departedSchedule.StartAtUtc;
+        var originalEnd = departedSchedule.EndAtUtc;
+        var originalCapacity = departedSchedule.TotalCapacity;
+        var originalPrice = departedSchedule.AdultPrice;
+
+        var mutatedProposal = TourSchedule.Create(
+            Now.AddDays(30), Now.AddDays(31), "Moved meeting point", 99, Now, adultPrice: 999_000m);
+        mutatedProposal.Id = departedSchedule.Id;
+
+        tour.ApplyPendingChange(
+            categoryId: 1, title: "T", description: "D", basePrice: 999_000m, durationDays: 1,
+            inclusions: null, exclusions: null, highlights: null, travellerRequirements: null,
+            timeZoneId: Tour.DefaultTimeZoneId, destinationIds: [1], destinationSummary: "Da Nang",
+            cancellationPolicy: TourAuthoringTestData.NewPolicy(),
+            itineraryItems: [TourItineraryItem.Create(1, 1, 5, null, 60, null)],
+            schedules: [mutatedProposal], appliedAtUtc: Now.AddDays(appliedAfterDays));
+
+        tour.Schedules.Should().ContainSingle();
+        var preserved = tour.Schedules.Single();
+        preserved.Id.Should().Be(501);
+        preserved.StartAtUtc.Should().Be(originalStart);
+        preserved.EndAtUtc.Should().Be(originalEnd);
+        preserved.TotalCapacity.Should().Be(originalCapacity);
+        preserved.AdultPrice.Should().Be(originalPrice);
+        preserved.MeetingPoint.Should().BeNull();
+    }
+
     private static Tour NewDraft(
         long[]? destinationIds = null,
         CancellationPolicyTemplate? policy = null,

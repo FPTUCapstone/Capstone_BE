@@ -386,6 +386,12 @@ public class ApplicationDbContext(
     public bool IsOperatorContractUniqueConflict(Exception exception) =>
         IsUniqueViolationOn(exception, "UX_OperatorContracts_Current", "UX_OperatorContracts_SigningOperation");
 
+    public bool IsRouteUniqueConflict(Exception exception) =>
+        IsUniqueViolationOn(exception, RouteSegmentConfiguration.RouteTripleIndexName);
+
+    public bool IsRouteSubmissionUniqueConflict(Exception exception) =>
+        IsUniqueViolationOn(exception, RouteSegmentConfiguration.ActorOperationIndexName);
+
     private static bool IsUniqueViolationOn(Exception exception, params string[] indexNames)
     {
         for (Exception? current = exception; current is not null; current = current.InnerException)
