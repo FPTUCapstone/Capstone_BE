@@ -218,10 +218,43 @@ public sealed class SavePendingChangeCommandHandlerTests
             w.Code == TourItineraryWarningCodes.InsufficientTravelTime && w.ShortfallMinutes == 105);
     }
 
+    [Fact]
+    public async Task Handle_ValidatesCategoryAgainstActiveTourCategoriesNotPoiCategories()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db, categoryKey: 44);
+        var poiCategory = PoiCategory.Create("Food & Drink", null);
+        typeof(PoiCategory).GetProperty(nameof(PoiCategory.Id))!.SetValue(poiCategory, 67);
+        db.PoiCategories.Add(poiCategory);
+        var inactiveTourCategory = TourCategory.Create("INACTIVE_CAT", "Inactive Category");
+        typeof(TourCategory).GetProperty(nameof(TourCategory.Id))!.SetValue(inactiveTourCategory, 45);
+        typeof(TourCategory).GetProperty(nameof(TourCategory.IsActive))!.SetValue(inactiveTourCategory, false);
+        db.TourCategories.Add(inactiveTourCategory);
+        await db.SaveChangesAsync();
+
+        var changeSet = await CreateDraftAsync(db, actor, tour);
+        var handler = new SavePendingChangeCommandHandler(db,
+            new FakeCurrentUserService { UserId = actor.Id }, new FakeDateTimeProvider { UtcNow = Now.AddHours(1) });
+        var schedules = new[] { new PendingChangeScheduleItem(null, Now.AddDays(10), Now.AddDays(11), null, 10) };
+
+        var activeTourCatResult = await handler.Handle(
+            BuildCommand(tour.Id, changeSet.Id, schedules, poiId: 124, categoryId: 44), CancellationToken.None);
+        var poiOnlyCatResult = await handler.Handle(
+            BuildCommand(tour.Id, changeSet.Id, schedules, poiId: 124, categoryId: 67), CancellationToken.None);
+        var inactiveTourCatResult = await handler.Handle(
+            BuildCommand(tour.Id, changeSet.Id, schedules, poiId: 124, categoryId: 45), CancellationToken.None);
+
+        activeTourCatResult.IsSuccess.Should().BeTrue();
+        poiOnlyCatResult.IsFailure.Should().BeTrue();
+        poiOnlyCatResult.ErrorCode.Should().Be(OperatorTourErrorCodes.CategoryNotFound);
+        inactiveTourCatResult.IsFailure.Should().BeTrue();
+        inactiveTourCatResult.ErrorCode.Should().Be(OperatorTourErrorCodes.CategoryNotFound);
+    }
+
     private static SavePendingChangeCommand BuildCommand(
         long tourId, long changeSetId, IReadOnlyList<PendingChangeScheduleItem> schedules,
-        string title = "Title", long poiId = 81) =>
-        new(tourId, changeSetId, 1, title, "Description", 200_000m, 1,
+        string title = "Title", long poiId = 81, int? categoryId = 1) =>
+        new(tourId, changeSetId, categoryId, title, "Description", 200_000m, 1,
             [TourAuthoringTestData.DestinationId], TourAuthoringTestData.PolicyTemplateId, null, null,
             [new CreateTourItineraryItemRequest(1, 1, poiId, null, 60, null)], schedules);
 
@@ -255,11 +288,11 @@ public sealed class SavePendingChangeCommandHandlerTests
             .SetValue(poi, PointOfInterestStatus.Active);
         db.PointsOfInterest.Add(poi);
 
-        if (!await db.PoiCategories.AnyAsync(category => category.Id == categoryKey))
+        if (!await db.TourCategories.AnyAsync(category => category.Id == categoryKey))
         {
-            var poiCategory = PoiCategory.Create($"Category {categoryKey}", null);
-            typeof(PoiCategory).GetProperty(nameof(PoiCategory.Id))!.SetValue(poiCategory, categoryKey);
-            db.PoiCategories.Add(poiCategory);
+            var tourCategory = TourCategory.Create($"CAT_{categoryKey}", $"Category {categoryKey}");
+            typeof(TourCategory).GetProperty(nameof(TourCategory.Id))!.SetValue(tourCategory, categoryKey);
+            db.TourCategories.Add(tourCategory);
         }
         await db.SaveChangesAsync();
 
