@@ -1,3 +1,5 @@
+using TripMate.Application.Features.Scheduling.Common;
+
 namespace TripMate.Application.Features.Scheduling.Personalization;
 
 internal sealed record ProviderPoolSelectionCandidate(
@@ -30,7 +32,7 @@ internal static class ProviderPoolSelector
                 nameof(candidates));
         }
 
-        ProviderPoolSelectionCandidate[] selected = candidates
+        ProviderPoolSelectionCandidate[] ordered = candidates
             .OrderByDescending(candidate => candidate.BaseScore)
             .ThenByDescending(candidate => candidate.Candidate.ScenicScore ?? decimal.MinValue)
             .ThenByDescending(candidate => candidate.Candidate.PhotoRating ?? decimal.MinValue)
@@ -38,8 +40,12 @@ internal static class ProviderPoolSelector
             .ThenBy(candidate =>
                 candidate.Candidate.EstimatedVisitCostForRanking ?? decimal.MaxValue)
             .ThenBy(candidate => candidate.Candidate.PoiId)
-            .Take(maximumCandidates)
             .ToArray();
+
+        ProviderPoolSelectionCandidate[] selected = DiversityStratifiedSelector.Select(
+            ordered,
+            maximumCandidates,
+            candidate => candidate.Candidate.CategoryName);
 
         return new ProviderPoolSelection(selected, candidates.Count - selected.Length);
     }

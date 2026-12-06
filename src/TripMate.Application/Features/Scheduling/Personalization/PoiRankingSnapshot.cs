@@ -26,4 +26,5 @@ internal sealed record PoiRankingSnapshotEntry(
     decimal? ScenicScoreForRanking,
     decimal? PhotoRatingForRanking,
     decimal ExplorationDistanceForRanking,
-    decimal? EstimatedVisitCostForRanking);
+    decimal? EstimatedVisitCostForRanking,
+    string? CategoryName = null);

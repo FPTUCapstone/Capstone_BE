@@ -409,7 +409,8 @@ public sealed class PoiRankingOrchestrator
             scoredCandidate.Candidate.ScenicScore,
             scoredCandidate.Candidate.PhotoRating,
             scoredCandidate.Candidate.ExplorationDistanceForRanking,
-            scoredCandidate.Candidate.EstimatedVisitCostForRanking);
+            scoredCandidate.Candidate.EstimatedVisitCostForRanking,
+            scoredCandidate.Candidate.CategoryName);
 
     private static PoiRankingOutcomeCategory MapFailure(string? errorCode) => errorCode switch
     {

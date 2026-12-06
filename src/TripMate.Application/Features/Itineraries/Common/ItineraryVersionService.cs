@@ -674,15 +674,20 @@ public sealed class ItineraryVersionService(
         var mandatory = materialized
             .Where(candidate => mandatoryIds.Contains(candidate.Id))
             .OrderBy(candidate => candidate.Id);
-        var optional = materialized
+        var orderedOptional = materialized
             .Where(candidate => !mandatoryIds.Contains(candidate.Id))
             .OrderByDescending(candidate => candidate.EffectiveDesirabilityScore ?? decimal.MinValue)
             .ThenByDescending(candidate => candidate.ScenicScoreForRanking ?? decimal.MinValue)
             .ThenByDescending(candidate => candidate.PhotoRatingForRanking ?? decimal.MinValue)
             .ThenBy(candidate => candidate.EstimatedVisitCostForRanking ?? decimal.MaxValue)
             .ThenBy(candidate => candidate.Id)
-            .Take(Math.Max(0, (generationOptions ?? new SchedulingGenerationOptions())
-                .EffectiveMaxMatrixCandidates - mandatoryIds.Count));
+            .ToArray();
+        int optionalCapacity = Math.Max(0, (generationOptions ?? new SchedulingGenerationOptions())
+            .EffectiveMaxMatrixCandidates - mandatoryIds.Count);
+        var optional = DiversityStratifiedSelector.Select(
+            orderedOptional,
+            optionalCapacity,
+            candidate => candidate.CategoryName);
         return mandatory.Concat(optional).ToArray();
     }
 

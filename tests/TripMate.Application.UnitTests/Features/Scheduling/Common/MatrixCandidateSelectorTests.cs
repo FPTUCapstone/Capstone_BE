@@ -52,7 +52,45 @@ public sealed class MatrixCandidateSelectorTests
             .WithMessage("*duplicate*10*");
     }
 
-    private static PoiRankingSnapshotEntry Entry(long id, decimal effectiveScore) =>
+    [Fact]
+    public void Select_SkewedOptionalGroups_ReservesDiversityGroupRepresentationInCanonicalOrder()
+    {
+        var cultural = Enumerable.Range(1, 25)
+            .Select(i => Entry(i, 0.90m - (i * 0.001m), category: i % 2 == 0 ? "Văn hóa" : "Bảo tàng"));
+        var beaches = Enumerable.Range(101, 5)
+            .Select(i => Entry(i, 0.35m - ((i - 100) * 0.001m), category: "Bãi biển"));
+        var nature = Enumerable.Range(201, 5)
+            .Select(i => Entry(i, 0.30m - ((i - 200) * 0.001m), category: "Thiên nhiên"));
+        var adventure = Enumerable.Range(301, 5)
+            .Select(i => Entry(i, 0.25m - ((i - 300) * 0.001m), category: "Công viên chủ đề"));
+
+        var optional = cultural.Concat(beaches).Concat(nature).Concat(adventure).ToArray();
+
+        MatrixCandidateSelection result = MatrixCandidateSelector.Select(
+            mandatoryPoiIds: [900, 800],
+            optionalCandidates: optional.Reverse().ToArray(),
+            maximumCandidates: 18);
+
+        result.OptionalCapacity.Should().Be(16);
+        result.SelectedOptionalCount.Should().Be(16);
+        result.DroppedOptionalCount.Should().Be(optional.Length - 16);
+        result.OrderedPoiIds.Take(2).Should().Equal(800L, 900L);
+
+        long[] selectedOptional = result.OrderedPoiIds.Skip(2).ToArray();
+        selectedOptional.Count(id => id is >= 101 and <= 105).Should().Be(2);
+        selectedOptional.Count(id => id is >= 201 and <= 205).Should().Be(2);
+        selectedOptional.Count(id => id is >= 301 and <= 305).Should().Be(2);
+        selectedOptional.Count(id => id is >= 1 and <= 25).Should().Be(10);
+
+        // Selected optional IDs stay in descending score order (Culture first, then Beach, Nature, Adventure).
+        Dictionary<long, decimal> scoreById = optional.ToDictionary(e => e.PoiId, e => e.EffectiveDesirabilityScore);
+        selectedOptional.Select(id => scoreById[id]).Should().BeInDescendingOrder();
+    }
+
+    private static PoiRankingSnapshotEntry Entry(
+        long id,
+        decimal effectiveScore,
+        string? category = null) =>
         new(
             id,
             TripMateBaseScore: effectiveScore,
@@ -60,5 +98,6 @@ public sealed class MatrixCandidateSelectorTests
             ScenicScoreForRanking: 5m,
             PhotoRatingForRanking: 5m,
             ExplorationDistanceForRanking: 1m,
-            EstimatedVisitCostForRanking: 10_000m);
+            EstimatedVisitCostForRanking: 10_000m,
+            CategoryName: category);
 }

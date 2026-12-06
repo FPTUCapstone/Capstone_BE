@@ -124,7 +124,8 @@ public static class WeightedGateExecutor
                                 scenario.Input.Start.Longitude,
                                 candidate.Location.Latitude,
                                 candidate.Location.Longitude),
-                            candidate.EstimatedVisitCost))
+                            candidate.EstimatedVisitCost,
+                            candidate.CategoryName))
                         .ToArray(),
                     cap)
                 .OrderedPoiIds
