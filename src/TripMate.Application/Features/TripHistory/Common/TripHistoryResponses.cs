@@ -83,7 +83,7 @@ public sealed record TripHistoryPage(
     int PageSize,
     int TotalCount);
 
-public sealed record TripTourInfo(string Title, string DestinationSummary);
+public sealed record TripTourInfo(string Title, string DestinationSummary, string? TourId = null);
 
 public sealed record TripScheduleInfo(DateTimeOffset StartAtUtc, DateTimeOffset EndAtUtc, string? MeetingPoint);
 

@@ -15,6 +15,20 @@ public static class PoiCategoryNames
     public const string CulturalGroup = "Culture & Museum";
     public const string NatureGroup = "Nature & Natural attraction";
 
+    private static readonly IReadOnlyDictionary<string, string> VietnameseAliases =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Bãi biển"] = Beach,
+            ["Biển"] = Beach,
+            ["Văn hóa"] = Culture,
+            ["Bảo tàng"] = Museum,
+            ["Thiên nhiên"] = Nature,
+            ["Điểm tham quan thiên nhiên"] = NaturalAttraction,
+            ["Điểm tham quan tự nhiên"] = NaturalAttraction,
+            ["Công viên chủ đề"] = ThemePark,
+            ["Công viên nước"] = WaterPark,
+        };
+
     public static readonly IReadOnlySet<string> AllCanonical = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         Beach,
@@ -41,8 +55,36 @@ public static class PoiCategoryNames
         "Coffee",
     ];
 
+    public static readonly string[] AccommodationAliases =
+    [
+        "Hotel",
+        "Khách sạn",
+        "Lưu trú",
+        "Accommodation",
+        "Resort",
+        "Homestay",
+    ];
+
+    public static readonly string[] VehicleRentalAliases =
+    [
+        "Vehicle",
+        "Vehicle Rental",
+        "VehicleRental",
+        "Thuê xe",
+        "Thuê phương tiện",
+    ];
+
     /// <summary>Recognizes restaurant and café category aliases used by planning and cost rules.</summary>
-    public static bool IsFoodAndDrink(string? categoryName)
+    public static bool IsFoodAndDrink(string? categoryName) =>
+        MatchesAnyAlias(categoryName, FoodAndDrinkAliases);
+
+    /// <summary>Recognizes commercial POI categories (food &amp; drink, accommodation, vehicle rental).</summary>
+    public static bool IsCommercialCategory(string? categoryName) =>
+        IsFoodAndDrink(categoryName)
+        || MatchesAnyAlias(categoryName, AccommodationAliases)
+        || MatchesAnyAlias(categoryName, VehicleRentalAliases);
+
+    private static bool MatchesAnyAlias(string? categoryName, string[] aliases)
     {
         if (string.IsNullOrWhiteSpace(categoryName))
         {
@@ -50,7 +92,7 @@ public static class PoiCategoryNames
         }
 
         var trimmed = categoryName.Trim();
-        foreach (var alias in FoodAndDrinkAliases)
+        foreach (var alias in aliases)
         {
             if (string.Equals(trimmed, alias, StringComparison.OrdinalIgnoreCase)) return true;
         }
@@ -69,6 +111,10 @@ public static class PoiCategoryNames
         }
 
         var trimmed = categoryName.Trim();
+        if (VietnameseAliases.TryGetValue(trimmed, out var translated))
+        {
+            return translated;
+        }
         foreach (var canonical in AllCanonical)
         {
             if (string.Equals(trimmed, canonical, StringComparison.OrdinalIgnoreCase))
@@ -88,6 +134,19 @@ public static class PoiCategoryNames
         }
 
         return trimmed;
+    }
+
+    /// <summary>Names usable in SQL predicates while English and Vietnamese rows coexist.</summary>
+    public static string[] GetAcceptedNames(string categoryName)
+    {
+        var canonical = NormalizeToCanonical(categoryName);
+        if (canonical == FoodAndDrink) return FoodAndDrinkAliases.ToArray();
+        return VietnameseAliases.Where(alias => alias.Value == canonical)
+            .Select(alias => alias.Key)
+            .Prepend(canonical)
+            .Append(categoryName.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     /// <summary>
