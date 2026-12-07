@@ -1,5 +1,5 @@
 ﻿{
-  "GeneratedAtUtc": "2026-12-07T23:39:27.4418587\u002B00:00",
+  "GeneratedAtUtc": "2026-11-28T14:36:10.6105156\u002B00:00",
   "Entries": [
     {
       "ScenarioId": "const-n12-m0-s81",
@@ -7,8 +7,8 @@
       "Candidates": 12,
       "Mandatory": 0,
       "NodesExpanded": 1636,
-      "MedianMs": 21.735,
-      "NsPerNode": 13285.6,
+      "MedianMs": 7.111,
+      "NsPerNode": 4346.6,
       "SearchCompleted": true
     },
     {
@@ -17,8 +17,8 @@
       "Candidates": 12,
       "Mandatory": 1,
       "NodesExpanded": 1030,
-      "MedianMs": 5.998,
-      "NsPerNode": 5823.5,
+      "MedianMs": 7.874,
+      "NsPerNode": 7645,
       "SearchCompleted": true
     },
     {
@@ -27,8 +27,8 @@
       "Candidates": 13,
       "Mandatory": 0,
       "NodesExpanded": 2759,
-      "MedianMs": 41.368,
-      "NsPerNode": 14993.7,
+      "MedianMs": 18.511,
+      "NsPerNode": 6709.2,
       "SearchCompleted": true
     },
     {
@@ -37,8 +37,8 @@
       "Candidates": 13,
       "Mandatory": 1,
       "NodesExpanded": 1225,
-      "MedianMs": 19.218,
-      "NsPerNode": 15688.2,
+      "MedianMs": 7.694,
+      "NsPerNode": 6280.8,
       "SearchCompleted": true
     },
     {
@@ -47,8 +47,8 @@
       "Candidates": 14,
       "Mandatory": 0,
       "NodesExpanded": 3478,
-      "MedianMs": 27.778,
-      "NsPerNode": 7986.8,
+      "MedianMs": 22.818,
+      "NsPerNode": 6560.6,
       "SearchCompleted": true
     },
     {
@@ -57,8 +57,8 @@
       "Candidates": 14,
       "Mandatory": 1,
       "NodesExpanded": 1225,
-      "MedianMs": 11.862,
-      "NsPerNode": 9683.3,
+      "MedianMs": 9.717,
+      "NsPerNode": 7931.9,
       "SearchCompleted": true
     },
     {
@@ -67,8 +67,8 @@
       "Candidates": 15,
       "Mandatory": 0,
       "NodesExpanded": 3799,
-      "MedianMs": 30.638,
-      "NsPerNode": 8064.6,
+      "MedianMs": 22.026,
+      "NsPerNode": 5797.7,
       "SearchCompleted": true
     },
     {
@@ -77,8 +77,8 @@
       "Candidates": 15,
       "Mandatory": 1,
       "NodesExpanded": 1866,
-      "MedianMs": 23.844,
-      "NsPerNode": 12777.9,
+      "MedianMs": 11.657,
+      "NsPerNode": 6246.9,
       "SearchCompleted": true
     },
     {
@@ -87,8 +87,8 @@
       "Candidates": 12,
       "Mandatory": 0,
       "NodesExpanded": 1823,
-      "MedianMs": 7.745,
-      "NsPerNode": 4248.7,
+      "MedianMs": 8.381,
+      "NsPerNode": 4597.4,
       "SearchCompleted": true
     },
     {
@@ -97,8 +97,8 @@
       "Candidates": 12,
       "Mandatory": 1,
       "NodesExpanded": 1085,
-      "MedianMs": 20.296,
-      "NsPerNode": 18705.7,
+      "MedianMs": 7.743,
+      "NsPerNode": 7136.5,
       "SearchCompleted": true
     },
     {
@@ -107,8 +107,8 @@
       "Candidates": 13,
       "Mandatory": 0,
       "NodesExpanded": 3046,
-      "MedianMs": 26.806,
-      "NsPerNode": 8800.5,
+      "MedianMs": 18.502,
+      "NsPerNode": 6074.3,
       "SearchCompleted": true
     },
     {
@@ -117,8 +117,8 @@
       "Candidates": 13,
       "Mandatory": 1,
       "NodesExpanded": 1243,
-      "MedianMs": 19.201,
-      "NsPerNode": 15447.3,
+      "MedianMs": 9.507,
+      "NsPerNode": 7648.4,
       "SearchCompleted": true
     },
     {
@@ -127,8 +127,8 @@
       "Candidates": 14,
       "Mandatory": 0,
       "NodesExpanded": 3507,
-      "MedianMs": 39.207,
-      "NsPerNode": 11179.6,
+      "MedianMs": 27.871,
+      "NsPerNode": 7947.2,
       "SearchCompleted": true
     },
     {
@@ -137,8 +137,8 @@
       "Candidates": 14,
       "Mandatory": 1,
       "NodesExpanded": 1227,
-      "MedianMs": 20.327,
-      "NsPerNode": 16566.3,
+      "MedianMs": 11.662,
+      "NsPerNode": 9504.1,
       "SearchCompleted": true
     },
     {
@@ -147,8 +147,8 @@
       "Candidates": 15,
       "Mandatory": 0,
       "NodesExpanded": 5227,
-      "MedianMs": 70.033,
-      "NsPerNode": 13398.4,
+      "MedianMs": 29.606,
+      "NsPerNode": 5664,
       "SearchCompleted": true
     },
     {
@@ -157,8 +157,8 @@
       "Candidates": 15,
       "Mandatory": 1,
       "NodesExpanded": 1963,
-      "MedianMs": 22.471,
-      "NsPerNode": 11447.4,
+      "MedianMs": 19.936,
+      "NsPerNode": 10155.8,
       "SearchCompleted": true
     },
     {
@@ -167,8 +167,8 @@
       "Candidates": 40,
       "Mandatory": 0,
       "NodesExpanded": 200000,
-      "MedianMs": 4302.884,
-      "NsPerNode": 21514.4,
+      "MedianMs": 2566.458,
+      "NsPerNode": 12832.3,
       "SearchCompleted": false
     },
     {
@@ -177,8 +177,8 @@
       "Candidates": 40,
       "Mandatory": 1,
       "NodesExpanded": 200000,
-      "MedianMs": 6767.572,
-      "NsPerNode": 33837.9,
+      "MedianMs": 2022.574,
+      "NsPerNode": 10112.9,
       "SearchCompleted": false
     },
     {
@@ -187,8 +187,8 @@
       "Candidates": 40,
       "Mandatory": 3,
       "NodesExpanded": 200000,
-      "MedianMs": 6492.804,
-      "NsPerNode": 32464,
+      "MedianMs": 1479.098,
+      "NsPerNode": 7395.5,
       "SearchCompleted": false
     },
     {
@@ -197,8 +197,8 @@
       "Candidates": 40,
       "Mandatory": 6,
       "NodesExpanded": 200000,
-      "MedianMs": 5827.388,
-      "NsPerNode": 29136.9,
+      "MedianMs": 2919.361,
+      "NsPerNode": 14596.8,
       "SearchCompleted": false
     },
     {
@@ -207,8 +207,8 @@
       "Candidates": 40,
       "Mandatory": 3,
       "NodesExpanded": 200000,
-      "MedianMs": 3076.654,
-      "NsPerNode": 15383.3,
+      "MedianMs": 1625.618,
+      "NsPerNode": 8128.1,
       "SearchCompleted": false
     }
   ]
