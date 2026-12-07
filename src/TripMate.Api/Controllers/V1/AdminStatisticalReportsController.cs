@@ -12,6 +12,7 @@ using TripMate.Api.Common;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Admin.StatisticalReports.Common;
 using TripMate.Application.Features.Admin.StatisticalReports.Exports;
+using TripMate.Application.Features.Admin.StatisticalReports.GetDashboard;
 using TripMate.Application.Features.Admin.StatisticalReports.GetOperators;
 using TripMate.Application.Features.Admin.StatisticalReports.GetPeriods;
 using TripMate.Application.Features.Admin.StatisticalReports.GetReport;
@@ -28,6 +29,15 @@ public sealed class AdminStatisticalReportsController(
     ICurrentUserService currentUser,
     IDateTimeProvider clock) : ApiControllerBase(sender)
 {
+    [HttpGet("dashboard")]
+    [ProducesResponseType(typeof(AdminDashboardDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetDashboard(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var result = await Sender.Send(new GetAdminDashboardQuery(), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
     [HttpGet("periods")]
     [ProducesResponseType(typeof(IReadOnlyList<StatisticalPeriodDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPeriods(CancellationToken cancellationToken)

@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 
+using TripMate.Application.Features.TourRecommendations.Refresh;
+
 namespace TripMate.Application.Features.TourRecommendations.Common;
 
 internal static class TourRecommendationScoring
@@ -14,6 +16,7 @@ internal static class TourRecommendationScoring
     private const decimal TransportWeight = 10m;
     private const decimal DietWeight = 10m;
     private const decimal MinimumEffectiveThreshold = 80m;
+    private const decimal UmbrellaMatchCredit = 0.85m;
 
     internal static TourRecommendationScore Calculate(TourRecommendationScoreInput input)
     {
@@ -26,11 +29,12 @@ internal static class TourRecommendationScoring
         var destinations = NormalizeTokens(input.CandidateDestinations);
         string? requestedDestination = NormalizeOptional(input.RequestedDestination);
 
-        decimal weightedScore = InterestWeight * JaccardNormalized(travelerInterests, candidateInterests);
+        decimal interestSimilarity = CalculateInterestSimilarity(travelerInterests, candidateInterests);
+        decimal weightedScore = InterestWeight * interestSimilarity;
         decimal activeWeight = InterestWeight;
         var reasons = new List<string>(5);
 
-        if (JaccardNormalized(travelerInterests, candidateInterests) > 0)
+        if (interestSimilarity > 0m)
         {
             reasons.Add("Interest tags");
         }
@@ -130,6 +134,42 @@ internal static class TourRecommendationScoring
 
     internal static bool Qualifies(decimal score, decimal configuredThreshold) =>
         score > Math.Max(configuredThreshold, MinimumEffectiveThreshold);
+
+    internal static decimal CalculateInterestSimilarity(
+        IReadOnlyCollection<string> travelerInterests,
+        IReadOnlyCollection<string> candidateInterests)
+    {
+        if (travelerInterests.Count == 0 || candidateInterests.Count == 0)
+        {
+            return 0m;
+        }
+
+        var candidateSet = candidateInterests.ToHashSet(StringComparer.Ordinal);
+        decimal matchedWeight = 0m;
+        foreach (string token in travelerInterests)
+        {
+            if (candidateSet.Contains(token))
+            {
+                matchedWeight += 1m;
+            }
+            else
+            {
+                string? umbrella = TourRecommendationCandidateReader.ResolveCanonicalInterestKey(token);
+                if (umbrella is not null && candidateSet.Contains(umbrella))
+                {
+                    matchedWeight += UmbrellaMatchCredit;
+                }
+            }
+        }
+
+        if (matchedWeight <= 0m)
+        {
+            return 0m;
+        }
+
+        decimal coverage = Math.Min(1m, matchedWeight / travelerInterests.Count);
+        return Math.Clamp((decimal)Math.Sqrt((double)coverage), 0m, 1m);
+    }
 
     internal static decimal Jaccard(
         IEnumerable<string> left,
