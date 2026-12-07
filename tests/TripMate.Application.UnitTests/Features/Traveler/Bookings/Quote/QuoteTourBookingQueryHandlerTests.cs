@@ -3,6 +3,7 @@ using FluentAssertions;
 using TripMate.Application.Features.Traveler.Bookings.Common;
 using TripMate.Application.Features.Traveler.Bookings.Quote;
 using TripMate.Application.UnitTests.TestUtilities;
+using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.UnitTests.Features.Traveler.Bookings.Quote;
@@ -10,6 +11,33 @@ namespace TripMate.Application.UnitTests.Features.Traveler.Bookings.Quote;
 public sealed class QuoteTourBookingQueryHandlerTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 17, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Handle_ListsApplicableVoucherWithCalculatedDiscount()
+    {
+        await using var db = TestDbContext.Create();
+        var traveler = await TourBookingTestData.SeedTravelerAsync(db, 1);
+        var tour = TourBookingTestData.SeedBookableTour(2, 1_000_000m);
+        db.Tours.Add(tour);
+        await db.SaveChangesAsync();
+        var schedule = TourBookingTestData.SeedSchedule(tour, Now.AddDays(5), 10, 0);
+        db.TourSchedules.Add(schedule);
+        db.Vouchers.AddRange(
+            Voucher.Create(2, "SAVE100", VoucherDiscountType.Flat, 100_000m, null, 0m,
+                null, null, Now.AddDays(-1), Now.AddDays(1), [tour], Now),
+            Voucher.Create(2, "MINIMUM", VoucherDiscountType.Flat, 100_000m, null, 2_000_000m,
+                null, null, Now.AddDays(-1), Now.AddDays(1), [tour], Now));
+        await db.SaveChangesAsync();
+        var handler = new QuoteTourBookingQueryHandler(db,
+            new FakeCurrentUserService { UserId = traveler.Id, Role = nameof(UserRole.Traveler) },
+            new FakeDateTimeProvider { UtcNow = Now });
+
+        var result = await handler.Handle(new(schedule.Id.ToString(), new(1, 0, 0), null), default);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AvailableVouchers.Should().Equal(new QuoteAvailableVoucher("SAVE100", "SAVE100", 100_000m));
+        result.Value.DiscountAmount.Should().Be(0);
+    }
 
     [Fact]
     public async Task Handle_ForAdultAndChild_UsesBasePriceFallbackForAdultAndEffectiveAdultForChild()

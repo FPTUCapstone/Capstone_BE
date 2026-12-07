@@ -20,6 +20,7 @@ public sealed record QuotePriceBreakdownLine(
     ParticipantType ParticipantType, int Quantity, decimal UnitPrice, decimal LineAmount);
 
 public sealed record QuoteAppliedVoucher(string Code);
+public sealed record QuoteAvailableVoucher(string Code, string Name, decimal DiscountAmount);
 
 public sealed record QuoteTourBookingResponse(
     string TourId,
@@ -41,4 +42,5 @@ public sealed record QuoteTourBookingResponse(
     string SelectedPaymentPlan = nameof(BookingPaymentPlan.Full),
     decimal AmountDueNow = 0m,
     decimal? DepositAmount = null,
-    decimal BalanceAmount = 0m);
+    decimal BalanceAmount = 0m,
+    IReadOnlyList<QuoteAvailableVoucher>? AvailableVouchers = null);
