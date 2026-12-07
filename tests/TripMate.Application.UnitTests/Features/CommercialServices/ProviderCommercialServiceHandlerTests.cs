@@ -141,6 +141,43 @@ public sealed class ProviderCommercialServiceHandlerTests
     }
 
     [Fact]
+    public async Task Hotel_provider_lists_only_owned_pois_eligible_for_stays()
+    {
+        await using var fixture = await Fixture.Create(CommercialService.CategoryHotel);
+        var db = fixture.Database;
+        var provider = await db.ServiceProviders.SingleAsync();
+        var foodCategory = PoiCategory.Create("Ẩm thực", null);
+        var legacyCategory = PoiCategory.Create("Tham quan", null);
+        var restaurant = PointOfInterest.Create(foodCategory, "Riverside Restaurant", 16, 108, 1, Now);
+        var hotelWithRoomService = PointOfInterest.Create(legacyCategory, "Riverside Inn", 16, 108, 1, Now);
+        var unlinkedHotel = PointOfInterest.Create(fixture.Poi.Category, "Other Hotel", 16, 108, 1, Now);
+        db.PointsOfInterest.AddRange(restaurant, hotelWithRoomService, unlinkedHotel);
+        await db.SaveChangesAsync();
+
+        db.ProviderPoiLinks.AddRange(
+            ProviderPoiLink.Create(provider, restaurant),
+            ProviderPoiLink.Create(provider, hotelWithRoomService));
+        db.CommercialServices.Add(CommercialService.Create(
+            provider, CommercialService.CategoryHotel, "Standard Room", 500_000m,
+            CommercialService.PriceUnitPerNight, CommercialService.AvailabilityAvailable, "VND",
+            priceIncludesTax: false, refundableDepositAmount: null, coverImageUrl: null,
+            attributesJson: null, lastUpdatedAtUtc: Now, poiId: hotelWithRoomService.Id));
+        await db.SaveChangesAsync();
+
+        var handler = new StayInquiryHandler(db, fixture.Current.Object, fixture.Clock.Object, fixture.Lock.Object);
+        var listings = await handler.Handle(new ListStayFacilities(null, null, null, Provider: true), default);
+
+        listings.IsSuccess.Should().BeTrue();
+        listings.Value!.Select(listing => listing.PoiId).Should()
+            .BeEquivalentTo(new[] { fixture.Poi.Id, hotelWithRoomService.Id });
+
+        var rejected = await handler.Handle(new PublishStayFacility(restaurant.Id, "Dining", false, false), default);
+        rejected.ErrorCode.Should().Be("Stay.NotFound");
+        var published = await handler.Handle(new PublishStayFacility(hotelWithRoomService.Id, "Stay by the river", true, true), default);
+        published.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Hotel_provider_uploads_stay_cover_photo_and_list_returns_image_url()
     {
         await using var fixture = await Fixture.Create(CommercialService.CategoryHotel);
