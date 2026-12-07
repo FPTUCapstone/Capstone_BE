@@ -60,12 +60,54 @@ public class TravelGroup : BaseEntity
         Status = TravelGroupStatus.Active;
     }
 
+    private TravelGroup(
+        Itinerary itinerary,
+        long hostUserId,
+        string name,
+        DateTimeOffset createdAtUtc)
+    {
+        ArgumentNullException.ThrowIfNull(itinerary);
+
+        if (hostUserId <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(hostUserId));
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("A travel group name is required.", nameof(name));
+        }
+
+        var normalizedName = name.Trim();
+        if (normalizedName.Length > 150)
+        {
+            throw new ArgumentException("A travel group name cannot exceed 150 characters.", nameof(name));
+        }
+
+        Itinerary = itinerary;
+        ItineraryId = itinerary.Id;
+        HostUserId = hostUserId;
+        Name = normalizedName;
+        CreatedAtUtc = createdAtUtc;
+        Status = TravelGroupStatus.Active;
+    }
+
     public static TravelGroup Create(
         long itineraryId,
         long hostUserId,
         string name,
         DateTimeOffset createdAtUtc) =>
         new(itineraryId, hostUserId, name, createdAtUtc);
+
+    /// <summary>
+    /// Creates a travel group bound by navigation property to an itinerary created in the same transaction.
+    /// </summary>
+    public static TravelGroup CreateForItinerary(
+        Itinerary itinerary,
+        long hostUserId,
+        string name,
+        DateTimeOffset createdAtUtc) =>
+        new(itinerary, hostUserId, name, createdAtUtc);
 
     public long ItineraryId { get; private set; }
 
