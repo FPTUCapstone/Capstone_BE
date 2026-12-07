@@ -43,6 +43,10 @@ public class ItineraryConfiguration : IEntityTypeConfiguration<Itinerary>
             .IsUnicode(false);
         builder.Property(i => i.SearchCompleted).HasColumnName("search_completed");
         builder.Property(i => i.TimeOfDayRefined).HasColumnName("time_of_day_refined");
+        builder.Property(i => i.InitialTravelDurationMinutes).HasColumnName("initial_travel_duration_minutes");
+        builder.Property(i => i.InitialTravelDistanceMeters).HasColumnName("initial_travel_distance_meters");
+        builder.Property(i => i.ReturnTravelDurationMinutes).HasColumnName("return_travel_duration_minutes");
+        builder.Property(i => i.ReturnTravelDistanceMeters).HasColumnName("return_travel_distance_meters");
 
         builder.HasOne(i => i.TravelerUser)
             .WithMany()

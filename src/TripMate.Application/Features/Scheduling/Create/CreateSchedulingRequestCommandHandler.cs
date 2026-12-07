@@ -378,7 +378,8 @@ public sealed class CreateSchedulingRequestCommandHandler(
                     canonical.BudgetVnd,
                     JsonSerializer.Serialize(canonical.MandatoryPoiIds),
                     canonical.RestPreference,
-                    now);
+                    now,
+                    canonical.StartLocationName);
                 dbContext.SchedulingRequests.Add(request);
             }
 
@@ -787,6 +788,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 $"Generated itinerary - {TimeZoneInfo.ConvertTime(canonical.StartAtUtc, timeZone):dd MMM yyyy}",
                 canonical.StartAtUtc,
                 prepared.Plan.EndAtUtc);
+            itinerary.RecordBoundaryLegs(prepared.Plan);
             prepared.Plan.Provenance?.ApplyTo(itinerary);
             foreach (var item in prepared.Plan.Items)
             {
@@ -1309,7 +1311,9 @@ public sealed class CreateSchedulingRequestCommandHandler(
                         : null),
                 item.TravelDistanceToNextMeters,
                 item.TransportModeToNext)).ToArray(),
-            SchedulingProvenanceDto.From(plan.Provenance));
+            SchedulingProvenanceDto.From(plan.Provenance),
+            ItineraryBoundaryLegDto.FromGenerated(plan.InitialLeg),
+            ItineraryBoundaryLegDto.FromGenerated(plan.ReturnLeg));
 
     private static SchedulingResponseDto ToResponse(SchedulingRequest schedulingRequest, Itinerary itinerary)
     {
@@ -1340,8 +1344,13 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 CostKindPolicy.FromCategory(item.PointOfInterest?.Category?.Name),
                 item.TravelDistanceToNextMeters,
                 item.TransportModeToNext)).ToArray(),
-            SchedulingProvenanceDto.From(itinerary));
+            SchedulingProvenanceDto.From(itinerary),
+            ItineraryBoundaryLegDto.From(itinerary.InitialBoundaryLeg, schedulingRequest.TransportMode),
+            ItineraryBoundaryLegDto.From(itinerary.ReturnBoundaryLeg, schedulingRequest.TransportMode));
     }
+
+    internal static string ComputeRequestHash(CreateSchedulingRequestCommand command) =>
+        ComputeRequestHash(CanonicalSchedulingRequest.From(command));
 
     private static string ComputeRequestHash(CanonicalSchedulingRequest command)
     {
@@ -1360,6 +1369,10 @@ public sealed class CreateSchedulingRequestCommandHandler(
             command.BudgetVnd?.ToString("G29", CultureInfo.InvariantCulture) ?? string.Empty,
             string.Join(',', command.MandatoryPoiIds.Order()),
             command.RestPreference);
+        if (command.StartLocationName is not null)
+        {
+            payload = $"{payload}|startName={command.StartLocationName}";
+        }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
     }
 
@@ -1379,7 +1392,8 @@ public sealed class CreateSchedulingRequestCommandHandler(
         decimal SearchRadiusKm,
         decimal? BudgetVnd,
         IReadOnlyList<long> MandatoryPoiIds,
-        RestPreference RestPreference)
+        RestPreference RestPreference,
+        string? StartLocationName)
     {
         public static CanonicalSchedulingRequest From(CreateSchedulingRequestCommand command) =>
             new(
@@ -1398,7 +1412,18 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 NormalizeDecimal(command.SearchRadiusKm, 2),
                 command.BudgetVnd is decimal budget ? NormalizeDecimal(budget, 2) : null,
                 (command.MandatoryPoiIds ?? []).Order().ToArray(),
-                command.RestPreference);
+                command.RestPreference,
+                NormalizeOptionalName(command.StartLocationName));
+
+        private static string? NormalizeOptionalName(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            return value.Trim();
+        }
 
         private static decimal NormalizeCoordinate(decimal value) =>
             NormalizeDecimal(value, 6);

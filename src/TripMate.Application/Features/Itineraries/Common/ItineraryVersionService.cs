@@ -193,6 +193,7 @@ public sealed class ItineraryVersionService(
             request.StartAtUtc,
             plan.Value.EndAtUtc,
             source.Version + 1);
+        successor.RecordBoundaryLegs(plan.Value);
         plan.Value.Provenance?.ApplyTo(successor);
         foreach (var item in plan.Value.Items)
         {
@@ -294,6 +295,7 @@ public sealed class ItineraryVersionService(
             request.StartAtUtc,
             plan.EndAtUtc,
             source.Version + 1);
+        successor.RecordBoundaryLegs(plan);
         SchedulingProvenance.ForManualOrder().ApplyTo(successor);
         foreach (var item in plan.Items)
         {
@@ -346,6 +348,9 @@ public sealed class ItineraryVersionService(
             source.ValidFromUtc ?? request.StartAtUtc,
             remainingPlan.EndAtUtc,
             source.Version + 1);
+        successor.RecordBoundaryLegs(
+            keptItems.Count > 0 ? source.InitialBoundaryLeg : remainingPlan.InitialLeg.ToDomainLeg(),
+            remainingPlan.ReturnLeg.ToDomainLeg());
         RerouteProvenance.ApplyTo(successor);
         foreach (var kept in keptItems.OrderBy(item => item.SequenceNo))
         {

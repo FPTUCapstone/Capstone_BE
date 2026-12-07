@@ -329,7 +329,7 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
             throw new InvalidOperationException("Invariant violation: plan end time exceeds available minutes horizon.");
         }
 
-        // 6. Travel durations between consecutive items
+        // 6. Travel durations between consecutive items and boundary legs
         for (var i = 0; i < itemsList.Count; i++)
         {
             if (i == itemsList.Count - 1)
@@ -347,6 +347,24 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                     throw new InvalidOperationException("Invariant violation: TravelDurationToNextMinutes does not match matrix travel duration.");
                 }
             }
+        }
+
+        var expectedInitialLeg = new GeneratedBoundaryLeg(
+            matrix.GetMinutes(0, locationIndices[0]),
+            matrix.GetMeters(0, locationIndices[0]),
+            input.TransportMode);
+        if (plan.InitialLeg != expectedInitialLeg)
+        {
+            throw new InvalidOperationException("Invariant violation: plan InitialLeg does not match matrix travel from start to first stop.");
+        }
+
+        var expectedReturnLeg = new GeneratedBoundaryLeg(
+            matrix.GetMinutes(locationIndices[^1], matrix.PointCount - 1),
+            matrix.GetMeters(locationIndices[^1], matrix.PointCount - 1),
+            input.TransportMode);
+        if (plan.ReturnLeg != expectedReturnLeg)
+        {
+            throw new InvalidOperationException("Invariant violation: plan ReturnLeg does not match matrix travel from last stop to end.");
         }
 
         // 7. Costs and budget

@@ -401,6 +401,48 @@ public sealed class GeneratedItineraryInvariantValidatorTests
         act.Should().NotThrow();
     }
 
+    [Fact]
+    public void Validate_ThrowsWhenInitialLegMismatchesDurationDistanceOrMode()
+    {
+        var (input, matrix, schedule) = CreateTwoVisitSchedule();
+        var candidates = input.Candidates.ToArray();
+
+        var missingInitial = schedule.Plan with { InitialLeg = null };
+        var wrongDuration = schedule.Plan with { InitialLeg = schedule.Plan.InitialLeg! with { DurationMinutes = 999 } };
+        var wrongDistance = schedule.Plan with { InitialLeg = schedule.Plan.InitialLeg! with { DistanceMeters = 12_345 } };
+        var wrongMode = schedule.Plan with { InitialLeg = schedule.Plan.InitialLeg! with { TransportMode = TransportMode.Walking } };
+
+        ((Action)(() => _validator.Validate(input, matrix, candidates, missingInitial)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*InitialLeg*");
+        ((Action)(() => _validator.Validate(input, matrix, candidates, wrongDuration)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*InitialLeg*");
+        ((Action)(() => _validator.Validate(input, matrix, candidates, wrongDistance)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*InitialLeg*");
+        ((Action)(() => _validator.Validate(input, matrix, candidates, wrongMode)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*InitialLeg*");
+    }
+
+    [Fact]
+    public void Validate_ThrowsWhenReturnLegMismatchesDurationDistanceOrMode()
+    {
+        var (input, matrix, schedule) = CreateTwoVisitSchedule();
+        var candidates = input.Candidates.ToArray();
+
+        var missingReturn = schedule.Plan with { ReturnLeg = null };
+        var wrongDuration = schedule.Plan with { ReturnLeg = schedule.Plan.ReturnLeg! with { DurationMinutes = 999 } };
+        var wrongDistance = schedule.Plan with { ReturnLeg = schedule.Plan.ReturnLeg! with { DistanceMeters = 54_321 } };
+        var wrongMode = schedule.Plan with { ReturnLeg = schedule.Plan.ReturnLeg! with { TransportMode = TransportMode.Walking } };
+
+        ((Action)(() => _validator.Validate(input, matrix, candidates, missingReturn)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*ReturnLeg*");
+        ((Action)(() => _validator.Validate(input, matrix, candidates, wrongDuration)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*ReturnLeg*");
+        ((Action)(() => _validator.Validate(input, matrix, candidates, wrongDistance)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*ReturnLeg*");
+        ((Action)(() => _validator.Validate(input, matrix, candidates, wrongMode)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*ReturnLeg*");
+    }
+
     private static (
         GenerationInput Input,
         RouteDurationMatrix Matrix,

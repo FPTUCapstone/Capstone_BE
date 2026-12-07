@@ -83,4 +83,29 @@ public sealed class ItineraryOpenApiTests
         properties.GetProperty("activeSessionId").GetProperty("type").GetString().Should().Be("integer");
         properties.GetProperty("activeSessionLocation").GetProperty("type").GetString().Should().Be("string");
     }
+
+    [Fact]
+    public async Task DetailSchemaDocumentsBoundaryLegsAndLocationName()
+    {
+        await using var factory = new TripMateApiFactory();
+        var swaggerProvider = factory.Services.GetRequiredService<ISwaggerProvider>();
+        var json = await swaggerProvider.GetSwagger("v1")
+            .SerializeAsJsonAsync(OpenApiSpecVersion.OpenApi3_0);
+        using var openApi = JsonDocument.Parse(json);
+        var schemas = openApi.RootElement.GetProperty("components").GetProperty("schemas");
+
+        var detailProps = schemas.GetProperty("ItineraryDetailResponse").GetProperty("properties");
+        detailProps.TryGetProperty("initialLeg", out _).Should().BeTrue();
+        detailProps.TryGetProperty("returnLeg", out _).Should().BeTrue();
+
+        var locationProps = schemas.GetProperty("ItineraryLocationDto").GetProperty("properties");
+        locationProps.GetProperty("name").GetProperty("type").GetString().Should().Be("string");
+        locationProps.GetProperty("name").GetProperty("nullable").GetBoolean().Should().BeTrue();
+        locationProps.GetProperty("address").GetProperty("type").GetString().Should().Be("string");
+
+        var boundaryLegProps = schemas.GetProperty("ItineraryBoundaryLegDto").GetProperty("properties");
+        boundaryLegProps.GetProperty("durationMinutes").GetProperty("type").GetString().Should().Be("integer");
+        boundaryLegProps.GetProperty("distanceMeters").GetProperty("nullable").GetBoolean().Should().BeTrue();
+        boundaryLegProps.TryGetProperty("transportMode", out _).Should().BeTrue();
+    }
 }

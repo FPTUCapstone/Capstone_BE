@@ -53,6 +53,11 @@ public sealed class SchedulingRequestConfiguration
             .HasColumnName("start_longitude")
             .HasPrecision(9, 6)
             .IsRequired();
+        builder.Property(request => request.StartLocationName)
+            .HasColumnName("start_location_name")
+            .HasMaxLength(SchedulingRequest.StartLocationNameMaxLength)
+            .IsUnicode()
+            .IsRequired(false);
         builder.Property(request => request.ExplorationLatitude)
             .HasColumnName("destination_latitude")
             .HasPrecision(9, 6)

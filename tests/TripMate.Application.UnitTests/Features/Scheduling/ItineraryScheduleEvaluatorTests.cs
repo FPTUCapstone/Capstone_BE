@@ -253,4 +253,190 @@ public sealed class ItineraryScheduleEvaluatorTests
         var validate = () => new GeneratedItineraryInvariantValidator().Validate(input, matrix, candidates, evaluated.Plan);
         validate.Should().NotThrow();
     }
+
+    [Fact]
+    public void Evaluate_PopulatesInitialAndReturnBoundaryLegs_WithDurationDistanceAndMode()
+    {
+        var (baseInput, _) = OptionalRouteOptimizationScenarios.CreateZigzagScenario();
+        var stop1 = OptionalRouteOptimizationScenarios.CreateCandidate(101, "Stop 1", 60, 20_000m, 1.0m);
+        var stop2 = OptionalRouteOptimizationScenarios.CreateCandidate(102, "Stop 2", 60, 20_000m, 0.9m);
+        var candidates = new[] { stop1, stop2 };
+        var indexMap = new Dictionary<long, int> { [101L] = 1, [102L] = 2 };
+        // Matrix: 0=Start, 1=Stop1, 2=Stop2, 3=End
+        var minutes = new int[,]
+        {
+            { 0, 12, 25, 30 },
+            { 14, 0, 9, 20 },
+            { 22, 11, 0, 17 },
+            { 28, 19, 16, 0 },
+        };
+        var meters = new int[,]
+        {
+            { 0, 4_200, 9_500, 11_000 },
+            { 4_500, 0, 3_100, 7_200 },
+            { 8_800, 3_400, 0, 6_150 },
+            { 10_500, 7_000, 5_900, 0 },
+        };
+        var matrix = RouteDurationMatrix.Create(minutes, unreachable: null, meters: meters);
+        var input = baseInput with
+        {
+            TransportMode = TransportMode.Car,
+            Candidates = candidates,
+            MandatoryPoiIds = [101L, 102L],
+            RestPreference = RestPreference.None,
+        };
+
+        var evaluated = _evaluator.Evaluate(input, [stop1, stop2], matrix, candidates, indexMap);
+
+        evaluated.Should().NotBeNull();
+        evaluated!.Plan.InitialLeg.Should().Be(new GeneratedBoundaryLeg(12, 4_200, TransportMode.Car));
+        evaluated.Plan.ReturnLeg.Should().Be(new GeneratedBoundaryLeg(17, 6_150, TransportMode.Car));
+        var lastItem = evaluated.Plan.Items.Last();
+        lastItem.TravelDurationToNextMinutes.Should().BeNull();
+        lastItem.TravelDistanceToNextMeters.Should().BeNull();
+        lastItem.TransportModeToNext.Should().BeNull();
+    }
+
+    [Fact]
+    public void Evaluate_WhenMatrixHasNullMeters_PopulatesBoundaryLegsWithNullDistance()
+    {
+        var (baseInput, _) = OptionalRouteOptimizationScenarios.CreateZigzagScenario();
+        var stop1 = OptionalRouteOptimizationScenarios.CreateCandidate(101, "Stop 1", 60, 20_000m, 1.0m);
+        var candidates = new[] { stop1 };
+        var indexMap = new Dictionary<long, int> { [101L] = 1 };
+        var minutes = new int[,]
+        {
+            { 0, 8, 10 },
+            { 9, 0, 14 },
+            { 10, 13, 0 },
+        };
+        var matrix = RouteDurationMatrix.Create(minutes);
+        var input = baseInput with
+        {
+            TransportMode = TransportMode.Motorbike,
+            Candidates = candidates,
+            MandatoryPoiIds = [101L],
+            RestPreference = RestPreference.None,
+        };
+
+        var evaluated = _evaluator.Evaluate(input, [stop1], matrix, candidates, indexMap);
+
+        evaluated.Should().NotBeNull();
+        evaluated!.Plan.InitialLeg.Should().Be(new GeneratedBoundaryLeg(8, null, TransportMode.Motorbike));
+        evaluated.Plan.ReturnLeg.Should().Be(new GeneratedBoundaryLeg(14, null, TransportMode.Motorbike));
+    }
+
+    [Fact]
+    public void Evaluate_WhenEndpointsAreColocated_PopulatesZeroMinuteBoundaryLegs()
+    {
+        var (baseInput, _) = OptionalRouteOptimizationScenarios.CreateZigzagScenario();
+        var stop1 = OptionalRouteOptimizationScenarios.CreateCandidate(101, "Stop 1", 60, 20_000m, 1.0m);
+        var candidates = new[] { stop1 };
+        var indexMap = new Dictionary<long, int> { [101L] = 1 };
+        var minutes = new int[,]
+        {
+            { 0, 0, 0 },
+            { 0, 0, 0 },
+            { 0, 0, 0 },
+        };
+        var meters = new int[,]
+        {
+            { 0, 0, 0 },
+            { 0, 0, 0 },
+            { 0, 0, 0 },
+        };
+        var matrix = RouteDurationMatrix.Create(minutes, unreachable: null, meters: meters);
+        var input = baseInput with
+        {
+            TransportMode = TransportMode.Walking,
+            Candidates = candidates,
+            MandatoryPoiIds = [101L],
+            RestPreference = RestPreference.None,
+        };
+
+        var evaluated = _evaluator.Evaluate(input, [stop1], matrix, candidates, indexMap);
+
+        evaluated.Should().NotBeNull();
+        evaluated!.Plan.InitialLeg.Should().Be(new GeneratedBoundaryLeg(0, 0, TransportMode.Walking));
+        evaluated.Plan.ReturnLeg.Should().Be(new GeneratedBoundaryLeg(0, 0, TransportMode.Walking));
+    }
+
+    [Fact]
+    public void Evaluate_WhenLastItemIsFreeRest_ComputesReturnLegFromPrecedingStop()
+    {
+        var (baseInput, _) = OptionalRouteOptimizationScenarios.CreateZigzagScenario();
+        var longStop = OptionalRouteOptimizationScenarios.CreateCandidate(101, "Long Stop", 130, 20_000m, 1.0m);
+        var candidates = new[] { longStop };
+        var indexMap = new Dictionary<long, int> { [101L] = 1 };
+        var minutes = new int[,]
+        {
+            { 0, 7, 20 },
+            { 8, 0, 15 },
+            { 20, 16, 0 },
+        };
+        var meters = new int[,]
+        {
+            { 0, 2_300, 8_000 },
+            { 2_400, 0, 5_100 },
+            { 8_000, 5_200, 0 },
+        };
+        var matrix = RouteDurationMatrix.Create(minutes, unreachable: null, meters: meters);
+        var input = baseInput with
+        {
+            AvailableMinutes = 300,
+            TransportMode = TransportMode.Motorbike,
+            Candidates = candidates,
+            MandatoryPoiIds = [101L],
+            RestPreference = RestPreference.Frequent,
+        };
+
+        var evaluated = _evaluator.Evaluate(input, [longStop], matrix, candidates, indexMap);
+
+        evaluated.Should().NotBeNull();
+        var lastItem = evaluated!.Plan.Items.Last();
+        lastItem.Kind.Should().Be(ItineraryItemKind.Rest);
+        lastItem.PointOfInterestId.Should().BeNull();
+        evaluated.Plan.InitialLeg.Should().Be(new GeneratedBoundaryLeg(7, 2_300, TransportMode.Motorbike));
+        evaluated.Plan.ReturnLeg.Should().Be(new GeneratedBoundaryLeg(15, 5_100, TransportMode.Motorbike));
+    }
+
+    [Fact]
+    public void BuildLegacyBaseline_PopulatesIdenticalInitialAndReturnBoundaryLegs()
+    {
+        var (baseInput, _) = OptionalRouteOptimizationScenarios.CreateZigzagScenario();
+        var stop1 = OptionalRouteOptimizationScenarios.CreateCandidate(101, "Stop 1", 60, 20_000m, 1.0m);
+        var stop2 = OptionalRouteOptimizationScenarios.CreateCandidate(102, "Stop 2", 60, 20_000m, 0.9m);
+        var candidates = new[] { stop1, stop2 };
+        var indexMap = new Dictionary<long, int> { [101L] = 1, [102L] = 2 };
+        var minutes = new int[,]
+        {
+            { 0, 11, 22, 30 },
+            { 12, 0, 6, 18 },
+            { 21, 7, 0, 13 },
+            { 29, 17, 14, 0 },
+        };
+        var meters = new int[,]
+        {
+            { 0, 3_600, 7_500, 10_000 },
+            { 3_700, 0, 1_900, 6_200 },
+            { 7_100, 2_100, 0, 4_400 },
+            { 9_800, 6_000, 4_500, 0 },
+        };
+        var matrix = RouteDurationMatrix.Create(minutes, unreachable: null, meters: meters);
+        var input = baseInput with
+        {
+            TransportMode = TransportMode.Car,
+            Candidates = candidates,
+            MandatoryPoiIds = [101L],
+            RestPreference = RestPreference.None,
+        };
+        var optimizer = new OptionalRouteOptimizer(_evaluator);
+
+        var baseline = optimizer.BuildLegacyBaseline(input, [stop1], matrix, candidates, indexMap, [stop2]);
+
+        baseline.Should().NotBeNull();
+        baseline!.Plan.InitialLeg.Should().Be(new GeneratedBoundaryLeg(11, 3_600, TransportMode.Car));
+        baseline.Plan.ReturnLeg.Should().Be(new GeneratedBoundaryLeg(13, 4_400, TransportMode.Car));
+        baseline.Plan.Items.Last().TravelDurationToNextMinutes.Should().BeNull();
+    }
 }

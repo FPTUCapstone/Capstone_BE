@@ -7,6 +7,7 @@ public class SchedulingRequest : BaseEntity
 {
     public const int RequestHashLength = 64;
     public const int TimeZoneIdMaxLength = 100;
+    public const int StartLocationNameMaxLength = 200;
 
     /// <summary>Shortest trip a Traveler can request: one hour.</summary>
     public const int MinAvailableMinutes = 60;
@@ -45,6 +46,8 @@ public class SchedulingRequest : BaseEntity
     public decimal StartLatitude { get; private set; }
 
     public decimal StartLongitude { get; private set; }
+
+    public string? StartLocationName { get; private set; }
 
     public decimal ExplorationLatitude { get; private set; }
 
@@ -100,7 +103,8 @@ public class SchedulingRequest : BaseEntity
         decimal? budgetVnd,
         string mandatoryPoiIdsJson,
         RestPreference restPreference,
-        DateTimeOffset requestedAtUtc)
+        DateTimeOffset requestedAtUtc,
+        string? startLocationName = null)
     {
         if (travelerUserId <= 0)
         {
@@ -156,6 +160,8 @@ public class SchedulingRequest : BaseEntity
             throw new ArgumentException("Mandatory POI IDs are required.", nameof(mandatoryPoiIdsJson));
         }
 
+        var normalizedStartLocationName = NormalizeOptionalStartLocationName(startLocationName);
+
         return new SchedulingRequest
         {
             TravelerUserId = travelerUserId,
@@ -165,6 +171,7 @@ public class SchedulingRequest : BaseEntity
             TimeZoneId = normalizedTimeZoneId,
             StartLatitude = NormalizeCoordinate(startLatitude),
             StartLongitude = NormalizeCoordinate(startLongitude),
+            StartLocationName = normalizedStartLocationName,
             ExplorationLatitude = NormalizeCoordinate(explorationLatitude),
             ExplorationLongitude = NormalizeCoordinate(explorationLongitude),
             EndPointOfInterestId = endPointOfInterestId,
@@ -374,6 +381,24 @@ public class SchedulingRequest : BaseEntity
         {
             throw new ArgumentOutOfRangeException(parameterName);
         }
+    }
+
+    private static string? NormalizeOptionalStartLocationName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var normalized = value.Trim();
+        if (normalized.Length > StartLocationNameMaxLength)
+        {
+            throw new ArgumentException(
+                $"A start location name cannot exceed {StartLocationNameMaxLength} characters.",
+                nameof(value));
+        }
+
+        return normalized;
     }
 
     private static decimal NormalizeCoordinate(decimal value) =>

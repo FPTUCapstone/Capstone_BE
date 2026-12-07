@@ -178,6 +178,26 @@ public sealed class CreateSchedulingRequestCommandValidatorTests
             && error.ErrorMessage == "Start time must not be in the past.");
     }
 
+    [Fact]
+    public void Validate_StartLocationName_AcceptsNullWhitespaceAndUpTo200TrimmedChars()
+    {
+        _validator.Validate(CreateValidCommand() with { StartLocationName = null }).IsValid.Should().BeTrue();
+        _validator.Validate(CreateValidCommand() with { StartLocationName = "   " }).IsValid.Should().BeTrue();
+        _validator.Validate(CreateValidCommand() with { StartLocationName = "Chợ Cồn" }).IsValid.Should().BeTrue();
+        _validator.Validate(CreateValidCommand() with { StartLocationName = $"  {new string('a', 200)}  " }).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Validate_StartLocationName_RejectsMoreThan200TrimmedChars()
+    {
+        var command = CreateValidCommand() with { StartLocationName = new string('a', 201) };
+
+        var result = _validator.Validate(command);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error => error.PropertyName == nameof(command.StartLocationName));
+    }
+
     private static CreateSchedulingRequestCommand CreateValidCommand() => new(
         TravelerUserId: 42,
         IdempotencyKey: Guid.NewGuid(),

@@ -179,14 +179,20 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
             return null;
         }
 
-        var itemsWithTravelDurations = AddTravelDurations(items, matrix, candidateMatrixIndices, input.TransportMode);
+        var (itemsWithTravelDurations, initialLeg, returnLeg) = ApplyTravelLegs(
+            items,
+            matrix,
+            candidateMatrixIndices,
+            input.TransportMode);
         var totalDurationMinutes = (int)Math.Ceiling((finalArrivalTime - input.StartAtUtc).TotalMinutes);
 
         var plan = new GeneratedItineraryPlan(
             itemsWithTravelDurations,
             finalArrivalTime,
             totalDurationMinutes,
-            totalCost);
+            totalCost,
+            InitialLeg: initialLeg,
+            ReturnLeg: returnLeg);
 
         var visitPoiIds = sequence.Select(c => c.Id).ToArray();
 
@@ -199,7 +205,10 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
             visitPoiIds);
     }
 
-    private static IReadOnlyCollection<GeneratedItineraryItem> AddTravelDurations(
+    internal static (
+        IReadOnlyCollection<GeneratedItineraryItem> Items,
+        GeneratedBoundaryLeg InitialLeg,
+        GeneratedBoundaryLeg ReturnLeg) ApplyTravelLegs(
         IReadOnlyList<GeneratedItineraryItem> items,
         RouteDurationMatrix matrix,
         IReadOnlyDictionary<long, int> candidateMatrixIndices,
@@ -217,7 +226,7 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
             locationIndices[index] = previousIndex;
         }
 
-        return items
+        var itemsWithTravel = items
             .Select((item, index) => item with
             {
                 TravelDurationToNextMinutes = index == items.Count - 1
@@ -231,6 +240,17 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
                     : transportMode,
             })
             .ToArray();
+
+        var initialLeg = new GeneratedBoundaryLeg(
+            matrix.GetMinutes(0, locationIndices[0]),
+            matrix.GetMeters(0, locationIndices[0]),
+            transportMode);
+        var returnLeg = new GeneratedBoundaryLeg(
+            matrix.GetMinutes(locationIndices[^1], matrix.PointCount - 1),
+            matrix.GetMeters(locationIndices[^1], matrix.PointCount - 1),
+            transportMode);
+
+        return (itemsWithTravel, initialLeg, returnLeg);
     }
 
     public static bool NeedsRest(GenerationInput input, int continuousMinutes, int restCount) =>

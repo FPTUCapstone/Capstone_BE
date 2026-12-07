@@ -223,6 +223,49 @@ public sealed class ItineraryVersionServiceRerouteTests
         result.Value.Items.Single(item => item.PointOfInterestId == fixture.Park.Id).IsMandatory.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task CreateReroutedVersion_WhenKeptItemsNonEmpty_PreservesSourceInitialLegAndUpdatesReturnLeg()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var source = await fixture.AddItineraryAsync(version: 2, fixture.Museum.Id, fixture.Bridge.Id, fixture.Park.Id);
+        source.RecordBoundaryLegs(18, 6_200, 22, 7_800);
+        await fixture.Db.SaveChangesAsync();
+
+        var kept = source.Items.Where(item => item.PointOfInterestId == fixture.Museum.Id).ToArray();
+        var evaluation = await fixture.EvaluateAsync([fixture.Park.Id], Anchor(RequestStart.AddHours(2)));
+
+        var result = await fixture.Service.CreateReroutedVersionAsync(
+            source, fixture.Request, kept, evaluation.Plan!, firstNewSequenceNo: 2, RequestStart.AddHours(2), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var successor = result.Value;
+        successor.InitialTravelDurationMinutes.Should().Be(18);
+        successor.InitialTravelDistanceMeters.Should().Be(6_200);
+        successor.ReturnTravelDurationMinutes.Should().Be(evaluation.Plan!.ReturnLeg!.DurationMinutes);
+        successor.ReturnTravelDistanceMeters.Should().Be(evaluation.Plan.ReturnLeg.DistanceMeters);
+    }
+
+    [Fact]
+    public async Task CreateReroutedVersion_WhenKeptItemsEmpty_UsesRemainingPlanInitialAndReturnLegs()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var source = await fixture.AddItineraryAsync(version: 2, fixture.Museum.Id, fixture.Bridge.Id);
+        source.RecordBoundaryLegs(18, 6_200, 22, 7_800);
+        await fixture.Db.SaveChangesAsync();
+
+        var evaluation = await fixture.EvaluateAsync([fixture.Park.Id], Anchor(RequestStart));
+
+        var result = await fixture.Service.CreateReroutedVersionAsync(
+            source, fixture.Request, [], evaluation.Plan!, firstNewSequenceNo: 1, RequestStart, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var successor = result.Value;
+        successor.InitialTravelDurationMinutes.Should().Be(evaluation.Plan!.InitialLeg!.DurationMinutes);
+        successor.InitialTravelDistanceMeters.Should().Be(evaluation.Plan.InitialLeg.DistanceMeters);
+        successor.ReturnTravelDurationMinutes.Should().Be(evaluation.Plan.ReturnLeg!.DurationMinutes);
+        successor.ReturnTravelDistanceMeters.Should().Be(evaluation.Plan.ReturnLeg.DistanceMeters);
+    }
+
     private static DateTimeOffset FirstVisitArrival(StopsEvaluation evaluation) =>
         evaluation.Plan!.Items.First(item => item.Kind == ItineraryItemKind.Visit).PlannedArrivalUtc;
 
