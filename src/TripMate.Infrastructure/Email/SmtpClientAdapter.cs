@@ -20,6 +20,19 @@ public interface ISmtpTransport : IAsyncDisposable
 
     Task SendEmailAsync(string fromName, string fromEmail, string to, string subject, string textBody, CancellationToken cancellationToken);
 
+    Task SendEmailWithAttachmentAsync(
+        string fromName,
+        string fromEmail,
+        string to,
+        string subject,
+        string textBody,
+        string htmlBody,
+        string attachmentFileName,
+        string attachmentContentType,
+        byte[] attachmentBytes,
+        CancellationToken cancellationToken) =>
+        SendEmailAsync(fromName, fromEmail, to, subject, textBody, cancellationToken);
+
     Task DisconnectAsync(bool quit, CancellationToken cancellationToken);
 }
 
@@ -47,6 +60,37 @@ internal sealed class MailKitSmtpClient : ISmtpTransport
         message.To.Add(new MailboxAddress(to, to));
         message.Subject = subject;
         message.Body = new TextPart("plain") { Text = textBody };
+
+        return client.SendAsync(message, cancellationToken);
+    }
+
+    public Task SendEmailWithAttachmentAsync(
+        string fromName,
+        string fromEmail,
+        string to,
+        string subject,
+        string textBody,
+        string htmlBody,
+        string attachmentFileName,
+        string attachmentContentType,
+        byte[] attachmentBytes,
+        CancellationToken cancellationToken)
+    {
+        var message = new MimeMessage();
+        message.From.Add(new MailboxAddress(fromName, fromEmail));
+        message.To.Add(new MailboxAddress(to, to));
+        message.Subject = subject;
+
+        var builder = new BodyBuilder
+        {
+            TextBody = textBody,
+            HtmlBody = htmlBody,
+        };
+        builder.Attachments.Add(
+            attachmentFileName,
+            attachmentBytes,
+            ContentType.Parse(attachmentContentType));
+        message.Body = builder.ToMessageBody();
 
         return client.SendAsync(message, cancellationToken);
     }

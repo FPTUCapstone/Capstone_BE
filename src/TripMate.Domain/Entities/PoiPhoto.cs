@@ -59,4 +59,50 @@ public class PoiPhoto : BaseEntity
             SortOrder = sortOrder,
         };
     }
+
+    public static PoiPhoto CreateForPoiId(
+        long pointOfInterestId,
+        string url,
+        string? caption = null,
+        int sortOrder = 0)
+    {
+        if (pointOfInterestId <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pointOfInterestId));
+        }
+
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            throw new ArgumentException("Photo URL is required.", nameof(url));
+        }
+
+        var normalizedUrl = url.Trim();
+        if (normalizedUrl.Length > UrlMaxLength)
+        {
+            throw new ArgumentException($"Photo URL cannot exceed {UrlMaxLength} characters.", nameof(url));
+        }
+
+        string? normalizedCaption = null;
+        if (!string.IsNullOrWhiteSpace(caption))
+        {
+            normalizedCaption = caption.Trim();
+            if (normalizedCaption.Length > CaptionMaxLength)
+            {
+                throw new ArgumentException($"Caption cannot exceed {CaptionMaxLength} characters.", nameof(caption));
+            }
+        }
+
+        return new PoiPhoto
+        {
+            PointOfInterestId = pointOfInterestId,
+            Url = normalizedUrl,
+            Caption = normalizedCaption,
+            SortOrder = sortOrder,
+        };
+    }
+
+    public void SetSortOrder(int sortOrder)
+    {
+        SortOrder = sortOrder;
+    }
 }

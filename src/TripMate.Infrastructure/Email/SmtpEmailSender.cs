@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Traveler.Invoices.Common;
 
 namespace TripMate.Infrastructure.Email;
 
@@ -18,7 +19,7 @@ namespace TripMate.Infrastructure.Email;
 /// Cancellation before any delivery attempt preserves normal CancellationToken semantics.
 /// Logs carry classifications only — never the OTP, credentials, recipient, or raw SMTP payloads.
 /// </summary>
-public sealed class SmtpEmailSender : IEmailSender, IEmailVerificationSender, IUserAdministrationNotificationEmailSender
+public sealed class SmtpEmailSender : IEmailSender, IEmailVerificationSender, IUserAdministrationNotificationEmailSender, IBookingInvoiceEmailSender
 {
     private const int SendTimeoutMilliseconds = 10_000;
 
@@ -90,6 +91,57 @@ public sealed class SmtpEmailSender : IEmailSender, IEmailVerificationSender, IU
             new PasswordResetEmailContent(subject, body),
             "Administrative notification",
             cancellationToken);
+    }
+
+    public async Task<EmailDeliveryResult> SendInvoiceAsync(
+        string destinationEmail,
+        BookingInvoiceResponse invoice,
+        byte[] pdfBytes,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationEmail);
+        ArgumentNullException.ThrowIfNull(invoice);
+        ArgumentNullException.ThrowIfNull(pdfBytes);
+
+        var content = BookingInvoiceEmailComposer.Compose(invoice);
+        var sendAttempted = false;
+        await using var client = smtpClientFactory.Create();
+        try
+        {
+            client.Timeout = SendTimeoutMilliseconds;
+            await client.ConnectAsync(options.SmtpHost, options.SmtpPort, cancellationToken);
+            await client.AuthenticateAsync(options.Username, options.Password, cancellationToken);
+            sendAttempted = true;
+            await client.SendEmailWithAttachmentAsync(
+                options.FromName,
+                options.FromEmail,
+                destinationEmail,
+                content.Subject,
+                content.TextBody,
+                content.HtmlBody,
+                content.AttachmentFileName,
+                "application/pdf",
+                pdfBytes,
+                cancellationToken);
+            await DisconnectQuietlyAsync(client);
+
+            logger.LogInformation("Booking invoice email delivered.");
+            return EmailDeliveryResult.Delivered;
+        }
+        catch (OperationCanceledException) when (!sendAttempted && cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            var result = ClassifyFailure(exception);
+            logger.LogWarning(
+                "Booking invoice email delivery {Classification} ({ExceptionType}).",
+                result.Status == EmailDeliveryStatus.DefiniteFailure ? "failed" : "outcome unknown",
+                exception.GetType().Name);
+
+            return result;
+        }
     }
 
     internal async Task<EmailDeliveryResult> SendAsync(

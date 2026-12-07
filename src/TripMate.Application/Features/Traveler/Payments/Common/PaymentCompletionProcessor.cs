@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Traveler.Bookings.Common;
+using TripMate.Application.Features.Traveler.Invoices.Common;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -13,7 +14,8 @@ namespace TripMate.Application.Features.Traveler.Payments.Common;
 
 public sealed class PaymentCompletionProcessor(
     IApplicationDbContext dbContext,
-    IDateTimeProvider clock) : IPaymentCompletionProcessor
+    IDateTimeProvider clock,
+    IBookingInvoiceEmailQueue? invoiceEmailQueue = null) : IPaymentCompletionProcessor
 {
     private static readonly CultureInfo VietnamCulture = CultureInfo.GetCultureInfo("vi-VN");
 
@@ -37,10 +39,24 @@ public sealed class PaymentCompletionProcessor(
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                return await dbContext.ExecuteInSerializableTransactionAsync(
+                var completion = await dbContext.ExecuteInSerializableTransactionAsync(
                     token => CompleteOnceAsync(transactionId, orderCode, outcome, gatewayRef,
                         rawResponse, verifiedAmount, verifiedCurrency, token, verifiedPaidAtUtc),
                     cancellationToken);
+
+                if (completion.IsSuccess
+                    && completion.Value.StatusChanged
+                    && outcome == PaymentTransactionStatus.Success
+                    && completion.Value.Transaction.Status == PaymentTransactionStatus.Success
+                    && completion.Value.Booking.Status is BookingStatus.Confirmed or BookingStatus.Completed
+                    && completion.Value.Booking.PaymentStatus != PaymentStatus.Unpaid)
+                {
+                    invoiceEmailQueue?.TryEnqueue(new BookingInvoiceEmailDispatch(
+                        completion.Value.Booking.Id,
+                        completion.Value.Transaction.Id));
+                }
+
+                return completion;
             }
             catch (DbUpdateException exception) when (attempt < MaxAttempts
                 && (dbContext.IsSourceBookingUniqueConflict(exception)
@@ -300,7 +316,7 @@ public sealed class PaymentCompletionProcessor(
                         if (operatorUserId is > 0)
                             AddConfirmationNotice(booking, operatorUserId.Value, now);
                         statusChanged = true;
-                        await MaterializeBookedTourItineraryAsync(
+                        await MaterializeAndEnsureTravelGroupAsync(
                             booking, now, cancellationToken);
                     }
                 }
@@ -322,7 +338,7 @@ public sealed class PaymentCompletionProcessor(
                                 AddConfirmationNotice(booking, operatorUserId.Value, now);
                         }
                         statusChanged = true;
-                        await MaterializeBookedTourItineraryAsync(
+                        await MaterializeAndEnsureTravelGroupAsync(
                             booking, now, cancellationToken);
                     }
                 }
@@ -398,29 +414,42 @@ public sealed class PaymentCompletionProcessor(
         });
     }
 
-    private async Task MaterializeBookedTourItineraryAsync(
+    private async Task MaterializeAndEnsureTravelGroupAsync(
         Booking booking, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // UC-70 exact commercial session identity: the paid booking gets one immutable
-        // BookedTour itinerary snapshot. Gateway replays skip the MarkPaid branch and the
-        // SourceBookingId guard keeps concurrent confirmations idempotent; the unique
-        // filtered index IX_Itineraries_SourceBookingId is the final race protection.
-        bool itineraryExists = await dbContext.Itineraries.AnyAsync(
-            candidate => candidate.SourceBookingId == booking.Id, cancellationToken);
-        if (itineraryExists)
+        var (departure, itinerary) = await MaterializeBookedTourItineraryAsync(
+            booking, now, cancellationToken);
+        if (departure?.Tour is not null && itinerary is not null)
         {
-            return;
+            await EnsureTourTravelGroupAsync(
+                booking, departure, itinerary, now, cancellationToken);
         }
+    }
 
+    private async Task<(TourSchedule? Departure, Itinerary? Itinerary)> MaterializeBookedTourItineraryAsync(
+        Booking booking, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         var departure = await dbContext.TourSchedules
             .Include(scheduleEntity => scheduleEntity.Tour)
             .ThenInclude(tour => tour.ItineraryItems)
             .FirstOrDefaultAsync(scheduleEntity => scheduleEntity.Id == booking.TourScheduleId,
                 cancellationToken);
+
+        // UC-70 exact commercial session identity: the paid booking gets one immutable
+        // BookedTour itinerary snapshot. Gateway replays skip the MarkPaid branch and the
+        // SourceBookingId guard keeps concurrent confirmations idempotent; the unique
+        // filtered index IX_Itineraries_SourceBookingId is the final race protection.
+        var existingItinerary = await dbContext.Itineraries.FirstOrDefaultAsync(
+            candidate => candidate.SourceBookingId == booking.Id, cancellationToken);
+        if (existingItinerary is not null)
+        {
+            return (departure, existingItinerary);
+        }
+
         if (departure?.Tour is null)
         {
             AuditMaterializationFailure(booking, BookedTourItineraryMaterializer.DepartureNotFoundFailureCode, now);
-            return;
+            return (null, null);
         }
 
         BookedTourItineraryMaterializer.MaterializationResult materialized =
@@ -431,10 +460,91 @@ public sealed class PaymentCompletionProcessor(
             // are still committed; the operational failure is recorded for recovery instead
             // of persisting a misleading empty Active itinerary or inventing times.
             AuditMaterializationFailure(booking, materialized.FailureCode!, now);
-            return;
+            return (departure, null);
         }
 
         dbContext.Itineraries.Add(materialized.Itinerary);
+        return (departure, materialized.Itinerary);
+    }
+
+    private async Task EnsureTourTravelGroupAsync(
+        Booking booking,
+        TourSchedule departure,
+        Itinerary itinerary,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var operatorUserId = departure.Tour.OperatorUserId;
+        var tourId = departure.Tour.Id;
+        var departureStartUtc = departure.StartAtUtc;
+
+        var existingGroup = await dbContext.TravelGroups
+            .Include(group => group.GroupMembers)
+            .FirstOrDefaultAsync(
+                group => group.HostUserId == operatorUserId
+                    && group.Status == TravelGroupStatus.Active
+                    && group.Itinerary.SourceType == Itinerary.BookedTourSourceType
+                    && group.Itinerary.SourceTourId == tourId
+                    && group.Itinerary.ValidFromUtc == departureStartUtc,
+                cancellationToken);
+
+        if (existingGroup is not null)
+        {
+            var existingMember = existingGroup.GroupMembers
+                .FirstOrDefault(member => member.UserId == booking.TravelerUserId);
+            if (existingMember is null)
+            {
+                var newMember = GroupMember.CreateMember(existingGroup, booking.TravelerUserId, now);
+                existingGroup.AddMember(newMember);
+                dbContext.GroupMembers.Add(newMember);
+            }
+            else if (existingMember.Status != GroupMemberStatus.Active)
+            {
+                existingMember.Reactivate(now);
+            }
+
+            return;
+        }
+
+        var groupName = FormatTourGroupName(
+            departure.Tour.Title,
+            booking.BookingCode,
+            departureStartUtc,
+            departure.Tour.TimeZoneId);
+
+        var group = TravelGroup.CreateForItinerary(itinerary, operatorUserId, groupName, now);
+        group.AddMember(GroupMember.CreateHost(group, operatorUserId, now));
+        if (booking.TravelerUserId != operatorUserId)
+        {
+            group.AddMember(GroupMember.CreateMember(group, booking.TravelerUserId, now));
+        }
+
+        dbContext.TravelGroups.Add(group);
+    }
+
+    private static string FormatTourGroupName(
+        string? tourTitle,
+        string bookingCode,
+        DateTimeOffset departureStartUtc,
+        string? timeZoneId)
+    {
+        var resolvedTz = TimeZoneInfo.TryFindSystemTimeZoneById(
+            (timeZoneId ?? Tour.DefaultTimeZoneId).Trim(), out var tz)
+            ? tz
+            : TimeZoneInfo.Utc;
+        var localStart = TimeZoneInfo.ConvertTime(departureStartUtc, resolvedTz);
+        var suffix = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            " ({0:dd/MM/yyyy})",
+            localStart);
+        var rawBase = string.IsNullOrWhiteSpace(tourTitle)
+            ? bookingCode.Trim()
+            : tourTitle.Trim();
+        var maxBaseLength = Math.Max(1, 150 - suffix.Length);
+        var baseName = rawBase.Length > maxBaseLength
+            ? rawBase[..maxBaseLength].TrimEnd()
+            : rawBase;
+        return string.Concat(baseName, suffix);
     }
 
     private void AuditMaterializationFailure(Booking booking, string failureCode, DateTimeOffset now)
