@@ -478,6 +478,16 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
         return Task.CompletedTask;
     }
 
+    // The in-memory context can exercise the payment flow but cannot acquire SQL Server locks.
+    public Task AcquireBookingLockAsync(long bookingId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
+    }
+
+    public Task ReloadBookingAsync(Booking booking, CancellationToken cancellationToken) =>
+        Entry(booking).ReloadAsync(cancellationToken);
+
     public Task<TripMate.Application.Common.Models.Result<T>> ExecuteInSerializableResultTransactionAsync<T>(
         Func<CancellationToken, Task<TripMate.Application.Common.Models.Result<T>>> operation,
         CancellationToken cancellationToken) => ExecuteInSerializableTransactionAsync(async token =>
