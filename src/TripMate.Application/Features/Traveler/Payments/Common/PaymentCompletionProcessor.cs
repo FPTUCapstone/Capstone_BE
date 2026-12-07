@@ -490,10 +490,11 @@ public sealed class PaymentCompletionProcessor(
             return;
         }
 
-        var rawName = string.IsNullOrWhiteSpace(departure.Tour.Title)
-            ? booking.BookingCode
-            : departure.Tour.Title.Trim();
-        var groupName = rawName.Length > 150 ? rawName[..150].TrimEnd() : rawName;
+        var groupName = FormatTourGroupName(
+            departure.Tour.Title,
+            booking.BookingCode,
+            departureStartUtc,
+            departure.Tour.TimeZoneId);
 
         var group = TravelGroup.CreateForItinerary(itinerary, operatorUserId, groupName, now);
         group.AddMember(GroupMember.CreateHost(group, operatorUserId, now));
@@ -503,6 +504,31 @@ public sealed class PaymentCompletionProcessor(
         }
 
         dbContext.TravelGroups.Add(group);
+    }
+
+    private static string FormatTourGroupName(
+        string? tourTitle,
+        string bookingCode,
+        DateTimeOffset departureStartUtc,
+        string? timeZoneId)
+    {
+        var resolvedTz = TimeZoneInfo.TryFindSystemTimeZoneById(
+            (timeZoneId ?? Tour.DefaultTimeZoneId).Trim(), out var tz)
+            ? tz
+            : TimeZoneInfo.Utc;
+        var localStart = TimeZoneInfo.ConvertTime(departureStartUtc, resolvedTz);
+        var suffix = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            " ({0:dd/MM/yyyy})",
+            localStart);
+        var rawBase = string.IsNullOrWhiteSpace(tourTitle)
+            ? bookingCode.Trim()
+            : tourTitle.Trim();
+        var maxBaseLength = Math.Max(1, 150 - suffix.Length);
+        var baseName = rawBase.Length > maxBaseLength
+            ? rawBase[..maxBaseLength].TrimEnd()
+            : rawBase;
+        return string.Concat(baseName, suffix);
     }
 
     private void AuditMaterializationFailure(Booking booking, string failureCode, DateTimeOffset now)
