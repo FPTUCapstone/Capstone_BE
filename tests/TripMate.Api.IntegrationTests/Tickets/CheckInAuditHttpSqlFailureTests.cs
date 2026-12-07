@@ -364,7 +364,8 @@ public sealed class CheckInAuditHttpSqlFailureTests(ITestOutputHelper output) : 
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode")
             .GetString().Should().Be(CheckInErrorCodes.WrongSchedule);
         await AssertUnusedAsync(database, fixture.TicketId, fixture.QrId);
-        await WaitForAuditCountAsync(database, 1);
+        (await host.Redis.StreamLengthAsync($"{prefix}:rejections")).Should().Be(1);
+        await WaitForAuditCountAsync(database, 1, diagnostics: () => host.Diagnostics);
         await using var context = database.CreateDbContext();
         (await context.AuditLogs.SingleAsync(a => a.JournalEventId != null)).Reason
             .Should().Be(CheckInErrorCodes.WrongSchedule);
@@ -639,17 +640,24 @@ public sealed class CheckInAuditHttpSqlFailureTests(ITestOutputHelper output) : 
     private static async Task WaitForAuditCountAsync(
         SqlServerTestDatabase database,
         int expected,
-        int stableChecks = 1)
+        int stableChecks = 1,
+        Func<string>? diagnostics = null)
     {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         int stable = 0;
-        for (int attempt = 0; attempt < 100 && stable < stableChecks; attempt++)
+        int count = 0;
+        do
         {
             await using var context = database.CreateDbContext();
-            int count = await context.AuditLogs.CountAsync(a => a.JournalEventId != null);
+            count = await context.AuditLogs.CountAsync(a => a.JournalEventId != null);
             stable = count == expected ? stable + 1 : 0;
-            if (stable < stableChecks) await Task.Delay(50);
-        }
-        stable.Should().Be(stableChecks);
+            if (stable == stableChecks) return;
+            await Task.Delay(50);
+        } while (elapsed.Elapsed < TimeSpan.FromSeconds(30));
+
+        stable.Should().Be(stableChecks,
+            "the audit count should stabilize at {0}; last count was {1}. Projection log: {2}",
+            expected, count, diagnostics?.Invoke() ?? "(not captured)");
     }
 
     private static string UnavailableConnection(string validConnection)
