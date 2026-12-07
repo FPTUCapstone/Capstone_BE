@@ -747,6 +747,21 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             PaymentErrorCodes.PaymentReconciliationRequired => StatusCodes.Status409Conflict,
             PaymentErrorCodes.PaymentCallbackInvalid => StatusCodes.Status400BadRequest,
 
+            TripMate.Application.Features.Traveler.Invoices.Common.InvoiceErrorCodes.Unauthorized =>
+                StatusCodes.Status401Unauthorized,
+            TripMate.Application.Features.Traveler.Invoices.Common.InvoiceErrorCodes.Forbidden =>
+                StatusCodes.Status403Forbidden,
+            TripMate.Application.Features.Traveler.Invoices.Common.InvoiceErrorCodes.NotFound =>
+                StatusCodes.Status404NotFound,
+            TripMate.Application.Features.Traveler.Invoices.Common.InvoiceErrorCodes.NotAvailable =>
+                StatusCodes.Status409Conflict,
+            TripMate.Application.Features.Traveler.Invoices.Common.InvoiceErrorCodes.RecipientEmailMissing =>
+                StatusCodes.Status422UnprocessableEntity,
+            TripMate.Application.Features.Traveler.Invoices.Common.InvoiceErrorCodes.EmailCooldown =>
+                StatusCodes.Status429TooManyRequests,
+            TripMate.Application.Features.Traveler.Invoices.Common.InvoiceErrorCodes.EmailDeliveryFailed =>
+                StatusCodes.Status503ServiceUnavailable,
+
             TripMate.Application.Features.Operator.PaymentChannels.Common.PaymentChannelErrorCodes.Forbidden =>
                 StatusCodes.Status403Forbidden,
             TripMate.Application.Features.Operator.PaymentChannels.Common.PaymentChannelErrorCodes.NotFound =>
