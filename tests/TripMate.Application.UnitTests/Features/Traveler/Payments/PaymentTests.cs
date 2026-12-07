@@ -1366,6 +1366,135 @@ public sealed class PaymentTests
         audit.Result.Should().Be(AuditOutcome.Failure);
     }
 
+    [Fact]
+    public async Task Success_AutoCreatesTourTravelGroup_WithOperatorAsHostAndEnrollsTraveler()
+    {
+        await using var db = CreateDbContext();
+        SeedBookableTourWithStops(db, scheduleId: 101, departureStartUtc: Now);
+        var tour = db.Tours.Local.Single();
+        typeof(Tour).GetProperty(nameof(Tour.Title))!.SetValue(tour, "Tour Bà Nà Hills 1 Ngày");
+        var (travelerId, booking) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        var tx = PaymentTransaction.Create(booking.Id, PaymentGateway.Mock, booking.TotalAmount, 88891, Now);
+        db.PaymentTransactions.Add(tx);
+        await db.SaveChangesAsync();
+
+        var result = await CompleteAsync(new PaymentCompletionProcessor(db, new FixedClock(Now)), tx.Id,
+            PaymentTransactionStatus.Success, booking.TotalAmount);
+
+        result.IsSuccess.Should().BeTrue();
+        var group = await db.TravelGroups.Include(g => g.GroupMembers).SingleAsync();
+        group.Name.Should().Be("Tour Bà Nà Hills 1 Ngày (18/10/2026)");
+        group.HostUserId.Should().Be(7L);
+        group.Status.Should().Be(TravelGroupStatus.Active);
+        group.GroupMembers.Should().HaveCount(2);
+        group.GroupMembers.Select(m => (m.UserId, m.Status))
+            .Should().BeEquivalentTo([(7L, GroupMemberStatus.Active), (travelerId, GroupMemberStatus.Active)]);
+    }
+
+    [Fact]
+    public async Task Success_SecondTravelerOnSameDeparture_ReusesExistingTourGroupAndEnrollsMember()
+    {
+        await using var db = CreateDbContext();
+        SeedBookableTourWithStops(db, scheduleId: 101, departureStartUtc: Now);
+        var tour = db.Tours.Local.Single();
+        typeof(Tour).GetProperty(nameof(Tour.Title))!.SetValue(tour, "Tour Hội An Đêm");
+        var (travelerOneId, bookingOne) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        var txOne = PaymentTransaction.Create(bookingOne.Id, PaymentGateway.Mock, bookingOne.TotalAmount, 88892, Now);
+        db.PaymentTransactions.Add(txOne);
+
+        const long travelerTwoId = 99;
+        db.Users.Add(new User
+        {
+            Id = travelerTwoId,
+            Email = "traveler2@test.local",
+            FullName = "Second Traveler",
+            Role = UserRole.Traveler,
+            Status = AccountStatus.Active,
+        });
+        var bookingTwo = Booking.Create(
+            bookingCode: "BK-20261018-00002",
+            travelerUserId: travelerTwoId,
+            tourScheduleId: 101,
+            voucherId: null,
+            unitPrice: 2_500_000m,
+            discountAmount: 0m,
+            totalAmount: 2_500_000m,
+            participants: [BookingParticipant.Create("Second Adult", ParticipantType.Adult, null, null, null, null, null)],
+            bookedAtUtc: Now,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        db.Bookings.Add(bookingTwo);
+        await db.SaveChangesAsync();
+
+        var txTwo = PaymentTransaction.Create(bookingTwo.Id, PaymentGateway.Mock, bookingTwo.TotalAmount, 88893, Now);
+        db.PaymentTransactions.Add(txTwo);
+        await db.SaveChangesAsync();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        (await CompleteAsync(processor, txOne.Id, PaymentTransactionStatus.Success, bookingOne.TotalAmount)).IsSuccess.Should().BeTrue();
+        (await CompleteAsync(processor, txTwo.Id, PaymentTransactionStatus.Success, bookingTwo.TotalAmount)).IsSuccess.Should().BeTrue();
+
+        var groups = await db.TravelGroups.Include(g => g.GroupMembers).ToListAsync();
+        groups.Should().HaveCount(1);
+        groups[0].Name.Should().Be("Tour Hội An Đêm (18/10/2026)");
+        groups[0].HostUserId.Should().Be(7L);
+        groups[0].GroupMembers.Select(m => (m.UserId, m.Status))
+            .Should().BeEquivalentTo([
+                (7L, GroupMemberStatus.Active),
+                (travelerOneId, GroupMemberStatus.Active),
+                (travelerTwoId, GroupMemberStatus.Active),
+            ]);
+    }
+
+    [Fact]
+    public async Task Success_DifferentDepartureDatesOnSameTour_CreatesDistinctNamedGroups()
+    {
+        await using var db = CreateDbContext();
+        SeedBookableTourWithStops(db, scheduleId: 101, departureStartUtc: Now);
+        var tour = db.Tours.Local.Single();
+        typeof(Tour).GetProperty(nameof(Tour.Title))!.SetValue(tour, "Tour Hội An Đêm");
+        var secondDepartureStart = Now.AddDays(7);
+        var secondSchedule = TourSchedule.Create(secondDepartureStart, secondDepartureStart.AddHours(8),
+            "Hoi An Gate", 10, Now);
+        typeof(TourSchedule).GetProperty(nameof(TourSchedule.Id))!.SetValue(secondSchedule, 102L);
+        typeof(TourSchedule).GetProperty(nameof(TourSchedule.TourId))!.SetValue(secondSchedule, tour.Id);
+        typeof(TourSchedule).GetProperty(nameof(TourSchedule.Tour))!.SetValue(secondSchedule, tour);
+        db.TourSchedules.Add(secondSchedule);
+
+        var (travelerOneId, bookingOne) = await SeedBookingAsync(db, BookingStatus.PendingPayment, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        var bookingTwo = Booking.Create(
+            bookingCode: "BK-20261018-00003",
+            travelerUserId: travelerOneId,
+            tourScheduleId: 102,
+            voucherId: null,
+            unitPrice: 2_500_000m,
+            discountAmount: 0m,
+            totalAmount: 2_500_000m,
+            participants: [BookingParticipant.Create("First Adult", ParticipantType.Adult, null, null, null, null, null)],
+            bookedAtUtc: Now,
+            paymentExpiresAtUtc: Now.AddMinutes(15));
+        db.Bookings.Add(bookingTwo);
+        await db.SaveChangesAsync();
+
+        var txOne = PaymentTransaction.Create(bookingOne.Id, PaymentGateway.Mock, bookingOne.TotalAmount, 88894, Now);
+        var txTwo = PaymentTransaction.Create(bookingTwo.Id, PaymentGateway.Mock, bookingTwo.TotalAmount, 88895, Now);
+        db.PaymentTransactions.AddRange(txOne, txTwo);
+        await db.SaveChangesAsync();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        (await CompleteAsync(processor, txOne.Id, PaymentTransactionStatus.Success, bookingOne.TotalAmount)).IsSuccess.Should().BeTrue();
+        (await CompleteAsync(processor, txTwo.Id, PaymentTransactionStatus.Success, bookingTwo.TotalAmount)).IsSuccess.Should().BeTrue();
+
+        var groups = await db.TravelGroups.OrderBy(g => g.Name).ToListAsync();
+        groups.Should().HaveCount(2);
+        groups.Select(g => g.Name).Should().BeEquivalentTo([
+            "Tour Hội An Đêm (18/10/2026)",
+            "Tour Hội An Đêm (25/10/2026)",
+        ]);
+    }
+
     private static Task<Result<PaymentCompletionResult>> CompleteAsync(PaymentCompletionProcessor processor,
         long transactionId, PaymentTransactionStatus outcome, decimal amount) =>
         processor.CompleteAsync(transactionId, orderCode: null, outcome, gatewayRef: "REF", rawResponse: "raw",
