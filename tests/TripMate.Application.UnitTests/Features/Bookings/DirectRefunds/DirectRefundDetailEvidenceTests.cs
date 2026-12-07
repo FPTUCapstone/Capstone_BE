@@ -15,6 +15,42 @@ public sealed class DirectRefundDetailEvidenceTests
     private static readonly DateTimeOffset Now = new(2026, 11, 27, 0, 0, 0, TimeSpan.Zero);
 
     [Theory]
+    [InlineData("TourOperator", 30, false, true)]
+    [InlineData("TourOperator", 30, true, false)]
+    [InlineData("Traveler", 10, false, false)]
+    [InlineData("Administrator", 1, false, false)]
+    [InlineData("Staff", 1, false, false)]
+    public async Task FullAccountNumberIsOnlyReturnedToAssignedOperatorAwaitingTransfer(
+        string role, long userId, bool reported, bool canSeeFullNumber)
+    {
+        await using var db = CreateDb();
+        var tour = (Tour)Activator.CreateInstance(typeof(Tour), true)!;
+        typeof(Tour).GetProperty(nameof(Tour.OperatorUserId))!.SetValue(tour, 30L);
+        db.Tours.Add(tour);
+        await db.SaveChangesAsync();
+        var schedule = TourSchedule.Create(Now.AddDays(1), Now.AddDays(2), "Meeting", 10, Now);
+        typeof(TourSchedule).GetProperty(nameof(TourSchedule.TourId))!.SetValue(schedule, tour.Id);
+        db.TourSchedules.Add(schedule);
+        await db.SaveChangesAsync();
+        var booking = Booking.Create(10, schedule.Id, 1, 10000, BookingStatus.Confirmed, PaymentStatus.Paid);
+        db.Bookings.Add(booking);
+        await db.SaveChangesAsync();
+        var refund = DirectRefundCase.Create(booking.Id, DirectRefundCase.SourcePolicyCancellation, 10000, 10000, Now);
+        refund.ConfirmRecipient("VCB", "0123456789", "Traveler", Now);
+        if (reported)
+            refund.MarkTransferReported(Now);
+        db.Set<DirectRefundCase>().Add(refund);
+        await db.SaveChangesAsync();
+
+        var handler = new GetDirectRefundCaseQueryHandler(db, new FakeCurrentUserService { UserId = userId, Role = role });
+        var result = await handler.Handle(new(refund.Id), default);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("******6789", result.Value!.RecipientAccountNumberMasked);
+        Assert.Equal(canSeeFullNumber ? "0123456789" : null, result.Value.RecipientAccountNumber);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RetainsTransferWhenReopenedOrCompleted(bool completed)

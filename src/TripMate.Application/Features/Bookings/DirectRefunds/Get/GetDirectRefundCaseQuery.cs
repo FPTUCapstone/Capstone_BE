@@ -47,7 +47,8 @@ public sealed record DirectRefundCaseResponse(
     string RowVersion,
     string? DisputeResolution,
     string? DisputeResolutionReason,
-    DateTimeOffset? DisputeResolvedAtUtc);
+    DateTimeOffset? DisputeResolvedAtUtc,
+    string? RecipientAccountNumber = null);
 
 public sealed class GetDirectRefundCaseQueryHandler(
     IApplicationDbContext dbContext,
@@ -117,7 +118,10 @@ public sealed class GetDirectRefundCaseQueryHandler(
             Convert.ToBase64String(directCase.RowVersion),
             directCase.DisputeResolution,
             directCase.DisputeResolutionReason,
-            directCase.DisputeResolvedAtUtc));
+            directCase.DisputeResolvedAtUtc,
+            isOperator && directCase.Status == DirectRefundCase.StatusAwaitingTransfer
+                ? directCase.RecipientAccountNumber
+                : null));
     }
 
     private async Task<DirectRefundTransferSummary?> BuildPendingTransferAsync(
