@@ -53,6 +53,9 @@ public sealed class CreateSchedulingRequestCommandValidator
             .When(command => command.EndPoiId.HasValue);
         RuleFor(command => command.TransportMode).IsInEnum();
         RuleFor(command => command.RestPreference).IsInEnum();
+        RuleFor(command => command.StartLocationName)
+            .Must(name => name is null || name.Trim().Length <= SchedulingRequest.StartLocationNameMaxLength)
+            .WithMessage($"Start location name must not exceed {SchedulingRequest.StartLocationNameMaxLength} characters.");
     }
 
     private bool NotInPast(string? timeZoneId, DateTimeOffset startAt)

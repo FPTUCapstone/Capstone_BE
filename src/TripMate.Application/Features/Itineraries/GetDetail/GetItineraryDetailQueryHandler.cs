@@ -110,9 +110,9 @@ public sealed class GetItineraryDetailQueryHandler(
             return response;
         }
 
-        var start = new ItineraryLocationDto(request.StartLatitude, request.StartLongitude, null);
+        var start = new ItineraryLocationDto(request.StartLatitude, request.StartLongitude, null, request.StartLocationName);
         var end = endPoi is not null
-            ? new ItineraryLocationDto(endPoi.Latitude, endPoi.Longitude, endPoi.Address)
+            ? new ItineraryLocationDto(endPoi.Latitude, endPoi.Longitude, endPoi.Address, endPoi.Name)
             : start;
         return response with
         {
@@ -120,6 +120,8 @@ public sealed class GetItineraryDetailQueryHandler(
             StartLocation = start,
             EndLocation = end,
             BudgetVnd = request.BudgetVnd,
+            InitialLeg = ItineraryBoundaryLegDto.From(itinerary.InitialBoundaryLeg, request.TransportMode),
+            ReturnLeg = ItineraryBoundaryLegDto.From(itinerary.ReturnBoundaryLeg, request.TransportMode),
         };
     }
 

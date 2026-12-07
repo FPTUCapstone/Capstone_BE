@@ -1,3 +1,4 @@
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Scheduling.Common;
@@ -10,7 +11,9 @@ public sealed record SchedulingResponseDto(
     decimal TotalEstimatedCost,
     int TotalDurationMinutes,
     IReadOnlyCollection<SchedulingItemDto> Items,
-    SchedulingProvenanceDto? Provenance = null)
+    SchedulingProvenanceDto? Provenance = null,
+    ItineraryBoundaryLegDto? InitialLeg = null,
+    ItineraryBoundaryLegDto? ReturnLeg = null)
 {
     /// <summary>
     /// True when the items carry template sentences and the AI explanation is being written in the background

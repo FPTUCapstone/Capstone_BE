@@ -138,7 +138,63 @@ public sealed class GetItineraryDetailQueryHandlerTests
         var response = GetItineraryDetailQueryHandler.ToResponse(itinerary, true, request, endPoi);
 
         response.EndLocation.Should().Be(
-            new ItineraryLocationDto(16.069967m, 108.246066m, "Công viên Biển Đông, Phước Mỹ, Đà Nẵng"));
+            new ItineraryLocationDto(16.069967m, 108.246066m, "Công viên Biển Đông, Phước Mỹ, Đà Nẵng", "My Khe Beach"));
+    }
+
+    [Fact]
+    public async Task ToResponse_ReturnsBoundaryLegsAndLocationNames_KeepingItem0PreviousNull()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var stop1 = PointOfInterest.Create(
+            PoiCategory.Create("Culture", null), "Công Viên Mỹ Khê", 16.06m, 108.24m, 1, StartAtUtc, "Võ Nguyên Giáp");
+        var endPoi = PointOfInterest.Create(
+            PoiCategory.Create("Beach", null), "Bãi biển Mỹ Khê", 16.07m, 108.25m, 1, StartAtUtc, "Phước Mỹ, Đà Nẵng");
+        dbContext.PointsOfInterest.AddRange(stop1, endPoi);
+        await dbContext.SaveChangesAsync();
+
+        var roundTripRequest = CreateRequest(TransportMode.Motorbike, endPoiId: null, startLocationName: "Chợ Cồn");
+        var roundTripItinerary = Itinerary.CreateCspGenerated(roundTripRequest, "Round Trip", StartAtUtc, StartAtUtc.AddHours(3));
+        roundTripItinerary.RecordBoundaryLegs(12, 4_200, 15, 5_100);
+        roundTripItinerary.AddItem(ItineraryItem.CreateVisit(
+            1, stop1.Id, StartAtUtc.AddMinutes(22), StartAtUtc.AddMinutes(82), false, 0m, "Suggested"));
+        dbContext.Itineraries.Add(roundTripItinerary);
+        await dbContext.SaveChangesAsync();
+
+        var roundTrip = GetItineraryDetailQueryHandler.ToResponse(roundTripItinerary, true, roundTripRequest, endPoi: null);
+
+        roundTrip.StartLocation.Should().Be(new ItineraryLocationDto(16.0544m, 108.2022m, null, "Chợ Cồn"));
+        roundTrip.EndLocation.Should().Be(new ItineraryLocationDto(16.0544m, 108.2022m, null, "Chợ Cồn"));
+        roundTrip.InitialLeg.Should().Be(new ItineraryBoundaryLegDto(12, 4_200, TransportMode.Motorbike));
+        roundTrip.ReturnLeg.Should().Be(new ItineraryBoundaryLegDto(15, 5_100, TransportMode.Motorbike));
+        roundTrip.Items.ElementAt(0).TravelDurationFromPreviousMinutes.Should().BeNull();
+        roundTrip.Items.ElementAt(0).TravelDistanceFromPreviousMeters.Should().BeNull();
+        roundTrip.Items.ElementAt(0).TransportModeFromPrevious.Should().BeNull();
+
+        var oneWayRequest = CreateRequest(TransportMode.Car, endPoiId: endPoi.Id, startLocationName: "Chợ Cồn");
+        var oneWayItinerary = Itinerary.CreateCspGenerated(oneWayRequest, "One Way", StartAtUtc, StartAtUtc.AddHours(3));
+        oneWayItinerary.RecordBoundaryLegs(10, 3_500, 8, null);
+
+        var oneWay = GetItineraryDetailQueryHandler.ToResponse(oneWayItinerary, true, oneWayRequest, endPoi);
+        oneWay.StartLocation.Should().Be(new ItineraryLocationDto(16.0544m, 108.2022m, null, "Chợ Cồn"));
+        oneWay.EndLocation.Should().Be(new ItineraryLocationDto(16.07m, 108.25m, "Phước Mỹ, Đà Nẵng", "Bãi biển Mỹ Khê"));
+        oneWay.InitialLeg.Should().Be(new ItineraryBoundaryLegDto(10, 3_500, TransportMode.Car));
+        oneWay.ReturnLeg.Should().Be(new ItineraryBoundaryLegDto(8, null, TransportMode.Car));
+    }
+
+    [Fact]
+    public void ToResponse_WhenBoundaryLegsAreNull_ReturnsNullInitialAndReturnLegs()
+    {
+        var request = CreateRequest(TransportMode.Motorbike, endPoiId: null);
+        var legacy = Itinerary.CreateManual(1, "Legacy", Itinerary.ActiveStatus, StartAtUtc);
+
+        var withRequest = GetItineraryDetailQueryHandler.ToResponse(legacy, true, request, endPoi: null);
+        var withoutRequest = GetItineraryDetailQueryHandler.ToResponse(legacy, true, 0);
+
+        withRequest.InitialLeg.Should().BeNull();
+        withRequest.ReturnLeg.Should().BeNull();
+        withRequest.StartLocation!.Name.Should().BeNull();
+        withoutRequest.InitialLeg.Should().BeNull();
+        withoutRequest.ReturnLeg.Should().BeNull();
     }
 
     [Fact]
@@ -160,7 +216,10 @@ public sealed class GetItineraryDetailQueryHandlerTests
         response.Items.Single().Address.Should().Be("02 2 Tháng 9, Hải Châu");
     }
 
-    private static SchedulingRequest CreateRequest(TransportMode transportMode, long? endPoiId) =>
+    private static SchedulingRequest CreateRequest(
+        TransportMode transportMode,
+        long? endPoiId,
+        string? startLocationName = null) =>
         SchedulingRequest.Create(
             42,
             Guid.NewGuid(),
@@ -179,7 +238,8 @@ public sealed class GetItineraryDetailQueryHandlerTests
             800_000m,
             "[]",
             RestPreference.None,
-            StartAtUtc.AddHours(-1));
+            StartAtUtc.AddHours(-1),
+            startLocationName);
 
     [Fact]
     public async Task ToResponse_DerivesCostKindFromTheStopCategory()

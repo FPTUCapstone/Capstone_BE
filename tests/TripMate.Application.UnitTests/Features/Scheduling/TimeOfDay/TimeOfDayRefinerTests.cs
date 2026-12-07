@@ -186,6 +186,30 @@ public sealed class TimeOfDayRefinerTests
         VisitIds(refined).Should().Equal(MuseumId, MountainId);
     }
 
+    [Fact]
+    public async Task RefineAsync_RecomputesBoundaryLegsWhenReordered_AndPreservesWhenKept()
+    {
+        var input = Input(museumToMountainMinutes: 15, extraForMorningOrder: 10);
+        var original = await PlanAsync(input, MuseumId, MountainId);
+        // Original order: Museum (1) then Mountain (2)
+        // Start->Museum = 5 min, Mountain->End = 5 min
+        original.InitialLeg.Should().Be(new GeneratedBoundaryLeg(5, null, TransportMode.Motorbike));
+        original.ReturnLeg.Should().Be(new GeneratedBoundaryLeg(5, null, TransportMode.Motorbike));
+
+        var reordered = await Refiner().RefineAsync(input, original, Traits, CancellationToken.None);
+        // Reordered: Mountain (2) then Museum (1)
+        // Start->Mountain = 5 + 10 = 15 min, Museum->End = 5 min
+        VisitIds(reordered).Should().Equal(MountainId, MuseumId);
+        reordered.InitialLeg.Should().Be(new GeneratedBoundaryLeg(15, null, TransportMode.Motorbike));
+        reordered.ReturnLeg.Should().Be(new GeneratedBoundaryLeg(5, null, TransportMode.Motorbike));
+
+        var lockedOriginal = original with { ModelObjective = 9_500L };
+        var kept = await Refiner().RefineAsync(input, lockedOriginal, Traits, CancellationToken.None);
+        VisitIds(kept).Should().Equal(MuseumId, MountainId);
+        kept.InitialLeg.Should().Be(original.InitialLeg);
+        kept.ReturnLeg.Should().Be(original.ReturnLeg);
+    }
+
     private static TimeOfDayRefiner Refiner(bool enabled = true) =>
         new(new SkewedProvider(), null, new TimeOfDayOptions { Enabled = enabled, MaxExtraMinutes = 15 });
 

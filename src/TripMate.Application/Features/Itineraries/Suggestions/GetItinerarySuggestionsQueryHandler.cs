@@ -310,7 +310,11 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         var plan = evaluation?.Plan;
         var planItems = plan?.Items.OrderBy(item => item.SequenceNo).ToArray() ?? [];
         var index = Array.FindIndex(planItems, item => item.PointOfInterestId == poi.Id);
-        var roadMeters = index > 0 ? planItems[index - 1].TravelDistanceToNextMeters : null;
+        var roadMeters = index > 0
+            ? planItems[index - 1].TravelDistanceToNextMeters
+            : index == 0
+                ? plan?.InitialLeg?.DistanceMeters
+                : null;
         var infeasibility = evaluation?.Infeasibility;
         // The diagnosis names the FIRST stop that breaks; it may be a later stop this suggestion pushes back.
         var breaksAtThisPlace = infeasibility?.PoiId == poi.Id;

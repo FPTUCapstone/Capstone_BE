@@ -1379,6 +1379,106 @@ public sealed class ItineraryVersionServiceTests
         result.Value.Items.Single(item => item.PoiId == quiet.Id).Tripadvisor!.HasRecentReviews.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task CreateRegeneratedVersion_RecordsBoundaryLegsOnSuccessor()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42);
+        var current = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Current museum", visitMinutes: 300);
+        var other = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Other park", visitMinutes: 300);
+        var original = await AddItineraryAsync(dbContext, request, current.Id);
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider())
+            .CreateRegeneratedVersionAsync(original, request, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.InitialTravelDurationMinutes.Should().Be(10);
+        result.Value.InitialTravelDistanceMeters.Should().Be(4000);
+        result.Value.ReturnTravelDurationMinutes.Should().Be(10);
+        result.Value.ReturnTravelDistanceMeters.Should().Be(4000);
+    }
+
+    [Fact]
+    public async Task CreateAdjustedVersion_RecordsRecomputedBoundaryLegsOnSuccessor()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42);
+        var stop1 = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Stop 1", 16.0480m, 108.2070m);
+        var stop2 = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Stop 2", 16.0500m, 108.2090m);
+        var original = await AddItineraryAsync(dbContext, request, stop1.Id, stop2.Id);
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider())
+            .CreateAdjustedVersionAsync(original, request, [stop2.Id, stop1.Id], CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.InitialTravelDurationMinutes.Should().Be(10);
+        result.Value.InitialTravelDistanceMeters.Should().Be(4000);
+        result.Value.ReturnTravelDurationMinutes.Should().Be(10);
+        result.Value.ReturnTravelDistanceMeters.Should().Be(4000);
+    }
+
+    [Theory]
+    [InlineData("reorder", 7, 3)]
+    [InlineData("remove-first", 7, 7)]
+    [InlineData("replace-first", 5, 7)]
+    public async Task CreateAdjustedVersion_RecomputesBoundaryLegsFromTheNewFirstAndLastStop(
+        string change,
+        int expectedInitialMinutes,
+        int expectedReturnMinutes)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42);
+        var stop1 = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Stop 1", 16.0480m, 108.2070m);
+        var stop2 = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Stop 2", 16.0500m, 108.2090m);
+        var stop3 = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Stop 3", 16.0510m, 108.2100m);
+        var original = await AddItineraryAsync(dbContext, request, stop1.Id, stop2.Id);
+        // Stale values prove the successor is recomputed, not copied from the source.
+        original.RecordBoundaryLegs(99, 99_000, 99, 99_000);
+        await dbContext.SaveChangesAsync();
+        // Boundary leg minutes = the weight of the stop it touches (stop1 = 3, stop2 = 7, stop3 = 5).
+        var provider = new PerStopLegProvider(new Dictionary<long, int>
+        {
+            [stop1.Id] = 3,
+            [stop2.Id] = 7,
+            [stop3.Id] = 5,
+        });
+        long[] order = change switch
+        {
+            "reorder" => [stop2.Id, stop1.Id],
+            "remove-first" => [stop2.Id],
+            _ => [stop3.Id, stop2.Id],
+        };
+
+        var result = await new ItineraryVersionService(dbContext, provider)
+            .CreateAdjustedVersionAsync(original, request, order, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.InitialTravelDurationMinutes.Should().Be(expectedInitialMinutes);
+        result.Value.InitialTravelDistanceMeters.Should().Be(expectedInitialMinutes * 1000);
+        result.Value.ReturnTravelDurationMinutes.Should().Be(expectedReturnMinutes);
+        result.Value.ReturnTravelDistanceMeters.Should().Be(expectedReturnMinutes * 1000);
+    }
+
+    [Fact]
+    public async Task Suggestions_ReplaceFirstStop_UsesRoadDistanceFromInitialLeg()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Cham Museum");
+        var gallery = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Fine Arts Museum", 16.0480m, 108.2070m);
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42);
+        var itinerary = await AddItineraryAsync(dbContext, request, 1, museum.Id);
+
+        var result = await CreateSuggestionsHandler(dbContext).Handle(
+            new GetItinerarySuggestionsQuery(
+                itinerary.Id, 42, GetItinerarySuggestionsQuery.KindReplace, null, itinerary.Items.Single().Id),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var suggestion = result.Value.Items.Single(item => item.PoiId == gallery.Id);
+        suggestion.DistanceSource.Should().Be(SuggestionDistanceSources.Road);
+        suggestion.DistanceFromPreviousMeters.Should().Be(4000);
+    }
+
     private static GetItinerarySuggestionsQueryHandler CreateSuggestionsHandler(
         TestDbContext dbContext,
         IReadOnlyCollection<long>? locationsWithReviews = null,
@@ -1499,6 +1599,33 @@ public sealed class ItineraryVersionServiceTests
                 {
                     durations[row, column] = row == column ? 0 : 10;
                     meters[row, column] = row == column ? 0 : 4000;
+                }
+            }
+
+            return Task.FromResult(RouteDurationMatrix.Create(durations, unreachable: null, meters: meters));
+        }
+    }
+
+    /// <summary>Leg minutes = weight(from) + weight(to); the start and end points weigh 0.</summary>
+    private sealed class PerStopLegProvider(IReadOnlyDictionary<long, int> weights) : IRouteDurationProvider
+    {
+        public Task<RouteDurationMatrix> GetMatrixAsync(
+            IReadOnlyList<RoutePoint> points,
+            TransportMode transportMode,
+            CancellationToken cancellationToken)
+        {
+            int Weight(RoutePoint point) =>
+                point.PoiId is { } id && weights.TryGetValue(id, out var weight) ? weight : 0;
+
+            var durations = new int[points.Count, points.Count];
+            var meters = new int[points.Count, points.Count];
+            for (var row = 0; row < points.Count; row++)
+            {
+                for (var column = 0; column < points.Count; column++)
+                {
+                    var minutes = row == column ? 0 : Weight(points[row]) + Weight(points[column]);
+                    durations[row, column] = minutes;
+                    meters[row, column] = minutes * 1000;
                 }
             }
 

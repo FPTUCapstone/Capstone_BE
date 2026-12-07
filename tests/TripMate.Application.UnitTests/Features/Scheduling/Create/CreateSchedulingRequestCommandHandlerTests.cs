@@ -35,6 +35,35 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         UtcNow = new DateTimeOffset(2026, 10, 20, 1, 0, 0, TimeSpan.Zero),
     };
 
+    [Fact]
+    public void ComputeRequestHash_WhenStartLocationNameIsOmittedOrWhitespace_MatchesPinnedLegacySha256()
+    {
+        // Pinned SHA-256 of the pre-ADR-0007 canonical payload (origin/develop, before StartLocationName existed):
+        // "2026-10-20T01:00:00.0000000+00:00|Asia/Ho_Chi_Minh|16.0544|108.2022|16.0471|108.2068||True|480|Motorbike|10|500000|2,5|Auto"
+        const string pinnedLegacyHash = "e7ef04a843daaba759211053aa2aa797ca45742113fa19e9cbaf075c876990f8";
+
+        var legacyCommand = CreateCommand(Guid.Parse("11111111-1111-1111-1111-111111111111")) with
+        {
+            BudgetVnd = 500_000m,
+            MandatoryPoiIds = [5L, 2L],
+            RestPreference = RestPreference.Auto,
+            StartLocationName = null,
+        };
+
+        var omittedHash = CreateSchedulingRequestCommandHandler.ComputeRequestHash(legacyCommand);
+        var whitespaceHash = CreateSchedulingRequestCommandHandler.ComputeRequestHash(
+            legacyCommand with { StartLocationName = "   \t  " });
+        var namedHash = CreateSchedulingRequestCommandHandler.ComputeRequestHash(
+            legacyCommand with { StartLocationName = "Chợ Cồn" });
+        var paddedNamedHash = CreateSchedulingRequestCommandHandler.ComputeRequestHash(
+            legacyCommand with { StartLocationName = "  Chợ Cồn  " });
+
+        omittedHash.Should().Be(pinnedLegacyHash);
+        whitespaceHash.Should().Be(pinnedLegacyHash);
+        namedHash.Should().NotBe(pinnedLegacyHash);
+        paddedNamedHash.Should().Be(namedHash);
+    }
+
     [Theory]
     [InlineData(1, true)]
     [InlineData(2, true)]

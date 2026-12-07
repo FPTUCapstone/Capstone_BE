@@ -378,6 +378,73 @@ public class ItineraryGenerationServiceWeightedUtilityTests
         visits.Single(item => item.PointOfInterestId == 2).RecommendationReason.Should().StartWith(optionalReasonPrefix);
     }
 
+    [Fact]
+    public async Task GenerationService_RealCspPath_PopulatesInitialAndReturnBoundaryLegs()
+    {
+        var (input, weightedInputs, _) = CreateFixture();
+        // Points: 0=Start, 1=Museum(Id=1), 2=NaturePark(Id=2), 3=End
+        var minutes = new int[,]
+        {
+            { 0, 11, 24, 0 },
+            { 12, 0, 8, 19 },
+            { 25, 9, 0, 14 },
+            { 0, 18, 15, 0 },
+        };
+        var meters = new int[,]
+        {
+            { 0, 3_400, 8_200, 0 },
+            { 3_600, 0, 2_500, 6_100 },
+            { 8_500, 2_700, 0, 4_750 },
+            { 0, 5_900, 4_900, 0 },
+        };
+        var routeProvider = new CustomMatrixRouteDurationProvider(minutes, meters);
+        var options = new SchedulingGenerationOptions
+        {
+            EnableOptionalRouteOptimization = true,
+            SolverMode = SchedulingSolverMode.Csp,
+            Csp = new CspOptions
+            {
+                Mode = ObjectiveMode.WeightedUtility,
+                MaxNodes = 50_000,
+                TimeLimitMilliseconds = 5000,
+                PolishWithLocalSearch = false,
+            },
+        };
+
+        var service = new ItineraryGenerationService(routeProvider, options);
+        GeneratedItineraryPlan? plan = null;
+        var activity = await RecordSolverOutcome(async () =>
+        {
+            var result = await service.GenerateAsync(input, weightedInputs, CancellationToken.None);
+            result.IsSuccess.Should().BeTrue();
+            plan = result.Value;
+        });
+
+        activity.GetTagItem("solver.outcome").Should().Be(SchedulingSolverOutcomes.Csp);
+        plan.Should().NotBeNull();
+        var orderedItems = plan!.Items.OrderBy(item => item.SequenceNo).ToArray();
+        var firstPoiIndex = (int)orderedItems[0].PointOfInterestId!.Value;
+        var lastPoiIndex = (int)orderedItems[^1].PointOfInterestId!.Value;
+        plan.InitialLeg.Should().Be(new GeneratedBoundaryLeg(
+            minutes[0, firstPoiIndex],
+            meters[0, firstPoiIndex],
+            input.TransportMode));
+        plan.ReturnLeg.Should().Be(new GeneratedBoundaryLeg(
+            minutes[lastPoiIndex, 3],
+            meters[lastPoiIndex, 3],
+            input.TransportMode));
+        orderedItems[^1].TravelDurationToNextMinutes.Should().BeNull();
+    }
+
+    private sealed class CustomMatrixRouteDurationProvider(int[,] minutes, int[,] meters) : IRouteDurationProvider
+    {
+        public Task<RouteDurationMatrix> GetMatrixAsync(
+            IReadOnlyList<RoutePoint> points,
+            TransportMode transportMode,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(RouteDurationMatrix.Create(minutes, unreachable: null, meters: meters));
+    }
+
     private sealed class FixedRouteDurationProvider(int minutes) : IRouteDurationProvider
     {
         public Task<RouteDurationMatrix> GetMatrixAsync(

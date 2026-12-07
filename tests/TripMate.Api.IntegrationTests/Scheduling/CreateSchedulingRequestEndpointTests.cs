@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 using FluentAssertions;
@@ -79,6 +80,57 @@ public sealed class CreateSchedulingRequestEndpointTests
     }
 
     [Fact]
+    public async Task Post_WithStartLocationName_PersistsNameAndBoundaryLegs_AndReplaysIdentically()
+    {
+        using var factory = CreateFactory();
+        await SeedSelectablePoiAsync(factory);
+        using var client = factory.CreateAuthenticatedClient(42, UserRole.Traveler);
+        var idempotencyKey = Guid.NewGuid();
+
+        using var firstRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling-requests")
+        {
+            Content = JsonContent.Create(CreateRequestBody(startLocationName: "  Chợ Cồn  ")),
+        };
+        firstRequest.Headers.Add("Idempotency-Key", idempotencyKey.ToString());
+        using var first = await client.SendAsync(firstRequest);
+
+        using var replayRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling-requests")
+        {
+            Content = JsonContent.Create(CreateRequestBody(startLocationName: "Chợ Cồn")),
+        };
+        replayRequest.Headers.Add("Idempotency-Key", idempotencyKey.ToString());
+        using var replay = await client.SendAsync(replayRequest);
+
+        first.StatusCode.Should().Be(HttpStatusCode.Created);
+        replay.StatusCode.Should().Be(HttpStatusCode.Created);
+        var serializerOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        serializerOptions.Converters.Add(new JsonStringEnumConverter());
+        var firstPayload = await first.Content.ReadFromJsonAsync<SchedulingResponseDto>(serializerOptions);
+        var replayPayload = await replay.Content.ReadFromJsonAsync<SchedulingResponseDto>(serializerOptions);
+
+        firstPayload!.InitialLeg.Should().NotBeNull();
+        firstPayload.ReturnLeg.Should().NotBeNull();
+        firstPayload.InitialLeg!.TransportMode.Should().Be(TransportMode.Motorbike);
+        firstPayload.ReturnLeg!.TransportMode.Should().Be(TransportMode.Motorbike);
+        replayPayload.Should().BeEquivalentTo(firstPayload, options => options.WithStrictOrdering());
+
+        var persistedRequest = await factory.WithDbContextAsync(db => db.SchedulingRequests.SingleAsync());
+        persistedRequest.StartLocationName.Should().Be("Chợ Cồn");
+        var persistedItinerary = await factory.WithDbContextAsync(db => db.Itineraries.SingleAsync());
+        persistedItinerary.InitialTravelDurationMinutes.Should().Be(firstPayload.InitialLeg.DurationMinutes);
+        persistedItinerary.ReturnTravelDurationMinutes.Should().Be(firstPayload.ReturnLeg.DurationMinutes);
+
+        // Changing startLocationName with the same Idempotency-Key must conflict (409)
+        using var mismatchRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling-requests")
+        {
+            Content = JsonContent.Create(CreateRequestBody(startLocationName: "Cầu Rồng")),
+        };
+        mismatchRequest.Headers.Add("Idempotency-Key", idempotencyKey.ToString());
+        using var mismatch = await client.SendAsync(mismatchRequest);
+        mismatch.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
     public async Task Post_SameKeyWithDifferentPayload_ReturnsConflictWithoutNewRows()
     {
         using var factory = CreateFactory();
@@ -96,6 +148,85 @@ public sealed class CreateSchedulingRequestEndpointTests
         problem.RootElement.GetProperty("errorCode").GetString()
             .Should().Be(SchedulingErrorCodes.IdempotencyKeyPayloadMismatch);
         (await ReadSchedulingCountsAsync(factory)).Should().Be(countsAfterFirst);
+    }
+
+    [Fact]
+    public async Task Post_WithoutStartLocationNameAndWithWhitespace_ShareSameLegacyRequestHash()
+    {
+        using var factory = CreateFactory();
+        await SeedSelectablePoiAsync(factory);
+        using var client = factory.CreateAuthenticatedClient(42, UserRole.Traveler);
+        var idempotencyKey = Guid.NewGuid();
+
+        using var first = await SendValidRequestAsync(client, idempotencyKey);
+        using var replayWhitespace = new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling-requests")
+        {
+            Content = JsonContent.Create(CreateRequestBody(startLocationName: "   ")),
+        };
+        replayWhitespace.Headers.Add("Idempotency-Key", idempotencyKey.ToString());
+        using var replay = await client.SendAsync(replayWhitespace);
+
+        first.StatusCode.Should().Be(HttpStatusCode.Created);
+        replay.StatusCode.Should().Be(HttpStatusCode.Created);
+        var persisted = await factory.WithDbContextAsync(db => db.SchedulingRequests.SingleAsync());
+        persisted.StartLocationName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Post_WithStartLocationNameKeyOmitted_ReplaysTheLegacyRequest()
+    {
+        using var factory = CreateFactory();
+        await SeedSelectablePoiAsync(factory);
+        using var client = factory.CreateAuthenticatedClient(42, UserRole.Traveler);
+        var idempotencyKey = Guid.NewGuid();
+
+        using var first = await SendValidRequestAsync(client, idempotencyKey);
+        // A legacy client: the key is absent from the JSON, not sent as null.
+        var legacyBody = JsonSerializer.SerializeToNode(CreateRequestBody())!.AsObject();
+        legacyBody.Remove("startLocationName");
+        using var legacyRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling-requests")
+        {
+            Content = JsonContent.Create(legacyBody),
+        };
+        legacyRequest.Headers.Add("Idempotency-Key", idempotencyKey.ToString());
+        using var replay = await client.SendAsync(legacyRequest);
+
+        first.StatusCode.Should().Be(HttpStatusCode.Created);
+        replay.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await factory.WithDbContextAsync(db => db.SchedulingRequests.CountAsync())).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Get_AfterCreateWithStartLocationName_ExposesBoundaryLegsAndLocationNames()
+    {
+        using var factory = CreateFactory();
+        await SeedSelectablePoiAsync(factory);
+        using var client = factory.CreateAuthenticatedClient(42, UserRole.Traveler);
+        using var created = await client.SendAsync(new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling-requests")
+        {
+            Content = JsonContent.Create(CreateRequestBody(startLocationName: "Chợ Cồn")),
+            Headers = { { "Idempotency-Key", Guid.NewGuid().ToString() } },
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        using var createdJson = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var itineraryId = createdJson.RootElement.GetProperty("itineraryId").GetInt64();
+
+        using var response = await client.GetAsync($"/api/v1/itineraries/{itineraryId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = json.RootElement;
+        root.GetProperty("initialLeg").GetProperty("durationMinutes").GetInt32().Should().BeGreaterThanOrEqualTo(0);
+        root.GetProperty("initialLeg").GetProperty("transportMode").GetString().Should().Be("Motorbike");
+        root.GetProperty("returnLeg").GetProperty("transportMode").GetString().Should().Be("Motorbike");
+        root.GetProperty("startLocation").GetProperty("name").GetString().Should().Be("Chợ Cồn");
+        // returnToStart = true, so the end carries the start's name.
+        root.GetProperty("endLocation").GetProperty("name").GetString().Should().Be("Chợ Cồn");
+        // The Approach Leg lives on initialLeg only; the first stop keeps its "from previous" fields empty.
+        var first = root.GetProperty("items")[0];
+        first.GetProperty("travelDurationFromPreviousMinutes").ValueKind.Should().Be(JsonValueKind.Null);
+        first.GetProperty("travelDistanceFromPreviousMeters").ValueKind.Should().Be(JsonValueKind.Null);
+        first.GetProperty("transportModeFromPrevious").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]
@@ -442,7 +573,7 @@ public sealed class CreateSchedulingRequestEndpointTests
         return await client.SendAsync(request);
     }
 
-    private static object CreateRequestBody(int availableMinutes = 480) => new
+    private static object CreateRequestBody(int availableMinutes = 480, string? startLocationName = null) => new
     {
         startAt = "2026-10-20T08:00:00+07:00",
         timeZoneId = "Asia/Ho_Chi_Minh",
@@ -458,6 +589,7 @@ public sealed class CreateSchedulingRequestEndpointTests
         budgetVnd = 800000m,
         mandatoryPoiIds = Array.Empty<long>(),
         restPreference = "None",
+        startLocationName,
     };
 
     private static Task<(int SchedulingRequests, int Itineraries, int ItineraryItems)>
