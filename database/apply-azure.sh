@@ -88,7 +88,7 @@ done
 
 STATE=$(sql_query "SET NOCOUNT ON;
   IF SCHEMA_ID(N'catalog') IS NULL SELECT 'empty';
-  ELSE IF OBJECT_ID(N'dbo.Tours', N'U') IS NOT NULL SELECT 'current';
+  ELSE IF OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL SELECT 'current';
   ELSE SELECT 'stale';" | tr -d '[:space:]')
 
 case "$STATE" in
