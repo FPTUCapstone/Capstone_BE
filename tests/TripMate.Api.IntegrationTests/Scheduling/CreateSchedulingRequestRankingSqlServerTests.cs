@@ -384,6 +384,58 @@ public sealed class CreateSchedulingRequestRankingSqlServerTests
         (await ReadVisitPoiIdsAsync(database, itineraryId)).Should().Contain(candidatePoiId);
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task TravelerWithLikedFoodPoiInRadius_CompletesWithoutSnapshotMismatch()
+    {
+        await using var database = await CreateDatabaseAsync();
+        RankingSeed seed = await SeedAsync(database,
+        [
+            new PoiDefinition("Sightseeing Stop", 9m, 5m, 10_000m),
+        ]);
+        await using (var setupContext = database.CreateDbContext())
+        {
+            var now = new FixedDateTimeProvider().UtcNow;
+            var foodCategory = PoiCategory.Create("Ẩm thực", null);
+            var foodPoi = CreatePoi(
+                foodCategory,
+                $"Liked Restaurant-{Guid.NewGuid():N}",
+                CenterLatitude,
+                CenterLongitude,
+                50_000m,
+                seed.UserId,
+                now);
+            setupContext.PointsOfInterest.Add(foodPoi);
+            await setupContext.SaveChangesAsync();
+
+            await database.ExecuteNonQueryAsync($"""
+                INSERT INTO social.RecommendationBehaviorEvents (
+                    traveler_user_id, poi_id, itinerary_id, event_type,
+                    original_position, new_position, was_mandatory, source,
+                    occurred_at_utc, client_event_id)
+                VALUES (
+                    {seed.UserId}, {foodPoi.Id}, NULL, 'Like',
+                    NULL, NULL, NULL, 'Explore', SYSUTCDATETIME(), NEWID());
+                """);
+        }
+
+        var provider = new RecordingRankingProvider();
+        var routeProvider = new RecordingRouteDurationProvider();
+
+        long itineraryId = await ExecuteAsync(
+            database,
+            seed.UserId,
+            Guid.NewGuid(),
+            provider,
+            providerEnabled: false,
+            routeProvider: routeProvider,
+            availableMinutes: SingleOptionalCapacityMinutes);
+
+        routeProvider.CallCount.Should().Be(1,
+            "excluded food POIs must not cause a Prepare/Finalize behavior snapshot mismatch or unnecessary retry");
+        (await ReadVisitPoiIdsAsync(database, itineraryId)).Should().Equal(seed.OptionalPoiIds[0]);
+    }
+
     private static async Task<SqlServerTestDatabase> CreateDatabaseAsync()
     {
         SqlServerTestDatabase database = await SqlServerTestDatabase.CreateAsync();

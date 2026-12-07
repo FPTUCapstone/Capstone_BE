@@ -7,6 +7,7 @@ namespace TripMate.Api.IntegrationTests.Infrastructure;
 internal sealed class TestCommandCounterInterceptor : DbCommandInterceptor
 {
     private int _commandCount;
+    private int _maxParameterCount;
     private readonly List<string> _commandTexts = [];
     private readonly object _lock = new();
 
@@ -17,6 +18,17 @@ internal sealed class TestCommandCounterInterceptor : DbCommandInterceptor
             lock (_lock)
             {
                 return _commandCount;
+            }
+        }
+    }
+
+    public int MaxParameterCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _maxParameterCount;
             }
         }
     }
@@ -37,6 +49,7 @@ internal sealed class TestCommandCounterInterceptor : DbCommandInterceptor
         lock (_lock)
         {
             _commandCount = 0;
+            _maxParameterCount = 0;
             _commandTexts.Clear();
         }
     }
@@ -46,6 +59,11 @@ internal sealed class TestCommandCounterInterceptor : DbCommandInterceptor
         lock (_lock)
         {
             _commandCount++;
+            if (command.Parameters.Count > _maxParameterCount)
+            {
+                _maxParameterCount = command.Parameters.Count;
+            }
+
             _commandTexts.Add(command.CommandText);
         }
     }

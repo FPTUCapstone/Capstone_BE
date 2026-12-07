@@ -526,7 +526,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 cancellationToken);
         var snapshotBehaviorAggregation = frozenRanking is null
             ? ranking.BehaviorAggregation
-            : await LoadBehaviorAggregationAsync(canonical, activePois, cancellationToken);
+            : await LoadBehaviorAggregationAsync(canonical, activePois, accommodationPoiIds, cancellationToken);
         funnel.RecordStageDuration(
             CandidatePoolFunnelDimensions.StageRanking,
             Stopwatch.GetElapsedTime(rankingStartedAt));
@@ -703,10 +703,14 @@ public sealed class CreateSchedulingRequestCommandHandler(
             var activePois = await LoadRelevantActivePoisAsync(
                 canonical,
                 transactionCancellationToken);
+            var accommodationPoiIds = await PlanningPoiEligibility.AccommodationPoiIdsAsync(
+                dbContext,
+                transactionCancellationToken);
             long observationStartedAt = Stopwatch.GetTimestamp();
             var mandatoryIds = canonical.MandatoryPoiIds.ToHashSet();
             HashSet<long> authoritativeValidIds = activePois
                 .Where(PlanningPoiEligibility.IsPlanningReady)
+                .Where(poi => PlanningPoiEligibility.IsAutoSchedulable(poi, accommodationPoiIds))
                 .Where(poi => GeoDistance.EquirectangularKilometers(
                     canonical.ExplorationLatitude,
                     canonical.ExplorationLongitude,
@@ -727,6 +731,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 behaviorAggregation = await LoadBehaviorAggregationAsync(
                     canonical,
                     activePois,
+                    accommodationPoiIds,
                     transactionCancellationToken);
             }
 
@@ -934,11 +939,13 @@ public sealed class CreateSchedulingRequestCommandHandler(
     private async Task<PersonalBehaviorAggregation> LoadBehaviorAggregationAsync(
         CanonicalSchedulingRequest canonical,
         IReadOnlyCollection<PointOfInterest> activePois,
+        IReadOnlySet<long> accommodationPoiIds,
         CancellationToken cancellationToken)
     {
         var mandatoryIds = canonical.MandatoryPoiIds.ToHashSet();
         var behaviorCandidates = activePois
             .Where(PlanningPoiEligibility.IsPlanningReady)
+            .Where(poi => PlanningPoiEligibility.IsAutoSchedulable(poi, accommodationPoiIds))
             .Where(poi => GeoDistance.EquirectangularKilometers(
                 canonical.ExplorationLatitude,
                 canonical.ExplorationLongitude,
