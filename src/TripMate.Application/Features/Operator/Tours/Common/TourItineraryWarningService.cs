@@ -8,6 +8,10 @@ using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Operator.Tours.Common;
 
+public sealed record TourItineraryEvaluationResult(
+    IReadOnlyList<OperatorTourWarningDto> Warnings,
+    IReadOnlyList<TourItineraryLegDto> Legs);
+
 public sealed class TourItineraryWarningService(
     IApplicationDbContext dbContext,
     IRouteDurationProvider? routeDurationProvider = null,
@@ -86,11 +90,18 @@ public sealed class TourItineraryWarningService(
         IReadOnlyList<TourItineraryItemFact> items,
         DateOnly? firstDepartureLocalDate,
         TransportMode? tourTransportMode,
+        CancellationToken cancellationToken) =>
+        (await EvaluateWithLegsAsync(items, firstDepartureLocalDate, tourTransportMode, cancellationToken)).Warnings;
+
+    public async Task<TourItineraryEvaluationResult> EvaluateWithLegsAsync(
+        IReadOnlyList<TourItineraryItemFact> items,
+        DateOnly? firstDepartureLocalDate,
+        TransportMode? tourTransportMode,
         CancellationToken cancellationToken)
     {
         if (items.Count == 0)
         {
-            return [];
+            return new TourItineraryEvaluationResult([], []);
         }
 
         long[] poiIds = items.Select(item => item.PoiId).Distinct().ToArray();
@@ -120,12 +131,18 @@ public sealed class TourItineraryWarningService(
 
         var legResolutions = await ResolveLegDurationsAsync(ordered, tourTransportMode, poisById, poiIds, cancellationToken);
 
-        return TourItineraryWarningEvaluator.Evaluate(
+        var warnings = TourItineraryWarningEvaluator.Evaluate(
             ordered,
             firstDepartureLocalDate,
             openingHours,
             tourTransportMode,
             legResolutions);
+        var legs = TourItineraryWarningEvaluator.BuildSameDayLegs(
+            ordered,
+            tourTransportMode,
+            legResolutions);
+
+        return new TourItineraryEvaluationResult(warnings, legs);
     }
 
     private async Task<Dictionary<TourLegKey, TourLegTravelResolution>> ResolveLegDurationsAsync(

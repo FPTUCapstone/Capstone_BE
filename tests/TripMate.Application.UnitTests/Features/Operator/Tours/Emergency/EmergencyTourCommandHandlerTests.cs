@@ -55,7 +55,47 @@ public sealed class EmergencyTourCommandHandlerTests
         db.Refunds.Should().ContainSingle().Which.Amount.Should().Be(100_000m);
         paid.PaymentStatus.Should().Be(PaymentStatus.Paid, "the refund processor, not UC-70, settles payment state");
         db.EmergencyTourCancellationOperations.Should().ContainSingle();
-        db.Notifications.Should().HaveCount(2); // One per booking.
+        db.Notifications.Where(n => n.Channel == NotificationChannel.Push).Should().HaveCount(2); // One push per booking.
+        var inAppNotices = db.Notifications.Where(n => n.Channel == NotificationChannel.InApp).ToList();
+        inAppNotices.Should().HaveCount(2);
+        inAppNotices.Should().OnlyContain(n =>
+            n.Type == Notification.EmergencyDepartureCancelledType
+            && n.RelatedEntityType == Notification.BookingRelatedEntityType
+            && n.Title == "Chuyến tour của bạn đã bị hủy"
+            && n.Body != null
+            && n.Body.Contains("Typhoon makes the departure unsafe."));
+    }
+
+    [Fact]
+    public async Task CancelBeforeDeparture_SameTravelerWithMultipleBookings_CreatesSingleGroupedInAppNotification()
+    {
+        await using var db = TestDbContext.Create();
+        var schedule = SeedSchedule(db, Now.AddDays(4));
+        var b1 = SeedBooking(db, schedule, 101, 3, BookingStatus.Confirmed, PaymentStatus.Paid, 100_000m);
+        var b2 = SeedBooking(db, schedule, 102, 3, BookingStatus.Confirmed, PaymentStatus.Paid, 100_000m);
+        var b3 = SeedBooking(db, schedule, 103, 3, BookingStatus.PendingPayment, PaymentStatus.Unpaid, 100_000m);
+        schedule.ReserveCapacity(3);
+        SeedSuccessfulPayment(db, b1, 100_000m);
+        SeedSuccessfulPayment(db, b2, 100_000m);
+        await db.SaveChangesAsync();
+
+        var currentUser = new FakeCurrentUserService { UserId = 2, Role = nameof(UserRole.TourOperator) };
+        var clock = new FakeDateTimeProvider { UtcNow = Now };
+        var preview = await new GetEmergencyTourImpactQueryHandler(db, currentUser, clock)
+            .Handle(new GetEmergencyTourImpactQuery(1, schedule.Id), CancellationToken.None);
+
+        var result = await new EmergencyTourCommandHandler(db, currentUser, clock, PasswordHasher, Notifier)
+            .Handle(new CancelBeforeDepartureCommand(1, schedule.Id, Guid.NewGuid(),
+                preview.Value.ImpactVersion, EmergencyTourReason.WeatherEmergency,
+                "Bão lũ kéo dài", "0900000000"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        db.Notifications.Where(n => n.Channel == NotificationChannel.Push).Should().HaveCount(3);
+        var inApp = db.Notifications.Where(n => n.Channel == NotificationChannel.InApp).Should().ContainSingle().Subject;
+        inApp.UserId.Should().Be(3);
+        inApp.RelatedEntityId.Should().Be(b3.Id);
+        inApp.Body.Should().Contain("3 đơn:");
+        inApp.Body.Should().Contain("Bão lũ kéo dài");
     }
 
     [Fact]

@@ -29,7 +29,8 @@ public sealed record EvaluateTourItineraryWarningsCommand(
     : IRequest<Result<EvaluateTourItineraryWarningsResponse>>;
 
 public sealed record EvaluateTourItineraryWarningsResponse(
-    IReadOnlyList<OperatorTourWarningDto> Warnings);
+    IReadOnlyList<OperatorTourWarningDto> Warnings,
+    IReadOnlyList<TourItineraryLegDto>? Legs = null);
 
 public sealed class EvaluateTourItineraryWarningsCommandValidator
     : AbstractValidator<EvaluateTourItineraryWarningsCommand>
@@ -98,7 +99,7 @@ public sealed class EvaluateTourItineraryWarningsCommandHandler(
 
         if (request.ItineraryItems.Count == 0)
         {
-            return Result.Success(new EvaluateTourItineraryWarningsResponse([]));
+            return Result.Success(new EvaluateTourItineraryWarningsResponse([], []));
         }
 
         DateOnly? firstLocalDate = request.FirstDepartureStartAtUtc.HasValue
@@ -108,7 +109,7 @@ public sealed class EvaluateTourItineraryWarningsCommandHandler(
             : null;
 
         var evaluator = warningService ?? new TourItineraryWarningService(dbContext);
-        var warnings = await evaluator.EvaluateAsync(
+        var evaluation = await evaluator.EvaluateWithLegsAsync(
             request.ItineraryItems
                 .Select(item => new TourItineraryItemFact(
                     item.DayNo,
@@ -122,7 +123,7 @@ public sealed class EvaluateTourItineraryWarningsCommandHandler(
             request.TransportMode,
             cancellationToken);
 
-        return Result.Success(new EvaluateTourItineraryWarningsResponse(warnings));
+        return Result.Success(new EvaluateTourItineraryWarningsResponse(evaluation.Warnings, evaluation.Legs));
     }
 
     private static Result<EvaluateTourItineraryWarningsResponse> AccessDenied() =>

@@ -318,6 +318,99 @@ public sealed class TourItineraryWarningServiceTests
         otherGet.IsFailure.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task EvaluateWithLegsAsync_ReturnsResolvedLegDurationAndIdleMinutesEvenWithoutWarnings()
+    {
+        await using var db = TestDbContext.Create();
+        await SeedTwoActivePoisAsync(db, 10, "Chợ Hàn", 16.068m, 108.224m, 20, "Mỹ Khê", 16.059m, 108.246m);
+        var provider = new CountingRouteDurationProvider((_, _, _) =>
+            Task.FromResult(RouteDurationMatrix.Create(new[,] { { 0, 15 }, { 15, 0 } })));
+        var service = new TourItineraryWarningService(db, provider);
+
+        // Stop 1: 08:00-08:10 (stay 10m), Stop 2: 09:00-10:00 -> 50m available, 15m travel -> 0 warnings, 35m idle
+        var result = await service.EvaluateWithLegsAsync(
+            [
+                new TourItineraryItemFact(1, 1, 10, new TimeOnly(8, 0), 10),
+                new TourItineraryItemFact(1, 2, 20, new TimeOnly(9, 0), 60),
+            ],
+            null,
+            TransportMode.Car,
+            CancellationToken.None);
+
+        result.Warnings.Should().BeEmpty();
+        var leg = result.Legs.Should().ContainSingle().Subject;
+        leg.DayNo.Should().Be(1);
+        leg.FromSequenceNo.Should().Be(1);
+        leg.ToSequenceNo.Should().Be(2);
+        leg.FromPoiName.Should().Be("Chợ Hàn");
+        leg.ToPoiName.Should().Be("Mỹ Khê");
+        leg.TransportMode.Should().Be("Car");
+        leg.Status.Should().Be(nameof(TourLegResolutionStatus.Resolved));
+        leg.TravelMinutes.Should().Be(15);
+        leg.AvailableMinutes.Should().Be(50);
+        leg.IdleMinutes.Should().Be(35);
+        leg.DurationSource.Should().Be(TourWarningDurationSources.Mapbox);
+        leg.Reason.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task EvaluateWithLegsAsync_MissingTransportMode_ReturnsUnverifiableLegWithReason()
+    {
+        await using var db = TestDbContext.Create();
+        await SeedTwoActivePoisAsync(db, 10, "A", 16.068m, 108.224m, 20, "B", 16.059m, 108.246m);
+        var service = new TourItineraryWarningService(db);
+
+        var result = await service.EvaluateWithLegsAsync(
+            [
+                new TourItineraryItemFact(1, 1, 10, new TimeOnly(8, 0), 10),
+                new TourItineraryItemFact(1, 2, 20, new TimeOnly(9, 0), 60),
+            ],
+            null,
+            tourTransportMode: null,
+            CancellationToken.None);
+
+        var leg = result.Legs.Should().ContainSingle().Subject;
+        leg.Status.Should().Be(nameof(TourLegResolutionStatus.Unverifiable));
+        leg.TravelMinutes.Should().BeNull();
+        leg.AvailableMinutes.Should().Be(50);
+        leg.Reason.Should().Be(TourWarningReasons.MissingTransportMode);
+    }
+
+    [Fact]
+    public async Task PreviewCommandHandler_ReturnsResolvedLegsAlongsideWarnings()
+    {
+        await using var db = TestDbContext.Create();
+        var actor = await SeedApprovedOperatorAsync(db, 17);
+        var (poiA, poiB) = await SeedTwoActivePoisAsync(db, 10, "Han Market", 16.068m, 108.224m, 20, "My Khe", 16.059m, 108.246m);
+        db.RouteSegments.Add(RouteSegment.Create(poiA, poiB, 3.5m, 18, TransportMode.Car, null, 1, Guid.NewGuid(), DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
+
+        var service = new TourItineraryWarningService(db);
+        var handler = new EvaluateTourItineraryWarningsCommandHandler(
+            db,
+            new FakeCurrentUserService { UserId = actor.Id },
+            service);
+
+        var response = await handler.Handle(
+            new EvaluateTourItineraryWarningsCommand(
+                [
+                    new EvaluateTourItineraryStopRequest(1, 1, 10, new TimeOnly(8, 0), 10),
+                    new EvaluateTourItineraryStopRequest(1, 2, 20, new TimeOnly(9, 0), 60),
+                ],
+                TransportMode.Car,
+                DurationDays: 1),
+            CancellationToken.None);
+
+        response.IsSuccess.Should().BeTrue();
+        response.Value.Warnings.Should().BeEmpty();
+        var leg = response.Value.Legs.Should().ContainSingle().Subject;
+        leg.Status.Should().Be(nameof(TourLegResolutionStatus.Resolved));
+        leg.TravelMinutes.Should().Be(18);
+        leg.AvailableMinutes.Should().Be(50);
+        leg.IdleMinutes.Should().Be(32);
+        leg.DurationSource.Should().Be(TourWarningDurationSources.Catalog);
+    }
+
     private sealed class CountingRouteDurationProvider(
         Func<IReadOnlyList<RoutePoint>, TransportMode, CancellationToken, Task<RouteDurationMatrix>> execute) : IRouteDurationProvider
     {
