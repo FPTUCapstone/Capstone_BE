@@ -5,9 +5,13 @@ using System.Text.RegularExpressions;
 using MediatR;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Common.Media;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.CommercialServices.Management;
+using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Entities;
@@ -16,7 +20,7 @@ using TripMate.Domain.Enums;
 namespace TripMate.Application.Features.CommercialServices.Stays;
 
 public sealed record StayFacility(long PoiId, string Name, string? Address, decimal Latitude, decimal Longitude,
-    string? Description, bool Published, bool AcceptingRequests);
+    string? Description, bool Published, bool AcceptingRequests, string? ImageUrl = null);
 public sealed record StayInquiryView(long Id, long PoiId, string FacilityName, long? ItineraryId, DateOnly Arrival,
     DateOnly Departure, int Guests, string ContactName, string Contact, string? Note, string Status, string? Reply,
     bool CanUseStartPoint = false);
@@ -26,6 +30,8 @@ public sealed record ListStayFacilities(long? ItineraryId, string? Query, long? 
     : IRequest<Result<IReadOnlyList<StayFacility>>>;
 public sealed record PublishStayFacility(long PoiId, string? Description, bool Published, bool AcceptingRequests)
     : IRequest<Result<StayFacility>>;
+public sealed record UploadStayFacilityPhoto(long PoiId, ProviderImageFile Photo)
+    : IRequest<Result<StayFacility>>;
 public sealed record SubmitStayInquiry(StayInquiryBody Body, Guid Key) : IRequest<Result<StayInquiryView>>;
 public sealed record ListStayInquiries(bool Provider, long? ItineraryId, long? BeforeId, string? Status = null)
     : IRequest<Result<IReadOnlyList<StayInquiryView>>>;
@@ -33,9 +39,13 @@ public sealed record GetStayInquiry(long Id, bool Provider) : IRequest<Result<St
 public sealed record ReplyToStayInquiry(long Id, bool Declined, string? Reply) : IRequest<Result<StayInquiryView>>;
 
 public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurrentUserService currentUser,
-    IDateTimeProvider clock, IServiceProviderRequestLock requestLock)
+    IDateTimeProvider clock, IServiceProviderRequestLock requestLock,
+    ITourMediaImageInspector? imageInspector = null,
+    IPoiPhotoStorage? photoStorage = null,
+    ILogger<StayInquiryHandler>? logger = null)
     : IRequestHandler<ListStayFacilities, Result<IReadOnlyList<StayFacility>>>,
       IRequestHandler<PublishStayFacility, Result<StayFacility>>,
+      IRequestHandler<UploadStayFacilityPhoto, Result<StayFacility>>,
       IRequestHandler<SubmitStayInquiry, Result<StayInquiryView>>,
       IRequestHandler<ListStayInquiries, Result<IReadOnlyList<StayInquiryView>>>,
       IRequestHandler<GetStayInquiry, Result<StayInquiryView>>,
@@ -43,6 +53,9 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
 {
     public const string FacilityClosedCode = "Stay.FacilityClosed";
     public const string InvalidContactCode = "Stay.InvalidContact";
+    public const string InvalidPhotoCode = "Stay.InvalidPhoto";
+    public const string PhotoStorageUnavailableCode = "Stay.PhotoStorageUnavailable";
+    public const long MaxPhotoBytes = 5 * 1024 * 1024;
 
     // TM-77 finding P2-TM77-3: Guests and the stay length only had a lower bound (> 0),
     // so an unbounded upper value passed validation and reached the provider as-is.
@@ -114,6 +127,12 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
                         Published = listing != null && listing.Published,
                         AcceptingRequests = listing != null && listing.AcceptingRequests
                             && HotelOperators.Any(link => link.PointOfInterestId == poi.Id),
+                        ImageUrl = db.PoiPhotos
+                            .Where(photo => photo.PointOfInterestId == poi.Id)
+                            .OrderBy(photo => photo.SortOrder)
+                            .ThenBy(photo => photo.Id)
+                            .Select(photo => photo.Url)
+                            .FirstOrDefault(),
                     };
 
         if (request.ItineraryId is long itineraryId)
@@ -140,7 +159,7 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
         else query = query.OrderByDescending(item => item.PoiId).Take(PageSize);
 
         return Result.Success<IReadOnlyList<StayFacility>>(await query.Select(item => new StayFacility(item.PoiId, item.Name,
-            item.Address, item.Latitude, item.Longitude, item.Description, item.Published, item.AcceptingRequests)).ToListAsync(token));
+            item.Address, item.Latitude, item.Longitude, item.Description, item.Published, item.AcceptingRequests, item.ImageUrl)).ToListAsync(token));
     }
 
     public async Task<Result<StayFacility>> Handle(PublishStayFacility request, CancellationToken token)
@@ -165,9 +184,104 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
 
             listing.Update(request.Description, request.Published, request.AcceptingRequests);
             await db.SaveChangesAsync(ct);
+            var imageUrl = await db.PoiPhotos.AsNoTracking()
+                .Where(photo => photo.PointOfInterestId == poi.Id)
+                .OrderBy(photo => photo.SortOrder)
+                .ThenBy(photo => photo.Id)
+                .Select(photo => photo.Url)
+                .FirstOrDefaultAsync(ct);
             return Result.Success(new StayFacility(poi.Id, poi.Name, poi.Address, poi.Latitude, poi.Longitude,
-                listing.Description ?? poi.Description, listing.Published, listing.AcceptingRequests));
+                listing.Description ?? poi.Description, listing.Published, listing.AcceptingRequests, imageUrl));
         }, token);
+    }
+
+    public async Task<Result<StayFacility>> Handle(UploadStayFacilityPhoto request, CancellationToken token)
+    {
+        if (currentUser.UserId is not long actorId || !await IsActiveActorAsync(actorId, token))
+            return Forbidden<StayFacility>();
+        if (request.PoiId <= 0) return NotFound<StayFacility>();
+        if (request.Photo.Length is <= 0 or > MaxPhotoBytes)
+            return Result.Failure<StayFacility>(InvalidPhotoCode, "Vui lòng tải ảnh JPG, PNG hoặc WebP dung lượng tối đa 5 MB.");
+
+        var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
+        var ownsFacility = await db.PointsOfInterest.AsNoTracking()
+            .AnyAsync(item => item.Id == request.PoiId && OwnedPoiIds(actorId).Contains(item.Id)
+                && accommodations.Contains(item.Id), token);
+        if (!ownsFacility) return NotFound<StayFacility>();
+
+        if (imageInspector is null || photoStorage is null)
+            return Result.Failure<StayFacility>(PhotoStorageUnavailableCode, "Dịch vụ lưu trữ ảnh hiện đang tạm gián đoạn.");
+
+        var inspection = await imageInspector.InspectAsync(
+            new TourMediaImageSource(request.Photo.Content, request.Photo.Length, request.Photo.FileName, request.Photo.ContentType),
+            token);
+        if (inspection.Image is null)
+            return Result.Failure<StayFacility>(InvalidPhotoCode, "Vui lòng tải ảnh JPG, PNG hoặc WebP dung lượng tối đa 5 MB.");
+
+        var publicId = $"stay-photos/{request.PoiId}/{Guid.NewGuid():N}";
+        var uploadedUri = await photoStorage.UploadAsync(publicId, inspection.Image, token);
+        if (uploadedUri is null)
+            return Result.Failure<StayFacility>(PhotoStorageUnavailableCode, "Không thể tải ảnh lên lúc này. Vui lòng thử lại.");
+
+        var committed = false;
+        try
+        {
+            var result = await db.ExecuteInTransactionAsync(async ct =>
+            {
+                db.ClearTrackedEntities();
+                await requestLock.AcquireBookingAsync(request.PoiId, ct);
+                var accIds = PlanningPoiEligibility.AccommodationPoiIds(db);
+                var poi = await db.PointsOfInterest.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.Id == request.PoiId && OwnedPoiIds(actorId).Contains(item.Id)
+                        && accIds.Contains(item.Id), ct);
+                if (poi is null) return NotFound<StayFacility>();
+
+                var existingPhotos = await db.PoiPhotos.AsTracking()
+                    .Where(photo => photo.PointOfInterestId == poi.Id)
+                    .OrderBy(photo => photo.SortOrder)
+                    .ThenBy(photo => photo.Id)
+                    .ToListAsync(ct);
+
+                for (var index = 0; index < existingPhotos.Count; index++)
+                {
+                    existingPhotos[index].SetSortOrder(index + 1);
+                }
+
+                db.PoiPhotos.Add(PoiPhoto.CreateForPoiId(poi.Id, uploadedUri.AbsoluteUri, "Ảnh cơ sở lưu trú", sortOrder: 0));
+                await db.SaveChangesAsync(ct);
+
+                var listing = await db.StayListings.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.PoiId == poi.Id, ct);
+                return Result.Success(new StayFacility(
+                    poi.Id,
+                    poi.Name,
+                    poi.Address,
+                    poi.Latitude,
+                    poi.Longitude,
+                    listing != null ? listing.Description ?? poi.Description : poi.Description,
+                    listing != null && listing.Published,
+                    listing != null && listing.AcceptingRequests,
+                    uploadedUri.AbsoluteUri));
+            }, token);
+
+            committed = result.IsSuccess;
+            return result;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try
+                {
+                    await photoStorage.DeleteAsync(publicId, timeout.Token);
+                }
+                catch (Exception exception)
+                {
+                    logger?.LogWarning(exception, "Could not remove uncommitted stay cover photo {PublicId}", publicId);
+                }
+            }
+        }
     }
 
     public async Task<Result<StayInquiryView>> Handle(SubmitStayInquiry request, CancellationToken token)

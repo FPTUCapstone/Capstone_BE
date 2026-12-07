@@ -183,6 +183,97 @@ public sealed class CommercialService : BaseEntity
         };
     }
 
+    public void Update(
+        string name,
+        decimal priceAmount,
+        string priceUnit,
+        string availabilityStatus,
+        bool priceIncludesTax,
+        decimal? refundableDepositAmount,
+        string? coverImageUrl,
+        string? attributesJson,
+        DateTimeOffset lastUpdatedAtUtc,
+        string? description = null,
+        long? poiId = null,
+        int? capacity = null,
+        string? fulfilmentLocationLabel = null,
+        string? pickupOrArrivalInstructions = null,
+        string? cancellationPolicySummary = null)
+    {
+        if (priceAmount < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(priceAmount));
+        }
+
+        if (!AllowedPriceUnits.Contains(priceUnit))
+        {
+            throw new ArgumentOutOfRangeException(nameof(priceUnit));
+        }
+
+        if (availabilityStatus is not (AvailabilityAvailable or AvailabilityUnavailable))
+        {
+            throw new ArgumentOutOfRangeException(nameof(availabilityStatus));
+        }
+
+        if (refundableDepositAmount < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(refundableDepositAmount));
+        }
+
+        if (poiId <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(poiId));
+        }
+
+        if (capacity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(capacity));
+        }
+
+        Name = NormalizeRequired(name, NameMaxLength, nameof(name));
+        Description = NormalizeOptional(description, DescriptionMaxLength, nameof(description));
+        PoiId = poiId;
+        PriceAmount = priceAmount;
+        PriceUnit = priceUnit;
+        Capacity = capacity;
+        AttributesJson = NormalizeOptional(attributesJson, AttributesJsonMaxLength, nameof(attributesJson));
+        AvailabilityStatus = availabilityStatus;
+        PriceIncludesTax = priceIncludesTax;
+        RefundableDepositAmount = refundableDepositAmount;
+        CoverImageUrl = NormalizeHttpsUrl(coverImageUrl, nameof(coverImageUrl));
+        FulfilmentLocationLabel = NormalizeOptional(
+            fulfilmentLocationLabel,
+            FulfilmentLocationLabelMaxLength,
+            nameof(fulfilmentLocationLabel));
+        PickupOrArrivalInstructions = NormalizeOptional(
+            pickupOrArrivalInstructions,
+            PickupOrArrivalInstructionsMaxLength,
+            nameof(pickupOrArrivalInstructions));
+        CancellationPolicySummary = NormalizeOptional(
+            cancellationPolicySummary,
+            CancellationPolicySummaryMaxLength,
+            nameof(cancellationPolicySummary));
+        LastUpdatedAtUtc = lastUpdatedAtUtc.ToUniversalTime();
+    }
+
+    public void SetCoverImageUrl(string? coverImageUrl, DateTimeOffset lastUpdatedAtUtc)
+    {
+        CoverImageUrl = NormalizeHttpsUrl(coverImageUrl, nameof(coverImageUrl));
+        LastUpdatedAtUtc = lastUpdatedAtUtc.ToUniversalTime();
+    }
+
+    public void ReassignProvider(ServiceProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        if (!string.Equals(provider.ServiceCategory, ServiceCategory, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Service category must match the provider category.", nameof(provider));
+        }
+
+        Provider = provider;
+        ProviderId = provider.Id;
+    }
+
     private static string NormalizeRequired(string value, int maxLength, string parameterName)
     {
         if (string.IsNullOrWhiteSpace(value))

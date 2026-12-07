@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 using TripMate.Api.Common;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.CommercialServices.Management;
 using TripMate.Application.Features.CommercialServices.Stays;
 using TripMate.Domain.Enums;
 
@@ -59,6 +60,28 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
         Respond(await Sender.Send(new PublishStayFacility(poiId, body.Description, body.Published, body.AcceptingRequests), token));
 
     [Authorize(Roles = nameof(UserRole.ServiceProvider))]
+    [HttpPost("api/v1/provider/stay-listings/{poiId:long:min(1)}/photo")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]
+    public async Task<IActionResult> UploadPhoto(long poiId, IFormFile? file, CancellationToken token)
+    {
+        if (file is null || file.Length <= 0)
+        {
+            return Problem(
+                title: "Vui lòng chọn tệp ảnh hợp lệ.",
+                statusCode: StatusCodes.Status400BadRequest,
+                extensions: new Dictionary<string, object?> { ["errorCode"] = StayInquiryHandler.InvalidPhotoCode });
+        }
+
+        await using var stream = file.OpenReadStream();
+        var result = await Sender.Send(
+            new UploadStayFacilityPhoto(poiId, new ProviderImageFile(stream, file.Length, file.FileName, file.ContentType)),
+            token);
+        return Respond(result);
+    }
+
+    [Authorize(Roles = nameof(UserRole.ServiceProvider))]
     [HttpGet("api/v1/provider/stay-inquiries")]
     public async Task<IActionResult> ProviderRequests([FromQuery] long? beforeId, [FromQuery] string? status, CancellationToken token) =>
         Respond(await Sender.Send(new ListStayInquiries(true, null, beforeId, status), token));
@@ -101,6 +124,7 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
             "Stay.Forbidden" => 403,
             "Stay.NotFound" => 404,
             "Stay.Conflict" or StayInquiryHandler.FacilityClosedCode => 409,
+            StayInquiryHandler.PhotoStorageUnavailableCode => 503,
             _ => 400,
         }, extensions: new Dictionary<string, object?> { ["errorCode"] = result.ErrorCode });
     }
