@@ -103,6 +103,47 @@ public sealed class PersonalBehaviorFeatureAggregatorSqlServerTests
         interceptor.CommandCount.Should().Be(2);
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task AggregateAsync_WithTwoThousandCandidates_UsesConstantParameterCountAndReturnsScopedCounts()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        AggregationSeed seed = await SeedAsync(database);
+        var interceptor = new TestCommandCounterInterceptor();
+        await using var context = database.CreateDbContext(interceptor);
+        var aggregator = new PersonalBehaviorFeatureAggregator(context);
+
+        long[] largeCandidatePool = Enumerable.Range(1, 2_009)
+            .Select(offset => 10_000_000L + offset)
+            .Prepend(seed.CandidatePoiId)
+            .ToArray();
+        int[] categoryPool = Enumerable.Range(1, 14)
+            .Select(offset => 100_000 + offset)
+            .Prepend(seed.RelevantCategoryId)
+            .ToArray();
+
+        PersonalBehaviorAggregation result = await aggregator.AggregateAsync(
+            seed.TravelerUserId,
+            largeCandidatePool,
+            categoryPool,
+            CancellationToken.None);
+
+        result.PoiCounts.Should().ContainSingle();
+        result.PoiCounts[seed.CandidatePoiId].Should().Be(
+            new PersonalBehaviorCounts(LikeCount: 2, DislikeCount: 1, SkipCount: 1));
+        result.PoiCounts.Should().NotContainKey(seed.NonCandidatePoiId);
+        result.CategoryCounts.Should().ContainSingle();
+        result.CategoryCounts[seed.RelevantCategoryId].Should().Be(
+            new CategoryBehaviorCounts(
+                LikeCount: 3,
+                DislikeCount: 2,
+                SkipCount: 2,
+                DistinctInteractedPoiCount: 3));
+        interceptor.CommandCount.Should().Be(2);
+        interceptor.MaxParameterCount.Should().BeLessThanOrEqualTo(4,
+            "SQL queries must filter by traveler in constant parameter count rather than expanding candidate IDs into IN (@p1..@p2000)");
+    }
+
     private static async Task<AggregationSeed> SeedAsync(SqlServerTestDatabase database)
     {
         var suffix = Guid.NewGuid().ToString("N");
