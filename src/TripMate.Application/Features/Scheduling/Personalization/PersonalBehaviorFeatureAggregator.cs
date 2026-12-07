@@ -34,18 +34,17 @@ public sealed class PersonalBehaviorFeatureAggregator(IApplicationDbContext dbCo
         ArgumentNullException.ThrowIfNull(candidatePoiIds);
         ArgumentNullException.ThrowIfNull(relevantCategoryIds);
 
-        var distinctCandidatePoiIds = candidatePoiIds.Distinct().ToArray();
-        var distinctCategoryIds = relevantCategoryIds.Distinct().ToArray();
+        HashSet<long> candidatePoiIdSet = candidatePoiIds.ToHashSet();
+        HashSet<int> relevantCategoryIdSet = relevantCategoryIds.ToHashSet();
         var poiCounts = new Dictionary<long, PersonalBehaviorCounts>();
         var categoryCounts = new Dictionary<int, CategoryBehaviorCounts>();
 
-        if (distinctCandidatePoiIds.Length > 0)
+        if (candidatePoiIdSet.Count > 0)
         {
             var poiRows = await _dbContext.RecommendationBehaviorEvents
                 .AsNoTracking()
                 .Where(behaviorEvent =>
                     behaviorEvent.TravelerUserId == travelerUserId
-                    && distinctCandidatePoiIds.Contains(behaviorEvent.PointOfInterestId)
                     && (behaviorEvent.EventType == RecommendationEventType.Like
                         || behaviorEvent.EventType == RecommendationEventType.Dislike
                         || behaviorEvent.EventType == RecommendationEventType.Skip))
@@ -62,22 +61,23 @@ public sealed class PersonalBehaviorFeatureAggregator(IApplicationDbContext dbCo
                 })
                 .ToListAsync(cancellationToken);
 
-            poiCounts = poiRows.ToDictionary(
-                row => row.PoiId,
-                row => new PersonalBehaviorCounts(
-                    row.LikeCount,
-                    row.DislikeCount,
-                    row.SkipCount));
+            poiCounts = poiRows
+                .Where(row => candidatePoiIdSet.Contains(row.PoiId))
+                .ToDictionary(
+                    row => row.PoiId,
+                    row => new PersonalBehaviorCounts(
+                        row.LikeCount,
+                        row.DislikeCount,
+                        row.SkipCount));
         }
 
-        if (distinctCategoryIds.Length > 0)
+        if (relevantCategoryIdSet.Count > 0)
         {
             var categoryRows = await (
                 from behaviorEvent in _dbContext.RecommendationBehaviorEvents.AsNoTracking()
                 join poi in _dbContext.PointsOfInterest.AsNoTracking()
                     on behaviorEvent.PointOfInterestId equals poi.Id
                 where behaviorEvent.TravelerUserId == travelerUserId
-                    && distinctCategoryIds.Contains(poi.CategoryId)
                     && (behaviorEvent.EventType == RecommendationEventType.Like
                         || behaviorEvent.EventType == RecommendationEventType.Dislike
                         || behaviorEvent.EventType == RecommendationEventType.Skip)
@@ -97,13 +97,15 @@ public sealed class PersonalBehaviorFeatureAggregator(IApplicationDbContext dbCo
                         .Count(),
                 }).ToListAsync(cancellationToken);
 
-            categoryCounts = categoryRows.ToDictionary(
-                row => row.CategoryId,
-                row => new CategoryBehaviorCounts(
-                    row.LikeCount,
-                    row.DislikeCount,
-                    row.SkipCount,
-                    row.DistinctInteractedPoiCount));
+            categoryCounts = categoryRows
+                .Where(row => relevantCategoryIdSet.Contains(row.CategoryId))
+                .ToDictionary(
+                    row => row.CategoryId,
+                    row => new CategoryBehaviorCounts(
+                        row.LikeCount,
+                        row.DislikeCount,
+                        row.SkipCount,
+                        row.DistinctInteractedPoiCount));
         }
 
         return new PersonalBehaviorAggregation(poiCounts, categoryCounts);

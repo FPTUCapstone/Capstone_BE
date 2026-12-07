@@ -763,14 +763,20 @@ public sealed class OptionalRouteOptimizer(
 
         if (currentTime > input.StartAtUtc.AddMinutes(input.AvailableMinutes)) return null;
 
-        var itemsWithTravelDurations = AddTravelDurations(items, matrix, candidateMatrixIndices, input.TransportMode);
+        var (itemsWithTravelDurations, initialLeg, returnLeg) = ItineraryScheduleEvaluator.ApplyTravelLegs(
+            items,
+            matrix,
+            candidateMatrixIndices,
+            input.TransportMode);
         var totalDuration = (int)Math.Ceiling((currentTime - input.StartAtUtc).TotalMinutes);
 
         var plan = new GeneratedItineraryPlan(
             itemsWithTravelDurations,
             currentTime,
             totalDuration,
-            totalCost);
+            totalCost,
+            InitialLeg: initialLeg,
+            ReturnLeg: returnLeg);
 
         var visitPoiIds = items
             .Where(it => it.Kind == ItineraryItemKind.Visit && it.PointOfInterestId.HasValue)
@@ -784,40 +790,6 @@ public sealed class OptionalRouteOptimizer(
             currentTime,
             totalCost,
             visitPoiIds);
-    }
-
-    private static IReadOnlyCollection<GeneratedItineraryItem> AddTravelDurations(
-        IReadOnlyList<GeneratedItineraryItem> items,
-        RouteDurationMatrix matrix,
-        IReadOnlyDictionary<long, int> candidateMatrixIndices,
-        TransportMode transportMode)
-    {
-        var locationIndices = new int[items.Count];
-        var previousIndex = 0;
-        for (var index = 0; index < items.Count; index++)
-        {
-            if (items[index].PointOfInterestId is { } poiId)
-            {
-                previousIndex = candidateMatrixIndices[poiId];
-            }
-
-            locationIndices[index] = previousIndex;
-        }
-
-        return items
-            .Select((item, index) => item with
-            {
-                TravelDurationToNextMinutes = index == items.Count - 1
-                    ? null
-                    : matrix.GetMinutes(locationIndices[index], locationIndices[index + 1]),
-                TravelDistanceToNextMeters = index == items.Count - 1
-                    ? null
-                    : matrix.GetMeters(locationIndices[index], locationIndices[index + 1]),
-                TransportModeToNext = index == items.Count - 1
-                    ? null
-                    : transportMode,
-            })
-            .ToArray();
     }
 
     private static IEnumerable<IReadOnlyList<GenerationCandidate>> Permute(

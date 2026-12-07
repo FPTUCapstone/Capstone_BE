@@ -51,10 +51,17 @@ public sealed record GeneratedItineraryItem(
     int? TravelDistanceToNextMeters = null,
     TransportMode? TransportModeToNext = null);
 
+public sealed record GeneratedBoundaryLeg(
+    int DurationMinutes,
+    int? DistanceMeters,
+    TransportMode TransportMode);
+
 public sealed record GeneratedItineraryPlan(
     IReadOnlyCollection<GeneratedItineraryItem> Items,
     DateTimeOffset EndAtUtc,
     int TotalDurationMinutes,
     decimal TotalEstimatedCost,
     long? ModelObjective = null,
-    SchedulingProvenance? Provenance = null);
+    SchedulingProvenance? Provenance = null,
+    GeneratedBoundaryLeg? InitialLeg = null,
+    GeneratedBoundaryLeg? ReturnLeg = null);

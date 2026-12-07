@@ -340,7 +340,34 @@ public class SchedulingRequestTests
         request.MandatoryPoiIdsJson.Should().Be("[11,12]");
     }
 
-    private static SchedulingRequest CreateRequest(string mandatoryPoiIdsJson = "[]") => SchedulingRequest.Create(
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("  Chợ Cồn  ", "Chợ Cồn")]
+    public void Create_NormalizesOptionalStartLocationName(string? input, string? expected)
+    {
+        var request = CreateRequest(startLocationName: input);
+
+        request.StartLocationName.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Create_AllowsStartLocationNameUpToMaxLengthAndRejectsLonger()
+    {
+        var maxLengthName = new string('a', SchedulingRequest.StartLocationNameMaxLength);
+        var validRequest = CreateRequest(startLocationName: $"  {maxLengthName}  ");
+        validRequest.StartLocationName.Should().Be(maxLengthName);
+
+        var overlong = () => CreateRequest(
+            startLocationName: new string('a', SchedulingRequest.StartLocationNameMaxLength + 1));
+
+        overlong.Should().Throw<ArgumentException>();
+    }
+
+    private static SchedulingRequest CreateRequest(
+        string mandatoryPoiIdsJson = "[]",
+        string? startLocationName = null) => SchedulingRequest.Create(
         travelerUserId: 42,
         operationKey: Guid.NewGuid(),
         requestHash: new string('a', SchedulingRequest.RequestHashLength),
@@ -358,5 +385,6 @@ public class SchedulingRequestTests
         budgetVnd: 800_000m,
         mandatoryPoiIdsJson: mandatoryPoiIdsJson,
         restPreference: RestPreference.Auto,
-        requestedAtUtc: Now);
+        requestedAtUtc: Now,
+        startLocationName: startLocationName);
 }

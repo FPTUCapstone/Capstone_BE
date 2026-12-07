@@ -188,6 +188,74 @@ public class Itinerary : BaseEntity
     /// <summary>True when the time-of-day step reordered the solver's schedule.</summary>
     public bool? TimeOfDayRefined { get; private set; }
 
+    /// <summary>Approach leg (Starting Point → first stop) road duration in minutes; null for legacy/manual/booked tours.</summary>
+    public int? InitialTravelDurationMinutes { get; private set; }
+
+    /// <summary>Approach leg road distance in metres; null when unknown or legacy.</summary>
+    public int? InitialTravelDistanceMeters { get; private set; }
+
+    /// <summary>Return leg (last stop → ending location) road duration in minutes; null for legacy/manual/booked tours.</summary>
+    public int? ReturnTravelDurationMinutes { get; private set; }
+
+    /// <summary>Return leg road distance in metres; null when unknown or legacy.</summary>
+    public int? ReturnTravelDistanceMeters { get; private set; }
+
+    public BoundaryLeg? InitialBoundaryLeg =>
+        InitialTravelDurationMinutes is { } duration
+            ? new BoundaryLeg(duration, InitialTravelDistanceMeters)
+            : null;
+
+    public BoundaryLeg? ReturnBoundaryLeg =>
+        ReturnTravelDurationMinutes is { } duration
+            ? new BoundaryLeg(duration, ReturnTravelDistanceMeters)
+            : null;
+
+    public readonly record struct BoundaryLeg(int DurationMinutes, int? DistanceMeters);
+
+    public void RecordBoundaryLegs(BoundaryLeg? initialLeg, BoundaryLeg? returnLeg) =>
+        RecordBoundaryLegs(
+            initialLeg?.DurationMinutes,
+            initialLeg?.DistanceMeters,
+            returnLeg?.DurationMinutes,
+            returnLeg?.DistanceMeters);
+
+    public void RecordBoundaryLegs(
+        int? initialDurationMinutes,
+        int? initialDistanceMeters,
+        int? returnDurationMinutes,
+        int? returnDistanceMeters)
+    {
+        ValidateBoundaryLeg(initialDurationMinutes, initialDistanceMeters, nameof(initialDurationMinutes), nameof(initialDistanceMeters));
+        ValidateBoundaryLeg(returnDurationMinutes, returnDistanceMeters, nameof(returnDurationMinutes), nameof(returnDistanceMeters));
+
+        InitialTravelDurationMinutes = initialDurationMinutes;
+        InitialTravelDistanceMeters = initialDistanceMeters;
+        ReturnTravelDurationMinutes = returnDurationMinutes;
+        ReturnTravelDistanceMeters = returnDistanceMeters;
+    }
+
+    private static void ValidateBoundaryLeg(
+        int? durationMinutes,
+        int? distanceMeters,
+        string durationParamName,
+        string distanceParamName)
+    {
+        if (durationMinutes < 0)
+        {
+            throw new ArgumentOutOfRangeException(durationParamName, "Boundary leg duration cannot be negative.");
+        }
+
+        if (distanceMeters < 0)
+        {
+            throw new ArgumentOutOfRangeException(distanceParamName, "Boundary leg distance cannot be negative.");
+        }
+
+        if (durationMinutes is null && distanceMeters is not null)
+        {
+            throw new ArgumentException("Boundary leg distance cannot be recorded without duration.", distanceParamName);
+        }
+    }
+
     public void RecordGenerationProvenance(
         string solverOutcome,
         string? objectiveMode,

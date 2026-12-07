@@ -873,6 +873,7 @@ CREATE TABLE planning.SchedulingRequests (
         CONSTRAINT DF_SchedulingRequests_TimeZoneId DEFAULT 'Asia/Ho_Chi_Minh',
     start_latitude                DECIMAL(9,6) NOT NULL,
     start_longitude               DECIMAL(9,6) NOT NULL,
+    start_location_name           NVARCHAR(200) NULL,
     destination_latitude          DECIMAL(9,6) NOT NULL,
     destination_longitude         DECIMAL(9,6) NOT NULL,
     end_poi_id                    BIGINT NULL,
@@ -926,6 +927,14 @@ CREATE TABLE planning.Itineraries (
     version                          INT NOT NULL DEFAULT 1 CHECK (version > 0),
     share_token                       NVARCHAR(64) NULL,   -- NEW in v4: token used in the public "Shared Itinerary View" link
     is_public                           BIT NOT NULL DEFAULT 0,   -- NEW in v4: whether this itinerary is viewable via share_token
+    initial_travel_duration_minutes     INT NULL
+        CONSTRAINT CK_Itineraries_InitialTravelDuration CHECK (initial_travel_duration_minutes >= 0),
+    initial_travel_distance_meters      INT NULL
+        CONSTRAINT CK_Itineraries_InitialTravelDistance CHECK (initial_travel_distance_meters >= 0),
+    return_travel_duration_minutes      INT NULL
+        CONSTRAINT CK_Itineraries_ReturnTravelDuration CHECK (return_travel_duration_minutes >= 0),
+    return_travel_distance_meters       INT NULL
+        CONSTRAINT CK_Itineraries_ReturnTravelDistance CHECK (return_travel_distance_meters >= 0),
     created_at                        DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
     updated_at                        DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
     CONSTRAINT CK_Itineraries_SourceConsistency CHECK (

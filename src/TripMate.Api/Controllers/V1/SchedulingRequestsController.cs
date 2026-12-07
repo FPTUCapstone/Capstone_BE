@@ -54,7 +54,8 @@ public sealed class SchedulingRequestsController(
             request.SearchRadiusKm,
             request.BudgetVnd,
             request.MandatoryPoiIds,
-            request.RestPreference);
+            request.RestPreference,
+            request.StartLocationName);
         var result = await Sender.Send(command, cancellationToken);
 
         return result.IsSuccess

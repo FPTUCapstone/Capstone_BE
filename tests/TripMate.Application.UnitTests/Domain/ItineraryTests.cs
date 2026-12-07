@@ -89,6 +89,58 @@ public class ItineraryTests
         longMode.Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public void RecordBoundaryLegs_StoresApproachAndReturnMetricsIncludingZeroAndNullDistance()
+    {
+        var itinerary = CreateCspItinerary();
+
+        itinerary.RecordBoundaryLegs(
+            initialDurationMinutes: 11,
+            initialDistanceMeters: 4520,
+            returnDurationMinutes: 0,
+            returnDistanceMeters: null);
+
+        itinerary.InitialTravelDurationMinutes.Should().Be(11);
+        itinerary.InitialTravelDistanceMeters.Should().Be(4520);
+        itinerary.ReturnTravelDurationMinutes.Should().Be(0);
+        itinerary.ReturnTravelDistanceMeters.Should().BeNull();
+        itinerary.InitialBoundaryLeg.Should().Be(new Itinerary.BoundaryLeg(11, 4520));
+        itinerary.ReturnBoundaryLeg.Should().Be(new Itinerary.BoundaryLeg(0, null));
+
+        itinerary.RecordBoundaryLegs(null, null);
+
+        itinerary.InitialTravelDurationMinutes.Should().BeNull();
+        itinerary.InitialTravelDistanceMeters.Should().BeNull();
+        itinerary.ReturnTravelDurationMinutes.Should().BeNull();
+        itinerary.ReturnTravelDistanceMeters.Should().BeNull();
+        itinerary.InitialBoundaryLeg.Should().BeNull();
+        itinerary.ReturnBoundaryLeg.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(-1, 100, 10, 1000)]
+    [InlineData(10, -1, 10, 1000)]
+    [InlineData(10, 100, -1, 1000)]
+    [InlineData(10, 100, 10, -1)]
+    public void RecordBoundaryLegs_RejectsNegativeValues(
+        int? initMin, int? initMeters, int? retMin, int? retMeters)
+    {
+        var record = () => CreateCspItinerary().RecordBoundaryLegs(initMin, initMeters, retMin, retMeters);
+
+        record.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(null, 500, 10, 1000)]
+    [InlineData(10, 1000, null, 500)]
+    public void RecordBoundaryLegs_RejectsDistanceWithoutDuration(
+        int? initMin, int? initMeters, int? retMin, int? retMeters)
+    {
+        var record = () => CreateCspItinerary().RecordBoundaryLegs(initMin, initMeters, retMin, retMeters);
+
+        record.Should().Throw<ArgumentException>();
+    }
+
     private static Itinerary CreateCspItinerary()
     {
         var createdAt = new DateTimeOffset(2026, 10, 20, 1, 0, 0, TimeSpan.Zero);

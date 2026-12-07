@@ -16,4 +16,5 @@ public sealed record CreateSchedulingRequest(
     decimal SearchRadiusKm,
     decimal? BudgetVnd,
     IReadOnlyCollection<long>? MandatoryPoiIds,
-    RestPreference RestPreference);
+    RestPreference RestPreference,
+    string? StartLocationName = null);
