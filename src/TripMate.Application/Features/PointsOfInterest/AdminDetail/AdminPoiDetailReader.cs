@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Deactivate;
+using TripMate.Application.Features.PointsOfInterest.Detail;
 
 namespace TripMate.Application.Features.PointsOfInterest.AdminDetail;
 
@@ -54,6 +55,14 @@ internal static class AdminPoiDetailReader
             .OrderBy(tagId => tagId)
             .ToListAsync(cancellationToken);
 
+        var photos = await db.PoiPhotos
+            .AsNoTracking()
+            .Where(photo => photo.PointOfInterestId == poiId)
+            .OrderBy(photo => photo.SortOrder)
+            .ThenBy(photo => photo.Id)
+            .Select(photo => new PoiPhotoDto(photo.Id, photo.Url, photo.Caption, photo.SortOrder))
+            .ToListAsync(cancellationToken);
+
         var hasProviderLink = await db.ProviderPoiLinks
             .AsNoTracking()
             .AnyAsync(link => link.PointOfInterestId == poiId, cancellationToken);
@@ -91,6 +100,7 @@ internal static class AdminPoiDetailReader
             poi.CreatedAtUtc,
             poi.UpdatedAtUtc,
             new AdminPoiCommercialLinksDto(hasProviderLink, commercialServiceCount),
-            references);
+            references,
+            photos);
     }
 }

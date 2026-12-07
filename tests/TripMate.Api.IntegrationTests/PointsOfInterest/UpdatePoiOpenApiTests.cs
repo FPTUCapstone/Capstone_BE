@@ -35,6 +35,31 @@ public sealed class UpdatePoiOpenApiTests
     }
 
     [Fact]
+    public async Task AdminPoiWithPhotosPath_DocumentsMultipartContract()
+    {
+        using var openApi = await LoadOpenApiAsync();
+        var path = openApi.RootElement.GetProperty("paths")
+            .GetProperty("/api/v1/admin/pois/{id}/with-photos");
+        var put = path.GetProperty("put");
+        var requestBody = put.GetProperty("requestBody");
+        requestBody.TryGetProperty("content", out var content).Should().BeTrue(requestBody.GetRawText());
+        content.TryGetProperty("multipart/form-data", out var multipart).Should().BeTrue(content.GetRawText());
+        var multipartSchema = multipart.GetProperty("schema");
+        if (multipartSchema.TryGetProperty("$ref", out var requestReference))
+        {
+            requestReference.GetString().Should().Contain("PutWithPhotos");
+        }
+        else
+        {
+            multipartSchema.GetProperty("properties").EnumerateObject().Select(property => property.Name)
+                .Should().Contain(["poi", "photos"]);
+        }
+        put.GetProperty("responses").EnumerateObject().Select(response => response.Name)
+            .Should().Contain(["200", "400", "401", "403", "404", "409", "503"]);
+        AssertResponseSchema(put.GetProperty("responses").GetProperty("200"), "UpdatePoiResultDto");
+    }
+
+    [Fact]
     public async Task UpdatePoiCommand_RequiresFullReplaceFieldsAndOmitsIdentityAndStatus()
     {
         using var openApi = await LoadOpenApiAsync();
@@ -57,7 +82,9 @@ public sealed class UpdatePoiOpenApiTests
         properties.EnumerateObject().Select(property => property.Name)
             .Should().NotContain(["status", "id", "poiId"]);
         properties.EnumerateObject().Select(property => property.Name)
-            .Should().Contain(["address", "description", "confirmDuplicate", "referenceSnapshotToken"]);
+            .Should().Contain(["address", "description", "confirmDuplicate", "referenceSnapshotToken", "retainedPhotoIds"]);
+        properties.GetProperty("retainedPhotoIds").GetProperty("items").GetProperty("type").GetString()
+            .Should().Be("integer");
     }
 
     [Fact]
@@ -126,6 +153,9 @@ public sealed class UpdatePoiOpenApiTests
         IsNullable(properties.GetProperty("categoryName")).Should().BeFalse();
         IsNullable(properties.GetProperty("openingHours")).Should().BeFalse();
         IsNullable(properties.GetProperty("tagIds")).Should().BeFalse();
+        IsNullable(properties.GetProperty("photos")).Should().BeFalse();
+        properties.GetProperty("photos").GetProperty("items").GetProperty("$ref").GetString()
+            .Should().Be("#/components/schemas/PoiPhotoDto");
         IsNullable(properties.GetProperty("description")).Should().BeTrue();
         IsNullable(properties.GetProperty("address")).Should().BeTrue();
 
