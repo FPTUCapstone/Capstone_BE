@@ -16,6 +16,9 @@ public class TestDbContext(
     private long _persistedRowCount;
     public bool HasActiveTransaction => _resultTransactionDepth > 0;
     public DbSet<ChatGroupLeaveOperation> ChatGroupLeaveOperations => Set<ChatGroupLeaveOperation>();
+    public DbSet<StayListing> StayListings => Set<StayListing>();
+    public DbSet<StayInquiry> StayInquiries => Set<StayInquiry>();
+    public DbSet<StayOwnershipClaim> StayOwnershipClaims => Set<StayOwnershipClaim>();
 
     // InMemory can exercise authorization/handler flow, not SQL locking or rollback.
     // Fail explicitly if a failed operation already saved data; atomicity belongs to SQL tests.
@@ -522,6 +525,7 @@ public class TestDbContext(
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<ItineraryShare>().HasKey(share => share.ShareId);
+        modelBuilder.Entity<StayListing>().HasKey(listing => listing.PoiId);
         modelBuilder.Entity<TourApprovalNotice>().HasKey(notice => notice.TourId);
         modelBuilder.Entity<ProviderPoiLink>().HasKey(link => new { link.ServiceProviderId, link.PointOfInterestId });
         modelBuilder.Entity<ServiceAvailability>().HasKey(slot => new { slot.ServiceId, slot.StartsAtUtc });
