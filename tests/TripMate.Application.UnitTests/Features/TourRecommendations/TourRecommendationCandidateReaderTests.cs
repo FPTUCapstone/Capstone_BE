@@ -63,8 +63,14 @@ public sealed class TourRecommendationCandidateReaderTests
             "adventure", "beach", "culture", "heritage", "history", "nature", "photography", "relaxation",
         ];
         var candidate = candidates.Should().ContainSingle().Which;
-        TourRecommendationScoring.Jaccard(travelerInterests, candidate.InterestTokens).Should().Be(1m);
-        candidate.InterestTokens.Distinct().Should().BeEquivalentTo(travelerInterests);
+        candidate.InterestTokens.Should().Contain(travelerInterests);
+        candidate.InterestTokens.Should().Contain(["ngam hoang hon", "tam linh", "gia dinh"]);
+        TourRecommendationScoring.Calculate(new TourRecommendationScoreInput(
+            travelerInterests, candidate.InterestTokens, null, candidate.Destinations,
+            false, false, null, null, candidate.BasePrice, [], [])).Score.Should().Be(100m);
+        TourRecommendationScoring.Calculate(new TourRecommendationScoreInput(
+            ["culture", "ngam hoang hon", "photography"], candidate.InterestTokens, null, candidate.Destinations,
+            false, false, null, null, candidate.BasePrice, [], [])).Score.Should().Be(100m);
     }
 
     [Fact]
@@ -222,6 +228,39 @@ public sealed class TourRecommendationCandidateReaderTests
     {
         TourRecommendationCandidateReader.ResolveCanonicalInterestKey(rawToken)
             .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Chụp ảnh", "photography")]
+    [InlineData("Kiến trúc", "architecture")]
+    [InlineData("Thư giãn", "relaxation")]
+    [InlineData("Cà phê", "culinary")]
+    [InlineData("Bún", "culinary")]
+    [InlineData("Cơm", "culinary")]
+    [InlineData("Phở", "culinary")]
+    [InlineData("Trà sữa", "culinary")]
+    [InlineData("Đường phố", "culinary")]
+    [InlineData("Hoạt động dưới nước", "adventure")]
+    [InlineData("Ngắm cảnh", "nature")]
+    [InlineData("Nghệ thuật", "culture")]
+    [InlineData("Cặp đôi", "relaxation")]
+    public void ResolveCanonicalInterestKey_MapsUnifiedVietnameseTagsToCanonicalKeys(
+        string rawToken, string canonicalKey)
+    {
+        TourRecommendationCandidateReader.ResolveCanonicalInterestKey(rawToken)
+            .Should().Be(canonicalKey);
+    }
+
+    [Fact]
+    public void ExtractCandidateInterestTokens_IncludesUnifiedPoiTagsCanonicalKeysAndTourCategories()
+    {
+        var tokens = TourRecommendationCandidateReader.ExtractCandidateInterestTokens(
+            poiCategories: ["Thiên nhiên", "Lưu trú"],
+            poiTags: ["Văn hóa", "Chụp ảnh", "Ngắm hoàng hôn", "Hải sản", "Địa phương"],
+            tourCategory: "Culture & Heritage");
+
+        tokens.Should().Contain(["nature", "culture", "heritage", "photography", "ngam hoang hon", "hai san", "culinary", "dia phuong"]);
+        tokens.Should().NotContain("luu tru");
     }
 
     [Fact]
