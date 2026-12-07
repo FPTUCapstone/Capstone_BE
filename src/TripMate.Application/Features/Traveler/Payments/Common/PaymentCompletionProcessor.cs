@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Traveler.Bookings.Common;
+using TripMate.Application.Features.Traveler.Invoices.Common;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -13,7 +14,8 @@ namespace TripMate.Application.Features.Traveler.Payments.Common;
 
 public sealed class PaymentCompletionProcessor(
     IApplicationDbContext dbContext,
-    IDateTimeProvider clock) : IPaymentCompletionProcessor
+    IDateTimeProvider clock,
+    IBookingInvoiceEmailQueue? invoiceEmailQueue = null) : IPaymentCompletionProcessor
 {
     private static readonly CultureInfo VietnamCulture = CultureInfo.GetCultureInfo("vi-VN");
 
@@ -37,10 +39,24 @@ public sealed class PaymentCompletionProcessor(
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                return await dbContext.ExecuteInSerializableTransactionAsync(
+                var completion = await dbContext.ExecuteInSerializableTransactionAsync(
                     token => CompleteOnceAsync(transactionId, orderCode, outcome, gatewayRef,
                         rawResponse, verifiedAmount, verifiedCurrency, token, verifiedPaidAtUtc),
                     cancellationToken);
+
+                if (completion.IsSuccess
+                    && completion.Value.StatusChanged
+                    && outcome == PaymentTransactionStatus.Success
+                    && completion.Value.Transaction.Status == PaymentTransactionStatus.Success
+                    && completion.Value.Booking.Status is BookingStatus.Confirmed or BookingStatus.Completed
+                    && completion.Value.Booking.PaymentStatus != PaymentStatus.Unpaid)
+                {
+                    invoiceEmailQueue?.TryEnqueue(new BookingInvoiceEmailDispatch(
+                        completion.Value.Booking.Id,
+                        completion.Value.Transaction.Id));
+                }
+
+                return completion;
             }
             catch (DbUpdateException exception) when (attempt < MaxAttempts
                 && (dbContext.IsSourceBookingUniqueConflict(exception)

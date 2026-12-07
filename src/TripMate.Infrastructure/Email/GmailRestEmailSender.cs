@@ -10,10 +10,11 @@ using MimeKit;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Traveler.Invoices.Common;
 
 namespace TripMate.Infrastructure.Email;
 
-public sealed class GmailRestEmailSender : IEmailSender, IEmailVerificationSender, IUserAdministrationNotificationEmailSender
+public sealed class GmailRestEmailSender : IEmailSender, IEmailVerificationSender, IUserAdministrationNotificationEmailSender, IBookingInvoiceEmailSender
 {
     private const string TokenEndpoint = "https://oauth2.googleapis.com/token";
     private const string SendEndpoint = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
@@ -72,6 +73,80 @@ public sealed class GmailRestEmailSender : IEmailSender, IEmailVerificationSende
 
         var content = new PasswordResetEmailContent(subject, body);
         return await SendAsync(destinationEmail, content, "Admin notification", cancellationToken);
+    }
+
+    public async Task<EmailDeliveryResult> SendInvoiceAsync(
+        string destinationEmail,
+        BookingInvoiceResponse invoice,
+        byte[] pdfBytes,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationEmail);
+        ArgumentNullException.ThrowIfNull(invoice);
+        ArgumentNullException.ThrowIfNull(pdfBytes);
+
+        var content = BookingInvoiceEmailComposer.Compose(invoice);
+        try
+        {
+            var accessToken = await GetAccessTokenAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(accessToken))
+            {
+                logger.LogError("Failed to acquire access token for Gmail REST API.");
+                return EmailDeliveryResult.DefiniteFailure;
+            }
+
+            var message = new MimeMessage();
+            message.From.Add(new MailboxAddress(options.FromName, options.SenderEmail));
+            message.To.Add(new MailboxAddress(destinationEmail, destinationEmail));
+            message.Subject = content.Subject;
+
+            var builder = new BodyBuilder
+            {
+                TextBody = content.TextBody,
+                HtmlBody = content.HtmlBody,
+            };
+            builder.Attachments.Add(
+                content.AttachmentFileName,
+                pdfBytes,
+                ContentType.Parse("application/pdf"));
+            message.Body = builder.ToMessageBody();
+
+            using var stream = new MemoryStream();
+            await message.WriteToAsync(stream, cancellationToken);
+            var rawBase64Url = Convert.ToBase64String(stream.ToArray())
+                .Replace('+', '-')
+                .Replace('/', '_')
+                .TrimEnd('=');
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, SendEndpoint)
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", accessToken) },
+                Content = JsonContent.Create(new { raw = rawBase64Url }),
+            };
+
+            using var response = await httpClient.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                logger.LogInformation("Booking invoice email delivered via Gmail REST API.");
+                return EmailDeliveryResult.Delivered;
+            }
+
+            logger.LogWarning(
+                "Booking invoice email failed via Gmail REST API. StatusCode: {StatusCode}",
+                response.StatusCode);
+            return EmailDeliveryResult.DefiniteFailure;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                "Gmail REST API booking invoice email delivery outcome unknown ({ExceptionType}).",
+                ex.GetType().Name);
+            return EmailDeliveryResult.Unknown;
+        }
     }
 
     private async Task<EmailDeliveryResult> SendAsync(

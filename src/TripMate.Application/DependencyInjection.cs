@@ -16,6 +16,7 @@ using TripMate.Application.Features.TourRecommendations.Refresh;
 using TripMate.Application.Features.Tours.Search;
 using TripMate.Application.Features.Traveler.Bookings.Balance;
 using TripMate.Application.Features.Traveler.Bookings.Expiry;
+using TripMate.Application.Features.Traveler.Invoices.Common;
 using TripMate.Application.Features.TripAlerts.Common;
 using TripMate.Application.Features.TripAlerts.Scanning;
 using TripMate.Application.Features.TripAlerts.Weather;
@@ -34,6 +35,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly);
         services.AddScoped<PendingBookingExpiryProcessor>();
         services.AddScoped<BalancePaymentLifecycleProcessor>();
+        services.AddScoped<BookingInvoiceAssembler>();
         services.AddScoped<OperatorRevenueAggregator>();
         services.AddScoped<TourItineraryWarningService>();
         services.AddScoped<TripAlertPersistence>();
