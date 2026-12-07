@@ -85,6 +85,40 @@ public sealed class QuoteTourBookingQueryHandler(
         if (pricing.IsFailure)
             return Result.Failure<QuoteTourBookingResponse>(pricing.ErrorCode!, pricing.ErrorMessage!);
 
+        List<QuoteAvailableVoucher> availableVouchers = [];
+        if (voucher is null)
+        {
+            var candidates = await dbContext.Vouchers.AsNoTracking()
+                .Include(candidate => candidate.ApplicableTours)
+                .Where(candidate => candidate.OwnerOperatorUserId == schedule.Tour.OperatorUserId
+                    && candidate.Status == VoucherStatus.Active
+                    && candidate.ValidFromUtc <= now && candidate.ValidToUtc > now
+                    && candidate.ApplicableTours.Any(tour => tour.TourId == schedule.TourId)
+                    && candidate.MinOrderAmount <= pricing.Value.SubtotalAmount
+                    && (!candidate.UsageLimit.HasValue || candidate.UsedCount < candidate.UsageLimit.Value))
+                .ToListAsync(cancellationToken);
+            if (candidates.Count > 0)
+            {
+                var ids = candidates.Select(candidate => candidate.Id).ToArray();
+                var counts = await dbContext.VoucherRedemptions.AsNoTracking()
+                    .Where(redemption => ids.Contains(redemption.VoucherId)
+                        && redemption.Booking.TravelerUserId == travelerId
+                        && redemption.Booking.Status != BookingStatus.Expired
+                        && (redemption.Booking.Status != BookingStatus.Cancelled
+                            || redemption.Booking.PaymentStatus != PaymentStatus.Unpaid))
+                    .GroupBy(redemption => redemption.VoucherId)
+                    .Select(group => new { Id = group.Key, Count = group.Count() })
+                    .ToDictionaryAsync(group => group.Id, group => group.Count, cancellationToken);
+                foreach (var candidate in candidates)
+                {
+                    var candidatePricing = TourBookingPricingCalculator.Calculate(schedule, schedule.Tour.BasePrice,
+                        participantTypes, candidate, schedule.TourId, counts.GetValueOrDefault(candidate.Id), now);
+                    if (candidatePricing.IsSuccess && candidatePricing.Value.DiscountAmount > 0)
+                        availableVouchers.Add(new(candidate.Code, candidate.Name, candidatePricing.Value.DiscountAmount));
+                }
+            }
+        }
+
         var breakdown = pricing.Value.Lines
             .Select(line => new QuotePriceBreakdownLine(line.ParticipantType, line.Quantity, line.UnitPrice, line.LineAmount))
             .ToList();
@@ -121,7 +155,8 @@ public sealed class QuoteTourBookingQueryHandler(
             SelectedPaymentPlan: selectedPlan.ToString(),
             AmountDueNow: amountDueNow,
             DepositAmount: depositQuote.DepositAmount,
-            BalanceAmount: balanceAmount));
+            BalanceAmount: balanceAmount,
+            AvailableVouchers: availableVouchers.OrderByDescending(item => item.DiscountAmount).ThenBy(item => item.Code).ToList()));
     }
 
     private static List<ParticipantType> ExpandParticipantTypes(QuoteParticipantCounts counts)
