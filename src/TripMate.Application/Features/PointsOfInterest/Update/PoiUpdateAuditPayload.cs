@@ -20,7 +20,9 @@ internal static class PoiUpdateAuditPayload
         PoiMasterData before,
         PoiMasterData after,
         IReadOnlyList<string> changedFields,
-        PoiReferenceAcknowledgement? acknowledged)
+        PoiReferenceAcknowledgement? acknowledged,
+        IReadOnlyCollection<object>? beforePhotos = null,
+        IReadOnlyCollection<object>? afterPhotos = null)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
@@ -28,13 +30,13 @@ internal static class PoiUpdateAuditPayload
 
         var beforeData = new
         {
-            changes = PickChanges(before, changedFields),
+            changes = PickChanges(before, changedFields, beforePhotos),
         };
 
         var afterData = new
         {
             changedFields,
-            changes = PickChanges(after, changedFields),
+            changes = PickChanges(after, changedFields, afterPhotos),
             acknowledgedReferences = acknowledged,
         };
 
@@ -45,12 +47,13 @@ internal static class PoiUpdateAuditPayload
 
     private static Dictionary<string, object?> PickChanges(
         PoiMasterData data,
-        IReadOnlyList<string> changedFields)
+        IReadOnlyList<string> changedFields,
+        IReadOnlyCollection<object>? photos)
     {
         var changes = new Dictionary<string, object?>(changedFields.Count, StringComparer.Ordinal);
         foreach (var field in changedFields)
         {
-            changes[field] = ValueOf(data, field);
+            changes[field] = field == PoiMasterDataFields.Photos ? photos : ValueOf(data, field);
         }
 
         return changes;

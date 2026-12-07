@@ -12,6 +12,10 @@ using Xunit;
 
 namespace TripMate.Application.UnitTests.Features.Scheduling.Objectives;
 
+[CollectionDefinition(nameof(GreedyWeightedIncumbentTestsCollection), DisableParallelization = true)]
+public sealed class GreedyWeightedIncumbentTestsCollection;
+
+[Collection(nameof(GreedyWeightedIncumbentTestsCollection))]
 public class GreedyWeightedIncumbentTests
 {
     private static readonly SchedulingGenerationOptions Options = new();

@@ -31,6 +31,11 @@ public sealed record UpdatePoiCommand(
     string? ReferenceSnapshotToken = null)
     : IRequest<Result<UpdatePoiResultDto>>
 {
+    public IReadOnlyCollection<long>? RetainedPhotoIds { get; init; }
+
+    [JsonIgnore]
+    public IReadOnlyList<PoiPhotoFile> Photos { get; init; } = [];
+
     [JsonIgnore]
     public long PoiId { get; init; }
 }
