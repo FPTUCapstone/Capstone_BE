@@ -282,9 +282,13 @@ public sealed class CheckInTravelerCommandHandlerTests
         data.ParticipantCount.Should().Be(2);
         data.CheckedInAtUtc.Should().Be(InWindowUtc);
 
-        data.Departure.CheckedInParticipants.Should().Be(2);
+        // Scanning the ticket no longer counts the full booking Quantity as "checked in": progress now
+        // reflects actual per-participant presence (none ticked yet, since this booking has no seeded
+        // BookingParticipant rows), not the single scan event.
+        data.Departure.CheckedInParticipants.Should().Be(0);
         data.Departure.TotalEligibleParticipants.Should().Be(2);
-        data.Departure.WaitingParticipants.Should().Be(0);
+        data.Departure.WaitingParticipants.Should().Be(2);
+        data.Participants.Should().BeEmpty();
 
         // Verify ticket marked Used
         var updatedTicket = await dbContext.Tickets.FindAsync(ticket.Id);

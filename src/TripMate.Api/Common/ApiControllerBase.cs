@@ -516,7 +516,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 CheckInErrorCodes.ScheduleForbidden =>
                 StatusCodes.Status403Forbidden,
             CheckInErrorCodes.ScheduleNotFound or
-                CheckInErrorCodes.TicketNotFound =>
+                CheckInErrorCodes.TicketNotFound or
+                CheckInErrorCodes.ParticipantNotFound =>
                 StatusCodes.Status404NotFound,
             CheckInErrorCodes.InvalidInput or
                 CheckInErrorCodes.InvalidQr =>
@@ -526,7 +527,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 CheckInErrorCodes.BookingCancelled or
                 CheckInErrorCodes.BookingNotConfirmed or
                 CheckInErrorCodes.AlreadyUsed or
-                CheckInErrorCodes.TicketInvalid =>
+                CheckInErrorCodes.TicketInvalid or
+                CheckInErrorCodes.TicketNotScanned =>
                 StatusCodes.Status409Conflict,
 
             TripMate.Application.Features.TravelGroups.Common.TravelGroupErrorCodes.ItineraryNotFound =>

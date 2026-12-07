@@ -47,7 +47,7 @@ public sealed class CheckInTravelerRegressionSqlServerTests
     }
 
     [SqlServerFact]
-    public async Task ActiveQr_ConsumesExactCredential_ReturnsQuantityProgress_AndRejectsRepeat()
+    public async Task ActiveQr_ConsumesExactCredential_ReturnsZeroPresenceUntilConfirmed_AndRejectsRepeat()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();
         var (seed, ticketId, qr) = await SeedAsync(database);
@@ -56,9 +56,11 @@ public sealed class CheckInTravelerRegressionSqlServerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.ParticipantCount.Should().Be(3);
-        result.Value.Departure.CheckedInParticipants.Should().Be(3);
+        // Scanning the ticket no longer counts as everyone present: boarding progress now reflects
+        // actual per-participant presence confirmations, none of which have happened yet.
+        result.Value.Departure.CheckedInParticipants.Should().Be(0);
         result.Value.Departure.TotalEligibleParticipants.Should().Be(3);
-        result.Value.Departure.WaitingParticipants.Should().Be(0);
+        result.Value.Departure.WaitingParticipants.Should().Be(3);
         await AssertUsedAsync(database, ticketId, qr.Id);
 
         var repeat = await ScanAsync(database, seed, qr);
@@ -173,7 +175,7 @@ public sealed class CheckInTravelerRegressionSqlServerTests
 
         var retry = await ScanAsync(database, seed, qr);
         retry.IsSuccess.Should().BeTrue();
-        retry.Value.Departure.CheckedInParticipants.Should().Be(3);
+        retry.Value.Departure.CheckedInParticipants.Should().Be(0);
         await AssertUsedAsync(database, ticketId, qr.Id);
     }
 
@@ -219,7 +221,9 @@ public sealed class CheckInTravelerRegressionSqlServerTests
         var results = await Task.WhenAll(scans).WaitAsync(TimeSpan.FromSeconds(45));
 
         results.Should().OnlyContain(r => r.IsSuccess);
-        results.Max(r => r.Value.Departure.CheckedInParticipants).Should().Be(5);
+        // Neither scan confirms individual presence by itself, so boarding progress stays at 0 for
+        // both tickets even though both bookings' tickets are now Used.
+        results.Should().OnlyContain(r => r.Value.Departure.CheckedInParticipants == 0);
         results.Should().OnlyContain(r => r.Value.Departure.TotalEligibleParticipants == 5);
         await AssertUsedAsync(database, firstTicketId, firstQr.Id);
         await AssertUsedAsync(database, secondTicketId, secondQr.Id);

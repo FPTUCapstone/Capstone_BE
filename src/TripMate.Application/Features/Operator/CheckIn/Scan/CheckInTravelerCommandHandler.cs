@@ -358,13 +358,15 @@ public sealed class CheckInTravelerCommandHandler(
                         // the ticket, QR and log along with the rest of this transaction.
                         var progress = await ComputeDepartureProgressAsync(
                             schedule.Id, schedule.TourTitle, schedule.StartAtUtc, schedule.EndAtUtc, schedule.MeetingPoint, txToken);
+                        var participants = await ParticipantChecklist.BuildAsync(dbContext, ticketData.BookingId, txToken);
                         return new CheckInTransactionOutcome(Result: new CheckInResultDto(
                             ticketData.TicketCode,
                             ticketData.BookingCode,
                             passengerName,
                             ticketData.Quantity,
                             nowUtc,
-                            progress));
+                            progress,
+                            participants));
                     }, cancellationToken);
 
                     if (checkInResult.BookingCancelled)
@@ -487,23 +489,7 @@ public sealed class CheckInTravelerCommandHandler(
         string? meetingPoint,
         CancellationToken cancellationToken)
     {
-        var totalEligible = await dbContext.Bookings.AsNoTracking()
-            .Where(b => b.TourScheduleId == scheduleId
-                && b.Status == BookingStatus.Confirmed
-                && b.PaymentStatus == PaymentStatus.Paid)
-            .SumAsync(b => (int?)b.Quantity, cancellationToken) ?? 0;
-
-        var checkedIn = await (
-            from b in dbContext.Bookings.AsNoTracking()
-            where b.TourScheduleId == scheduleId
-                && b.Status == BookingStatus.Confirmed
-                && b.PaymentStatus == PaymentStatus.Paid
-            join t in dbContext.Tickets.AsNoTracking() on b.Id equals t.BookingId
-            where t.Status == TicketStatus.Used
-            select (int?)b.Quantity
-        ).SumAsync(cancellationToken) ?? 0;
-
-        var waiting = Math.Max(0, totalEligible - checkedIn);
+        var progress = await CheckInProgressAggregation.ComputeAsync(dbContext, scheduleId, cancellationToken);
 
         return new DepartureProgressDto(
             scheduleId,
@@ -511,10 +497,11 @@ public sealed class CheckInTravelerCommandHandler(
             startAtUtc,
             endAtUtc,
             meetingPoint,
-            checkedIn,
-            totalEligible,
-            waiting);
+            progress.CheckedIn,
+            progress.TotalEligible,
+            progress.Waiting);
     }
+
 
     private async Task RecordCheckInLogAsync(
         long ticketId,

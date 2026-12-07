@@ -214,6 +214,9 @@ public interface IApplicationDbContext
     DbSet<CheckInLog> CheckInLogs =>
         throw new NotSupportedException("Check-in logs are unavailable in this context.");
 
+    DbSet<BookingParticipantCheckIn> BookingParticipantCheckIns =>
+        throw new NotSupportedException("Booking participant check-ins are unavailable in this context.");
+
     DbSet<BookingCancellationOperation> BookingCancellationOperations =>
         throw new NotSupportedException("Booking cancellation operations are unavailable in this context.");
 

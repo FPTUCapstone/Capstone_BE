@@ -184,6 +184,8 @@ public class TestDbContext(
 
     public DbSet<CheckInLog> CheckInLogs => Set<CheckInLog>();
 
+    public DbSet<BookingParticipantCheckIn> BookingParticipantCheckIns => Set<BookingParticipantCheckIn>();
+
     public DbSet<BookingCancellationOperation> BookingCancellationOperations =>
         Set<BookingCancellationOperation>();
 
@@ -658,6 +660,7 @@ public class TestDbContext(
         modelBuilder.ApplyConfiguration(new TripMate.Infrastructure.Persistence.Configurations.DirectMessageConfiguration());
         modelBuilder.ApplyConfiguration(new TripMate.Infrastructure.Persistence.Configurations.GroupMessageConfiguration());
         modelBuilder.ApplyConfiguration(new TripMate.Infrastructure.Persistence.Configurations.GroupMessageEditOperationConfiguration());
+        modelBuilder.ApplyConfiguration(new TripMate.Infrastructure.Persistence.Configurations.BookingParticipantCheckInConfiguration());
         base.OnModelCreating(modelBuilder);
     }
 
