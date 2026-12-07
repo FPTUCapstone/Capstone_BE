@@ -88,12 +88,12 @@ done
 
 STATE=$(sql_query "SET NOCOUNT ON;
   IF SCHEMA_ID(N'catalog') IS NULL SELECT 'empty';
-  ELSE IF EXISTS (SELECT 1 FROM dbo.Messages WHERE message_code = 'MSG130') SELECT 'current';
+  ELSE IF OBJECT_ID(N'dbo.Tours', N'U') IS NOT NULL SELECT 'current';
   ELSE SELECT 'stale';" | tr -d '[:space:]')
 
 case "$STATE" in
   stale)
-    echo "ERROR: [$DB_NAME] has an older schema version (missing MSG130 seed data). Nothing was changed." >&2
+    echo "ERROR: [$DB_NAME] has an older schema version (catalog schema exists but core tables missing). Nothing was changed." >&2
     echo "Preserve the database and ask the data owner for a backup and migration plan." >&2
     exit 1
     ;;
