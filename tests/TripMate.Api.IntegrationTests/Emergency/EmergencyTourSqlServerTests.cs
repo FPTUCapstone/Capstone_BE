@@ -170,7 +170,7 @@ public sealed class EmergencyTourSqlServerTests
 
         (await database.ExecuteScalarAsync<int>("""
             SELECT COUNT(*) FROM dbo.Notifications;
-            """)).Should().Be(1, "exactly one notification must be committed for the booking owner, not for operator");
+            """)).Should().Be(2, "exactly one Push notification and one grouped InApp notification must be committed for the booking owner, not for operator");
     }
 
     [SqlServerFact]
@@ -612,7 +612,7 @@ public sealed class EmergencyTourSqlServerTests
         (await database.ExecuteScalarAsync<int>("""
             SELECT COUNT(*) FROM dbo.AuditLogs WHERE action_type = 'TOUR_EMERGENCY_CANCELLED';
             """)).Should().Be(1);
-        (await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.Notifications;")).Should().Be(1);
+        (await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.Notifications;")).Should().Be(2);
     }
 
     [SqlServerFact]
