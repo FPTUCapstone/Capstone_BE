@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.TourRecommendations.Common;
 using TripMate.Application.Features.Tours.Search;
 using TripMate.Application.Features.Tours.Shared;
@@ -323,8 +324,13 @@ internal sealed class RefreshTourRecommendationsCommandHandler(
 
         try
         {
-            return TourRecommendationScoring.NormalizeTokens(
-                JsonSerializer.Deserialize<string[]>(json) ?? []);
+            return (JsonSerializer.Deserialize<string?[]>(json) ?? [])
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => TravelerPreferenceScoring.NormalizePoiPreferenceToken(value!))
+                .Where(value => value.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
         }
         catch (JsonException)
         {

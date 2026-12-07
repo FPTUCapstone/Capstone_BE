@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Bookings.Common;
 using TripMate.Application.Features.Traveler.Preferences.Common;
@@ -145,12 +146,10 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
                 var row = candidate.Row;
                 var representative = SelectRepresentativeSchedule(
                     candidate.Schedules, startDate, endDate)!;
-                string[] interestTokens = row.PoiCategories
-                    .Concat(row.PoiTags)
-                    .Concat(row.Category is null ? [] : [row.Category])
-                    .Select(ResolveCanonicalInterestKey)
-                    .OfType<string>()
-                    .ToArray();
+                string[] interestTokens = ExtractCandidateInterestTokens(
+                    row.PoiCategories,
+                    row.PoiTags,
+                    row.Category);
                 string[] historyTokens = row.Destinations
                     .Concat(row.Category is null ? [] : [row.Category])
                     .ToArray();
@@ -210,24 +209,40 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
             ["mien phi"] = "relaxation",
             ["ngam hoang hon"] = "nature",
             ["phieu luu"] = "adventure",
+            ["chup anh"] = "photography",
             ["chup anh dep"] = "photography",
             ["dem"] = "nature",
             ["lich su"] = "history",
             ["tam linh"] = "heritage",
             ["mua sam"] = "shopping",
+            ["kien truc"] = "architecture",
+            ["thu gian"] = "relaxation",
 
             // Confirmed via direct production query against catalog.POICategories/catalog.Tags
-            // (2026-11-25): specific Vietnamese dish-name tags that free-text to "Food & Drink"
-            // conceptually but don't literally equal any InterestSynonymMap key above.
+            // (2026-11-25) and unified POI interest tags (2026-12-05): specific Vietnamese dish
+            // and dining tags that conceptually belong to "culinary".
             ["banh mi"] = "culinary",
             ["banh xeo"] = "culinary",
+            ["bun"] = "culinary",
             ["bun bo"] = "culinary",
             ["cao lau"] = "culinary",
             ["che"] = "culinary",
+            ["com"] = "culinary",
             ["com hen"] = "culinary",
             ["hai san"] = "culinary",
             ["mi quang"] = "culinary",
             ["nem lui"] = "culinary",
+            ["pho"] = "culinary",
+            ["ca phe"] = "culinary",
+            ["tra sua"] = "culinary",
+            ["an vat"] = "culinary",
+            ["an chay"] = "culinary",
+            ["an trua"] = "culinary",
+            ["an toi"] = "culinary",
+            ["do ngot"] = "culinary",
+            ["do uong"] = "culinary",
+            ["nhau"] = "culinary",
+            ["duong pho"] = "culinary",
             ["food"] = "culinary",
             ["food drink"] = "culinary",
 
@@ -238,22 +253,110 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
             ["unesco"] = "heritage",
             ["spiritual"] = "heritage",
             ["family"] = "relaxation",
+            ["cap doi"] = "relaxation",
+            ["tre em"] = "relaxation",
             ["entertainment"] = "adventure",
             ["vui choi"] = "adventure",
+            ["hoat dong duoi nuoc"] = "adventure",
+            ["the thao"] = "adventure",
+            ["da ngoai"] = "adventure",
+            ["kham pha"] = "adventure",
+            ["nhom ban"] = "adventure",
+            ["du lich mot minh"] = "adventure",
             ["nightlife"] = "nature",
             ["ve dem"] = "nature",
-
-            // Note: "architecture" is a canonical TravelerPreferenceKeys.InterestKeys value, but
-            // the 2026-11-25 production query found no POI category or tag resembling it at all
-            // (not even a synonym gap — no architecture-themed data exists yet). No mapping is
-            // added here; one belongs once an operator actually tags a POI this way.
-            //
-            // Also confirmed not mapped by design: "check in", "must visit", "nổi tiếng",
-            // "sightseeing" are generic popularity/photo-op tags with no single conceptually
-            // correct interest key, so mapping them would create false-positive matches.
-            // "Lưu trú" (catalog.POICategories) means accommodation, which has no corresponding
-            // interest key.
+            ["ngam canh"] = "nature",
+            ["ngoai troi"] = "nature",
+            ["di bo"] = "nature",
+            ["nghe thuat"] = "culture",
+            ["thu cong"] = "culture",
+            ["am nhac"] = "culture",
         };
+
+    private static readonly IReadOnlyDictionary<string, string[]> TourCategoryInterestMap =
+        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["beach & island"] = ["beach"],
+            ["culture & heritage"] = ["culture", "heritage"],
+            ["nature & adventure"] = ["nature", "adventure"],
+            ["food & culinary"] = ["culinary"],
+            ["family fun"] = ["relaxation", "gia dinh", "giai tri"],
+            ["city highlights"] = ["culture", "photography"],
+        };
+
+    private static readonly HashSet<string> ExcludedNonInterestCategories =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "luu tru",
+        };
+
+    internal static string[] ExtractCandidateInterestTokens(
+        IEnumerable<string?> poiCategories,
+        IEnumerable<string?> poiTags,
+        string? tourCategory)
+    {
+        var tokens = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var raw in poiCategories.Concat(poiTags))
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            string trimmed = raw.Trim();
+            string folded = RemoveDiacritics(trimmed);
+            if (!ExcludedNonInterestCategories.Contains(folded))
+            {
+                string unified = TravelerPreferenceScoring.NormalizePoiPreferenceToken(trimmed);
+                if (unified.Length > 0)
+                {
+                    tokens.Add(unified);
+                }
+            }
+
+            string? canonical = ResolveCanonicalInterestKey(trimmed);
+            if (canonical is not null)
+            {
+                tokens.Add(canonical);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(tourCategory))
+        {
+            string trimmedCategory = tourCategory.Trim();
+            string foldedCategory = RemoveDiacritics(trimmedCategory);
+            bool matched = false;
+
+            if (TourCategoryInterestMap.TryGetValue(foldedCategory, out var mappedKeys))
+            {
+                foreach (var key in mappedKeys)
+                {
+                    tokens.Add(key);
+                }
+
+                matched = true;
+            }
+
+            string? canonicalCategory = ResolveCanonicalInterestKey(trimmedCategory);
+            if (canonicalCategory is not null)
+            {
+                tokens.Add(canonicalCategory);
+                matched = true;
+            }
+
+            if (!matched)
+            {
+                string unifiedCategory = TravelerPreferenceScoring.NormalizePoiPreferenceToken(trimmedCategory);
+                if (unifiedCategory.Length > 0)
+                {
+                    tokens.Add(unifiedCategory);
+                }
+            }
+        }
+
+        return tokens.ToArray();
+    }
 
     internal static string? ResolveCanonicalInterestKey(string? rawToken)
     {

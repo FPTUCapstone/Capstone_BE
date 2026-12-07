@@ -81,6 +81,54 @@ public sealed class RefreshTourRecommendationsCommandHandlerTests
         snapshot.Recommendations.Single(log => log.TourId == rejectedTour.Id).IsRecommended.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Handle_UnifiedVietnameseAndLegacyTravelerInterests_QualifiesRichMultiPoiTour()
+    {
+        await using var db = TestDbContext.Create();
+        db.TravelerProfiles.Add(TravelerProfile.Create(
+            7,
+            "[\"culture\",\"Ngắm hoàng hôn\",\"photography\"]",
+            Now));
+        await db.SaveChangesAsync();
+        await PublicTourTestData.SeedOperatorAsync(db, 8);
+        var matchingTour = await PublicTourTestData.AddTourAsync(
+            db,
+            8,
+            TourStatus.Published,
+            "Hội An - Đà Nẵng Văn Hóa & Hoàng Hôn",
+            [(Now.AddDays(10), 10, 2_000_000m)],
+            stops: [(1, 1, 100L)]);
+        var unrelatedTour = await PublicTourTestData.AddTourAsync(
+            db,
+            8,
+            TourStatus.Published,
+            "Tour Ẩm Thực Đường Phố",
+            [(Now.AddDays(10), 10, 1_000_000m)],
+            stops: [(1, 1, 101L)]);
+
+        var matchingTokens = TourRecommendationCandidateReader.ExtractCandidateInterestTokens(
+            poiCategories: ["Văn hóa", "Thiên nhiên"],
+            poiTags: ["Văn hóa", "Chụp ảnh", "Ngắm hoàng hôn", "Biển", "Ẩm thực", "Địa phương"],
+            tourCategory: "Culture & Heritage");
+        var unrelatedTokens = TourRecommendationCandidateReader.ExtractCandidateInterestTokens(
+            poiCategories: ["Ẩm thực"],
+            poiTags: ["Bánh mì", "Bún", "Cà phê"],
+            tourCategory: "Food & Culinary");
+
+        var handler = CreateHandler(db, [
+            Candidate(matchingTour.Id, matchingTokens),
+            Candidate(unrelatedTour.Id, unrelatedTokens),
+        ]);
+
+        var result = await handler.Handle(new RefreshTourRecommendationsCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var item = result.Value.Items.Should().ContainSingle().Which;
+        item.Tour.TourId.Should().Be(matchingTour.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        item.MatchingScore.Should().Be(100m);
+        item.MatchingReasons.Should().Equal("Interest tags");
+    }
+
     private static RefreshTourRecommendationsCommandHandler CreateHandler(
         TestDbContext db,
         IReadOnlyList<TourRecommendationCandidate> candidates) =>
