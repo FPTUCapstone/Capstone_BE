@@ -304,6 +304,65 @@ public sealed class CancelBookingCommandHandlerTests
         db.TransactionExecutionCount.Should().Be(3);
     }
 
+    [Fact]
+    public async Task Handle_TourOperatorCancelsBooking_CreatesInAppNotificationForTraveler()
+    {
+        await using var db = TestDbContext.Create();
+        var departure = new DateTimeOffset(2026, 11, 15, 8, 0, 0, TimeSpan.Zero);
+        var tour = CreateTour(21, 8);
+        var schedule = CreateSchedule(31, tour, departure, reservedCapacity: 1);
+        var booking = Booking.Restore(41, 7, schedule.Id, 1, 500_000m, BookingStatus.Confirmed,
+            PaymentStatus.Paid, TravelerCancellationPolicy.DefaultSnapshot);
+        db.Tours.Add(tour); db.TourSchedules.Add(schedule); db.Bookings.Add(booking);
+        db.PaymentTransactions.Add(CreateSuccessfulPayment(51, booking.Id, booking.TotalAmount, departure.AddDays(-20)));
+        await db.SaveChangesAsync();
+
+        var handler = new CancelBookingCommandHandler(db,
+            new FakeCurrentUserService { UserId = 8, Role = nameof(UserRole.TourOperator) },
+            new FakeDateTimeProvider { UtcNow = departure.AddDays(-7) }, new NoIdempotencyConflict());
+
+        var result = await handler.Handle(
+            new CancelBookingCommand(booking.Id, Guid.NewGuid(), "Weather", "Bão lớn tại Đà Nẵng", Confirmed: true),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var notice = await db.Notifications.SingleAsync(n =>
+            n.UserId == booking.TravelerUserId && n.Channel == NotificationChannel.InApp);
+        notice.Type.Should().Be("BookingCancelledByOperator");
+        notice.RelatedEntityType.Should().Be(Notification.BookingRelatedEntityType);
+        notice.RelatedEntityId.Should().Be(booking.Id);
+        notice.Body.Should().Contain("Bão lớn tại Đà Nẵng");
+    }
+
+    [Fact]
+    public async Task Handle_TravelerCancelsBooking_CreatesInAppNotificationForOperator()
+    {
+        await using var db = TestDbContext.Create();
+        var departure = new DateTimeOffset(2026, 11, 15, 8, 0, 0, TimeSpan.Zero);
+        var tour = CreateTour(21, 8);
+        var schedule = CreateSchedule(31, tour, departure, reservedCapacity: 1);
+        var booking = Booking.Restore(41, 7, schedule.Id, 1, 500_000m, BookingStatus.Confirmed,
+            PaymentStatus.Paid, TravelerCancellationPolicy.DefaultSnapshot);
+        db.Tours.Add(tour); db.TourSchedules.Add(schedule); db.Bookings.Add(booking);
+        db.PaymentTransactions.Add(CreateSuccessfulPayment(51, booking.Id, booking.TotalAmount, departure.AddDays(-20)));
+        await db.SaveChangesAsync();
+
+        var handler = new CancelBookingCommandHandler(db,
+            new FakeCurrentUserService { UserId = 7, Role = nameof(UserRole.Traveler) },
+            new FakeDateTimeProvider { UtcNow = departure.AddDays(-12) }, new NoIdempotencyConflict());
+
+        var result = await handler.Handle(
+            new CancelBookingCommand(booking.Id, Guid.NewGuid(), null, "Đổi kế hoạch cá nhân", Confirmed: true),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var notice = await db.Notifications.SingleAsync(n =>
+            n.UserId == tour.OperatorUserId && n.Channel == NotificationChannel.InApp);
+        notice.Type.Should().Be("BookingCancelledByTraveler");
+        notice.RelatedEntityType.Should().Be(Notification.BookingRelatedEntityType);
+        notice.RelatedEntityId.Should().Be(booking.Id);
+    }
+
     private static Tour CreateTour(long id, long operatorUserId)
     {
         var tour = (Tour)Activator.CreateInstance(typeof(Tour), nonPublic: true)!;
