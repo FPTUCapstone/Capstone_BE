@@ -80,6 +80,22 @@ public sealed record TourLegTravelResolution(
     string? DurationSource = null,
     string? Reason = null);
 
+public sealed record TourItineraryLegDto(
+    int DayNo,
+    int FromSequenceNo,
+    int ToSequenceNo,
+    long FromPoiId,
+    long ToPoiId,
+    string? FromPoiName,
+    string? ToPoiName,
+    string? TransportMode,
+    string Status,
+    int? TravelMinutes,
+    long? AvailableMinutes,
+    long? IdleMinutes,
+    string? DurationSource,
+    string? Reason);
+
 /// <summary>
 /// Pure evaluation of itinerary feasibility warnings. Only the facts the system actually holds are
 /// judged: missing opening-hours or routing data yields an explicit unknown/unverifiable warning,
@@ -304,5 +320,155 @@ public static class TourItineraryWarningEvaluator
                     break;
             }
         }
+    }
+
+    public static IReadOnlyList<TourItineraryLegDto> BuildSameDayLegs(
+        IReadOnlyList<TourItineraryItemFact> items,
+        TransportMode? tourTransportMode,
+        IReadOnlyDictionary<TourLegKey, TourLegTravelResolution>? legDurations)
+    {
+        var legs = new List<TourItineraryLegDto>();
+        var ordered = items.OrderBy(item => item.DayNo).ThenBy(item => item.SequenceNo).ToList();
+
+        for (int index = 0; index < ordered.Count - 1; index++)
+        {
+            var current = ordered[index];
+            var next = ordered[index + 1];
+            if (current.DayNo != next.DayNo)
+            {
+                continue;
+            }
+
+            TransportMode? effectiveMode = current.TransportModeToNext ?? tourTransportMode;
+            string? modeName = effectiveMode?.ToString();
+
+            if (!current.PlannedTime.HasValue || !next.PlannedTime.HasValue)
+            {
+                legs.Add(new TourItineraryLegDto(
+                    current.DayNo,
+                    current.SequenceNo,
+                    next.SequenceNo,
+                    current.PoiId,
+                    next.PoiId,
+                    current.PoiName,
+                    next.PoiName,
+                    modeName,
+                    nameof(TourLegResolutionStatus.Unverifiable),
+                    TravelMinutes: null,
+                    AvailableMinutes: null,
+                    IdleMinutes: null,
+                    DurationSource: null,
+                    Reason: TourWarningReasons.MissingPlannedTime));
+                continue;
+            }
+
+            TimeSpan currentEnd = current.PlannedTime.Value.ToTimeSpan()
+                + TimeSpan.FromMinutes(current.StayDurationMinutes);
+            long availableMinutes = (long)Math.Floor((next.PlannedTime.Value.ToTimeSpan() - currentEnd).TotalMinutes);
+
+            if (!effectiveMode.HasValue)
+            {
+                legs.Add(new TourItineraryLegDto(
+                    current.DayNo,
+                    current.SequenceNo,
+                    next.SequenceNo,
+                    current.PoiId,
+                    next.PoiId,
+                    current.PoiName,
+                    next.PoiName,
+                    TransportMode: null,
+                    nameof(TourLegResolutionStatus.Unverifiable),
+                    TravelMinutes: null,
+                    AvailableMinutes: availableMinutes,
+                    IdleMinutes: null,
+                    DurationSource: null,
+                    Reason: TourWarningReasons.MissingTransportMode));
+                continue;
+            }
+
+            var key = new TourLegKey(current.DayNo, current.SequenceNo, next.SequenceNo);
+            if (legDurations is null || !legDurations.TryGetValue(key, out var resolution))
+            {
+                legs.Add(new TourItineraryLegDto(
+                    current.DayNo,
+                    current.SequenceNo,
+                    next.SequenceNo,
+                    current.PoiId,
+                    next.PoiId,
+                    current.PoiName,
+                    next.PoiName,
+                    modeName,
+                    nameof(TourLegResolutionStatus.Unverifiable),
+                    TravelMinutes: null,
+                    AvailableMinutes: availableMinutes,
+                    IdleMinutes: null,
+                    DurationSource: null,
+                    Reason: TourWarningReasons.RouteProviderUnavailable));
+                continue;
+            }
+
+            switch (resolution.Status)
+            {
+                case TourLegResolutionStatus.Resolved:
+                    int? travelMinutes = resolution.RequiredTravelMinutes;
+                    long? idleMinutes = travelMinutes.HasValue
+                        ? Math.Max(0, availableMinutes - travelMinutes.Value)
+                        : null;
+                    legs.Add(new TourItineraryLegDto(
+                        current.DayNo,
+                        current.SequenceNo,
+                        next.SequenceNo,
+                        current.PoiId,
+                        next.PoiId,
+                        current.PoiName,
+                        next.PoiName,
+                        modeName,
+                        nameof(TourLegResolutionStatus.Resolved),
+                        TravelMinutes: travelMinutes,
+                        AvailableMinutes: availableMinutes,
+                        IdleMinutes: idleMinutes,
+                        DurationSource: resolution.DurationSource,
+                        Reason: null));
+                    break;
+
+                case TourLegResolutionStatus.Unreachable:
+                    legs.Add(new TourItineraryLegDto(
+                        current.DayNo,
+                        current.SequenceNo,
+                        next.SequenceNo,
+                        current.PoiId,
+                        next.PoiId,
+                        current.PoiName,
+                        next.PoiName,
+                        modeName,
+                        nameof(TourLegResolutionStatus.Unreachable),
+                        TravelMinutes: null,
+                        AvailableMinutes: availableMinutes,
+                        IdleMinutes: null,
+                        DurationSource: resolution.DurationSource,
+                        Reason: null));
+                    break;
+
+                default:
+                    legs.Add(new TourItineraryLegDto(
+                        current.DayNo,
+                        current.SequenceNo,
+                        next.SequenceNo,
+                        current.PoiId,
+                        next.PoiId,
+                        current.PoiName,
+                        next.PoiName,
+                        modeName,
+                        nameof(TourLegResolutionStatus.Unverifiable),
+                        TravelMinutes: null,
+                        AvailableMinutes: availableMinutes,
+                        IdleMinutes: null,
+                        DurationSource: resolution.DurationSource,
+                        Reason: resolution.Reason ?? TourWarningReasons.RouteProviderUnavailable));
+                    break;
+            }
+        }
+
+        return legs;
     }
 }

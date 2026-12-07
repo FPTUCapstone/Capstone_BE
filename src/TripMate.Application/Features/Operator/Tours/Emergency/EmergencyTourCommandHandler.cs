@@ -219,7 +219,7 @@ public sealed class EmergencyTourCommandHandler(
                         evidenceAddedLater: addEvidenceLater);
                     dbContext.EmergencyTourCancellationOperations.Add(operation);
 
-                    AddNotifications(schedule, impact.Bookings, action, now);
+                    AddNotifications(schedule, impact.Bookings, action, reasonDetails, now);
 
                     EmergencyRefundHandoffResult refundHandoff = await EmergencyRefundHandoff.ApplyAsync(
                         dbContext, operatorId, commandId, schedule, impact.Bookings, isPreStart, reason,
@@ -295,16 +295,59 @@ public sealed class EmergencyTourCommandHandler(
         TourSchedule schedule,
         IReadOnlyCollection<Booking> bookings,
         string action,
+        string reasonDetails,
         DateTimeOffset now)
     {
         bool stopped = action == EmergencyTourCancellationOperation.EmergencyStopActiveAction;
         string type = stopped
             ? Notification.EmergencyDepartureStoppedType
             : Notification.EmergencyDepartureCancelledType;
+        string tourTitle = string.IsNullOrWhiteSpace(schedule.Tour?.Title)
+            ? $"lịch khởi hành #{schedule.Id}"
+            : schedule.Tour.Title.Trim();
+        string inAppTitle = stopped
+            ? "Chuyến tour đang chạy đã dừng khẩn cấp"
+            : "Chuyến tour của bạn đã bị hủy";
+        string detailSnippet = string.IsNullOrWhiteSpace(reasonDetails)
+            ? string.Empty
+            : $" Lý do: {reasonDetails.Trim()}";
+
         foreach (Booking booking in bookings)
         {
             EmergencyPushNotices.AddBookingNotice(
                 dbContext, booking.TravelerUserId, booking.Id, type, now);
+        }
+
+        foreach (IGrouping<long, Booking> travelerGroup in bookings.GroupBy(b => b.TravelerUserId))
+        {
+            List<Booking> travelerBookings = travelerGroup.OrderByDescending(b => b.Id).ToList();
+            List<string> labels = travelerBookings
+                .Select(b => string.IsNullOrWhiteSpace(b.BookingCode) ? $"#{b.Id}" : b.BookingCode.Trim())
+                .ToList();
+            string bookingSummary = labels.Count == 1
+                ? $"đơn {labels[0]}"
+                : $"{labels.Count} đơn: {string.Join(", ", labels)}";
+
+            string inAppBody = stopped
+                ? $"Nhà điều hành đã dừng khẩn cấp {tourTitle} ({bookingSummary}).{detailSnippet}"
+                : $"Nhà điều hành đã hủy chuyến {tourTitle} ({bookingSummary}). Đơn đã thanh toán sẽ được hoàn tiền 100%.{detailSnippet}";
+            if (inAppBody.Length > 1000)
+            {
+                inAppBody = inAppBody[..997] + "...";
+            }
+
+            dbContext.Notifications.Add(new Notification
+            {
+                UserId = travelerGroup.Key,
+                Channel = NotificationChannel.InApp,
+                Type = type,
+                Title = inAppTitle,
+                Body = inAppBody,
+                RelatedEntityType = Notification.BookingRelatedEntityType,
+                RelatedEntityId = travelerBookings[0].Id,
+                Status = NotificationStatus.Pending,
+                CreatedAtUtc = now.ToUniversalTime(),
+            });
         }
     }
 

@@ -37,7 +37,7 @@ public sealed class TourRecommendationScoringTests
             CompletedHistoryTokens: ["adventure", "Da Nang"],
             CandidateHistoryTokens: ["Da Nang", "culture"]));
 
-        result.Score.Should().Be(66.67m);
+        result.Score.Should().Be(81.62m);
         result.MatchingReasons.Should().Equal(
             "Interest tags", "Destination", "Date", "Budget", "Trip history");
     }
@@ -131,7 +131,66 @@ public sealed class TourRecommendationScoringTests
             travelerInterests: ["a", "b", "c", "d", "e", "f", "g", "h"],
             candidateInterests: ["a", "b", "c", "d", "e"]));
 
-        result.Score.Should().Be(62.50m);
+        result.Score.Should().Be(79.06m);
+    }
+
+    [Fact]
+    public void Calculate_RichMultiPoiTour_DoesNotDiluteFullTravelerInterestMatch()
+    {
+        var result = TourRecommendationScoring.Calculate(BaseInput(
+            travelerInterests: ["culture", "ngam hoang hon", "photography"],
+            candidateInterests:
+            [
+                "culture", "ngam hoang hon", "photography",
+                "beach", "culinary", "heritage", "history", "nature",
+                "relaxation", "dia phuong", "hai san", "ca phe",
+            ]));
+
+        result.Score.Should().Be(100m);
+        result.MatchingReasons.Should().Equal("Interest tags");
+    }
+
+    [Theory]
+    [InlineData(2, 3, 81.65, true)]
+    [InlineData(1, 3, 57.74, false)]
+    [InlineData(1, 2, 70.71, false)]
+    [InlineData(0, 3, 0.00, false)]
+    public void Calculate_PartialInterestCoverage_ScoresAndQualifiesMonotonically(
+        int matchedCount,
+        int totalTravelerTags,
+        double expectedScore,
+        bool shouldQualify)
+    {
+        string[] traveler = Enumerable.Range(1, totalTravelerTags).Select(i => $"tag{i}").ToArray();
+        string[] candidate = Enumerable.Range(1, matchedCount).Select(i => $"tag{i}")
+            .Concat(["extra1", "extra2", "extra3"])
+            .ToArray();
+
+        var result = TourRecommendationScoring.Calculate(BaseInput(
+            travelerInterests: traveler,
+            candidateInterests: candidate));
+
+        result.Score.Should().Be((decimal)expectedScore);
+        TourRecommendationScoring.Qualifies(result.Score, configuredThreshold: 80m).Should().Be(shouldQualify);
+    }
+
+    [Fact]
+    public void Calculate_ExactUnifiedTagMatch_BeatsCanonicalUmbrellaFallback()
+    {
+        var exact = TourRecommendationScoring.Calculate(BaseInput(
+            travelerInterests: ["ngam hoang hon"],
+            candidateInterests: ["ngam hoang hon", "nature"]));
+        var umbrella = TourRecommendationScoring.Calculate(BaseInput(
+            travelerInterests: ["ngam hoang hon"],
+            candidateInterests: ["nature", "beach"]));
+        var unrelated = TourRecommendationScoring.Calculate(BaseInput(
+            travelerInterests: ["ngam hoang hon"],
+            candidateInterests: ["museum", "history"]));
+
+        exact.Score.Should().Be(100m);
+        umbrella.Score.Should().Be(92.20m);
+        unrelated.Score.Should().Be(0m);
+        exact.Score.Should().BeGreaterThan(umbrella.Score);
     }
 
     [Fact]

@@ -169,23 +169,23 @@ public sealed class TravelerPreferencesEndpointTests
     }
 
     [Fact]
-    public async Task DetailedTags_AreOfferedAndRoundTripWithVietnameseAndLegacyAliases()
+    public async Task GeneralTags_AreOfferedWhileGranularSubTagsRollUpToParentKey()
     {
         await using var factory = new TripMateApiFactory();
-        var userId = await SeedUserAsync(factory, AccountStatus.Active, "Ẩm thực", "Hải sản", "Địa phương");
+        var userId = await SeedUserAsync(factory, AccountStatus.Active, "Ẩm thực", "Mì Quảng", "Nem lụi", "Hải sản", "Nghệ thuật", "Tâm linh");
         using var client = factory.CreateAuthenticatedClient(userId, UserRole.Traveler);
         using var optionsResponse = await client.GetAsync(OptionsRoute);
         var options = await optionsResponse.Content.ReadFromJsonAsync<TravelerPreferenceOptionsDto>();
-        options!.Interests.Select(option => option.Key).Should().Equal("culinary", "Hải sản", "Địa phương");
+        options!.Interests.Select(option => option.Key).Should().Equal("culinary", "Nghệ thuật", "Tâm linh");
         options.Interests.Single(option => option.Key == "culinary").Label.Should().Be("Ẩm thực");
         using var put = await client.PutAsJsonAsync(Route, new
         {
-            interests = new[] { "culinary", "Ẩm thực", "hai san", "Địa phương", "dia phuong" },
+            interests = new[] { "culinary", "Ẩm thực", "Mì Quảng", "Nem lụi", "hai san", "Nghệ thuật", "nghe thuat" },
         });
         put.StatusCode.Should().Be(HttpStatusCode.OK);
         using var get = await client.GetAsync(Route);
         var body = await get.Content.ReadFromJsonAsync<TravelerPreferencesDto>();
-        body!.Interests.Should().Equal("culinary", "Hải sản", "Địa phương");
+        body!.Interests.Should().Equal("culinary", "Nghệ thuật");
     }
 
     [Fact]

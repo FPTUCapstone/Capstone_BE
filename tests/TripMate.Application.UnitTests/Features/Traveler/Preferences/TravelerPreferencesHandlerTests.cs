@@ -19,7 +19,7 @@ public sealed class TravelerPreferencesHandlerTests
     private static readonly DateTimeOffset Now = new(2026, 10, 13, 6, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task GetOptions_ReturnsEveryDatabaseTagWithStableLegacyKeysAndVietnameseLabels()
+    public async Task GetOptions_ReturnsOnlyGeneralDatabaseTagsWithStableLegacyKeysAndVietnameseLabels()
     {
         await using var db = CreateDbContext();
         var travelerId = await SeedTravelerAsync(db);
@@ -29,7 +29,18 @@ public sealed class TravelerPreferencesHandlerTests
             PoiCategory.Create("Hotel", null),
             PoiCategory.Create("Restaurant", null),
             PoiCategory.Create("Vehicle Rental", null));
-        db.Tags.AddRange(Tag.Create("Hải sản"), Tag.Create("Biển"), Tag.Create("Cơm"), Tag.Create("Ăn vặt"), Tag.Create("Nhậu"));
+        db.Tags.AddRange(
+            Tag.Create("Ẩm thực"),
+            Tag.Create("Biển"),
+            Tag.Create("Nghệ thuật"),
+            Tag.Create("Tâm linh"),
+            Tag.Create("Mì Quảng"),
+            Tag.Create("Nem lụi"),
+            Tag.Create("Hải sản"),
+            Tag.Create("Cơm"),
+            Tag.Create("Ăn vặt"),
+            Tag.Create("Nhậu"),
+            Tag.Create("Địa phương"));
         await db.SaveChangesAsync();
 
         var result = await new GetTravelerPreferenceOptionsQueryHandler(db)
@@ -37,9 +48,10 @@ public sealed class TravelerPreferencesHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Interests.Select(option => option.Key).Should().Equal(
-            "beach", "Cơm", "Hải sản", "Nhậu", "Ăn vặt");
+            "beach", "culinary", "Nghệ thuật", "Tâm linh");
         result.Value.Interests.Should().OnlyContain(option => option.Source == "Tag");
         result.Value.Interests.Single(option => option.Key == "beach").Label.Should().Be("Biển");
+        result.Value.Interests.Single(option => option.Key == "culinary").Label.Should().Be("Ẩm thực");
         result.Value.PreferredTransportModes.Should().Equal("Walking", "Motorbike", "Car", "PublicTransit");
         result.Value.TravelPaces.Should().Equal("Relaxed", "Moderate", "Fast");
         result.Value.RiskTolerances.Should().Equal("Low", "Medium", "High");
@@ -266,27 +278,48 @@ public sealed class TravelerPreferencesHandlerTests
     }
 
     [Fact]
-    public async Task Update_DetailedTagsRoundTripAndAliasesDeduplicate()
+    public async Task Update_GranularSubTagsRollUpToGeneralParentAndGeneralTagsRoundTrip()
     {
         await using var db = CreateDbContext();
         var travelerId = await SeedTravelerAsync(db);
-        db.Tags.AddRange(Tag.Create("Ẩm thực"), Tag.Create("Hải sản"), Tag.Create("Địa phương"));
+        db.Tags.AddRange(
+            Tag.Create("Ẩm thực"),
+            Tag.Create("Mì Quảng"),
+            Tag.Create("Nem lụi"),
+            Tag.Create("Hải sản"),
+            Tag.Create("Nghệ thuật"),
+            Tag.Create("Tâm linh"));
         await db.SaveChangesAsync();
 
         var result = await CreateUpdateHandler(db).Handle(
-            Update(travelerId, interests: ["Ẩm thực", "CULINARY", "hai san", "địa phương", "dia phuong"]),
+            Update(travelerId, interests: ["Ẩm thực", "CULINARY", "Mì Quảng", "Nem lụi", "hai san", "nghệ thuật", "nghe thuat"]),
             CancellationToken.None);
         result.IsSuccess.Should().BeTrue();
-        result.Value.Interests.Should().Equal("culinary", "Hải sản", "Địa phương");
+        result.Value.Interests.Should().Equal("culinary", "Nghệ thuật");
         var read = await new GetTravelerPreferencesQueryHandler(db)
             .Handle(new GetTravelerPreferencesQuery(travelerId), CancellationToken.None);
         read.Value.Interests.Should().Equal(result.Value.Interests);
         var stored = await db.TravelerProfiles.AsNoTracking().SingleAsync();
         var tokens = TravelerPreferenceScoring.ParsePreferenceTokens(stored.InterestTagsJson);
-        var poi = PointOfInterest.Create(PoiCategory.Create("Ẩm thực", null), "Local seafood", 16m, 108m, travelerId, Now);
-        poi.AddTag(Tag.Create("Hải sản"));
-        poi.AddTag(Tag.Create("Địa phương"));
-        TravelerPreferenceScoring.CalculatePreferenceScore(poi, tokens).Should().Be(300);
+        var poi = PointOfInterest.Create(PoiCategory.Create("Ẩm thực", null), "Local culinary", 16m, 108m, travelerId, Now);
+        poi.AddTag(Tag.Create("Nghệ thuật"));
+        TravelerPreferenceScoring.CalculatePreferenceScore(poi, tokens).Should().Be(200);
+    }
+
+    [Fact]
+    public async Task Get_RollsUpPreviouslyStoredGranularSubTagsToGeneralParentKeys()
+    {
+        await using var db = CreateDbContext();
+        var travelerId = await SeedTravelerAsync(db);
+        db.Tags.AddRange(Tag.Create("Ẩm thực"), Tag.Create("Thiên nhiên"), Tag.Create("Mì Quảng"), Tag.Create("Ngắm hoàng hôn"));
+        db.TravelerProfiles.Add(TravelerProfile.Create(travelerId, "[\"Mì Quảng\",\"Nem lụi\",\"Ngắm hoàng hôn\"]", Now));
+        await db.SaveChangesAsync();
+
+        var result = await new GetTravelerPreferencesQueryHandler(db)
+            .Handle(new GetTravelerPreferencesQuery(travelerId), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Interests.Should().Equal("culinary", "nature");
     }
 
     [Fact]

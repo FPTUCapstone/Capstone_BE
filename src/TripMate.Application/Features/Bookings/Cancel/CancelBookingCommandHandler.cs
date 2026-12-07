@@ -209,6 +209,8 @@ public sealed class CancelBookingCommandHandler(
                             returnDeadlineAtUtc,
                             actor,
                         })));
+                    AddCancellationInAppNotification(booking, actor, reason, nowUtc);
+
                     await dbContext.SaveChangesAsync(transactionCancellationToken);
                     return Result.Success(ToResponse(operation, createdRefund?.Id));
                 }, cancellationToken);
@@ -288,6 +290,57 @@ public sealed class CancelBookingCommandHandler(
     private static CancelBookingResponse ToResponse(BookingCancellationOperation operation, long? refundId) =>
         new(operation.BookingId, nameof(BookingStatus.Cancelled), operation.RefundAmount,
             operation.RefundStatus, operation.CancelledAtUtc, refundId);
+
+    private void AddCancellationInAppNotification(
+        Booking booking,
+        BookingCancellationActor actor,
+        string? reason,
+        DateTimeOffset nowUtc)
+    {
+        string tourTitle = string.IsNullOrWhiteSpace(booking.TourSchedule?.Tour?.Title)
+            ? $"tour #{booking.TourScheduleId}"
+            : booking.TourSchedule.Tour.Title.Trim();
+        string reasonSnippet = string.IsNullOrWhiteSpace(reason)
+            ? string.Empty
+            : $" Lý do: {reason.Trim()}";
+
+        if (actor == BookingCancellationActor.TourOperator)
+        {
+            string body = $"Nhà điều hành đã hủy đơn {booking.BookingCode} ({tourTitle}).{reasonSnippet}";
+            if (body.Length > 1000) body = body[..997] + "...";
+            dbContext.Notifications.Add(new Notification
+            {
+                UserId = booking.TravelerUserId,
+                Channel = NotificationChannel.InApp,
+                Type = "BookingCancelledByOperator",
+                Title = "Đơn đặt tour đã bị nhà điều hành hủy",
+                Body = body,
+                RelatedEntityType = Notification.BookingRelatedEntityType,
+                RelatedEntityId = booking.Id,
+                Status = NotificationStatus.Pending,
+                CreatedAtUtc = nowUtc,
+            });
+            return;
+        }
+
+        if (booking.TourSchedule?.Tour is { OperatorUserId: > 0 } tour)
+        {
+            string body = $"Đơn đặt tour {booking.BookingCode} ({tourTitle}) đã được du khách hủy.{reasonSnippet}";
+            if (body.Length > 1000) body = body[..997] + "...";
+            dbContext.Notifications.Add(new Notification
+            {
+                UserId = tour.OperatorUserId,
+                Channel = NotificationChannel.InApp,
+                Type = "BookingCancelledByTraveler",
+                Title = "Du khách đã hủy đơn đặt tour",
+                Body = body,
+                RelatedEntityType = Notification.BookingRelatedEntityType,
+                RelatedEntityId = booking.Id,
+                Status = NotificationStatus.Pending,
+                CreatedAtUtc = nowUtc,
+            });
+        }
+    }
 
     /// <summary>UC-41 6.b1 (SRS 3.8.4.2, MSG136): "the system marks the refund request for
     /// reconciliation by the Administrator" — notifies every active Administrator.</summary>
