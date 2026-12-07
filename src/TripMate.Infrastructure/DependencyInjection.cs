@@ -747,6 +747,16 @@ public static class DependencyInjection
                 ? sp.GetRequiredService<GmailRestEmailSender>()
                 : sp.GetRequiredService<SmtpEmailSender>();
         });
+        services.AddSingleton<TripMate.Application.Features.Traveler.Invoices.Common.IBookingInvoicePdfRenderer,
+            TripMate.Infrastructure.Invoices.BookingInvoicePdfRenderer>();
+        services.AddSingleton<TripMate.Application.Features.Traveler.Invoices.Common.IBookingInvoiceEmailCooldown,
+            TripMate.Infrastructure.Services.BookingInvoiceEmailCooldown>();
+        services.AddScoped<TripMate.Application.Features.Traveler.Invoices.Common.IBookingInvoiceEmailSender,
+            ResilientBookingInvoiceEmailSender>();
+        services.AddSingleton<BookingInvoiceEmailQueue>();
+        services.AddSingleton<TripMate.Application.Features.Traveler.Invoices.Common.IBookingInvoiceEmailQueue>(sp =>
+            sp.GetRequiredService<BookingInvoiceEmailQueue>());
+        services.AddHostedService<BookingInvoiceEmailDeliveryService>();
         services.AddSingleton<IEmailVerificationResendCooldown, EmailVerificationResendCooldown>();
         services.AddSingleton<FirebaseEmailVerificationLinkService>();
         services.AddSingleton<IEmailVerificationLinkService>(sp =>
