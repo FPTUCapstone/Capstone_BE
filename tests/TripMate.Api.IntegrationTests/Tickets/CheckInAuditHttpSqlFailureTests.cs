@@ -472,9 +472,11 @@ public sealed class CheckInAuditHttpSqlFailureTests(ITestOutputHelper output) : 
         scanAResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         CheckInResultDto scanA = (await scanAResponse.Content.ReadFromJsonAsync<CheckInResultDto>())!;
         scanA.ParticipantCount.Should().Be(3);
-        scanA.Departure.CheckedInParticipants.Should().Be(3);
+        // Scanning the ticket no longer counts as everyone present: boarding progress now reflects
+        // actual per-participant presence confirmations, none of which have happened yet.
+        scanA.Departure.CheckedInParticipants.Should().Be(0);
         scanA.Departure.TotalEligibleParticipants.Should().Be(5);
-        scanA.Departure.WaitingParticipants.Should().Be(2);
+        scanA.Departure.WaitingParticipants.Should().Be(5);
 
         // 2. Rejected scans (duplicate A, invalid QR, cancelled booking) must NOT alter counters.
         (await host.Client.PostAsJsonAsync(Endpoint, new CheckInTravelerCommand(seed.ScheduleId,
@@ -486,19 +488,20 @@ public sealed class CheckInAuditHttpSqlFailureTests(ITestOutputHelper output) : 
 
         DepartureProgressDto afterRejects = (await host.Client.GetFromJsonAsync<DepartureProgressDto>(
             $"/api/v1/operator/check-in/schedules/{seed.ScheduleId}/progress"))!;
-        afterRejects.CheckedInParticipants.Should().Be(3);
+        afterRejects.CheckedInParticipants.Should().Be(0);
         afterRejects.TotalEligibleParticipants.Should().Be(5);
-        afterRejects.WaitingParticipants.Should().Be(2);
+        afterRejects.WaitingParticipants.Should().Be(5);
 
-        // 3. Manual booking-code check-in for Booking B (2 pax) reconciles to 5/5/0.
+        // 3. Manual booking-code check-in for Booking B (2 pax) scans its ticket; presence still 0/5
+        // until the operator confirms individual travelers via the presence checklist.
         using HttpResponseMessage scanBResponse = await host.Client.PostAsJsonAsync(
             Endpoint, new CheckInTravelerCommand(seed.ScheduleId, BookingCode: bookingCodeB));
         scanBResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         CheckInResultDto scanB = (await scanBResponse.Content.ReadFromJsonAsync<CheckInResultDto>())!;
         scanB.ParticipantCount.Should().Be(2);
-        scanB.Departure.CheckedInParticipants.Should().Be(5);
+        scanB.Departure.CheckedInParticipants.Should().Be(0);
         scanB.Departure.TotalEligibleParticipants.Should().Be(5);
-        scanB.Departure.WaitingParticipants.Should().Be(0);
+        scanB.Departure.WaitingParticipants.Should().Be(5);
 
         DepartureProgressDto finalProgress = (await host.Client.GetFromJsonAsync<DepartureProgressDto>(
             $"/api/v1/operator/check-in/schedules/{seed.ScheduleId}/progress"))!;
@@ -508,9 +511,9 @@ public sealed class CheckInAuditHttpSqlFailureTests(ITestOutputHelper output) : 
             "/api/v1/operator/check-in/departures?targetDate=2026-10-30"))!;
         finalDepartures.Should().ContainSingle(d =>
             d.ScheduleId == seed.ScheduleId
-            && d.CheckedInParticipants == 5
+            && d.CheckedInParticipants == 0
             && d.TotalEligibleParticipants == 5
-            && d.WaitingParticipants == 0);
+            && d.WaitingParticipants == 5);
 
         await AssertUsedOnceAsync(database, ticketA, qrA.Id);
         await AssertUsedOnceAsync(database, ticketB, qrB.Id);

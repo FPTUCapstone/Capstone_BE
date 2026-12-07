@@ -6,7 +6,6 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Operator.Bookings.Common;
 using TripMate.Application.Features.Operator.CheckIn.Common;
-using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Operator.CheckIn.Progress;
 
@@ -53,23 +52,7 @@ public sealed class GetDepartureCheckInProgressQueryHandler(
                 CheckInErrorCodes.ScheduleForbidden, "You do not have permission to view progress for this departure.");
         }
 
-        var totalEligible = await dbContext.Bookings.AsNoTracking()
-            .Where(b => b.TourScheduleId == request.ScheduleId
-                && b.Status == BookingStatus.Confirmed
-                && b.PaymentStatus == PaymentStatus.Paid)
-            .SumAsync(b => (int?)b.Quantity, cancellationToken) ?? 0;
-
-        var checkedIn = await (
-            from b in dbContext.Bookings.AsNoTracking()
-            where b.TourScheduleId == request.ScheduleId
-                && b.Status == BookingStatus.Confirmed
-                && b.PaymentStatus == PaymentStatus.Paid
-            join t in dbContext.Tickets.AsNoTracking() on b.Id equals t.BookingId
-            where t.Status == TicketStatus.Used
-            select (int?)b.Quantity
-        ).SumAsync(cancellationToken) ?? 0;
-
-        var waiting = Math.Max(0, totalEligible - checkedIn);
+        var progress = await CheckInProgressAggregation.ComputeAsync(dbContext, request.ScheduleId, cancellationToken);
 
         return Result.Success(new DepartureProgressDto(
             schedule.Id,
@@ -77,8 +60,8 @@ public sealed class GetDepartureCheckInProgressQueryHandler(
             schedule.StartAtUtc,
             schedule.EndAtUtc,
             schedule.MeetingPoint,
-            checkedIn,
-            totalEligible,
-            waiting));
+            progress.CheckedIn,
+            progress.TotalEligible,
+            progress.Waiting));
     }
 }

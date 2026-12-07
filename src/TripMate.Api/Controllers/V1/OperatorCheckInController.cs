@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using TripMate.Api.Common;
 using TripMate.Application.Features.Operator.CheckIn.Common;
 using TripMate.Application.Features.Operator.CheckIn.Departures;
+using TripMate.Application.Features.Operator.CheckIn.Presence;
 using TripMate.Application.Features.Operator.CheckIn.Progress;
 using TripMate.Application.Features.Operator.CheckIn.Scan;
 using TripMate.Domain.Enums;
@@ -72,4 +73,43 @@ public sealed class OperatorCheckInController(ISender sender) : ApiControllerBas
         var result = await Sender.Send(new GetOperatorTodayDeparturesQuery(targetDate), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
+
+    /// <summary>
+    /// Marks or unmarks one named booking participant as physically present (UC-43 Option C).
+    /// Requires the booking's e-ticket to already be scanned (Used); never issues a new QR code.
+    /// </summary>
+    [HttpPost("participants/{bookingParticipantId:long}/presence")]
+    [ProducesResponseType(typeof(IReadOnlyList<ParticipantPresenceDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> MarkParticipantPresence(
+        long bookingParticipantId,
+        [FromBody] MarkParticipantPresenceRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(
+            new MarkParticipantPresenceCommand(bookingParticipantId, request.Present), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    /// <summary>
+    /// Re-opens a scanned ticket's presence checklist (UC-43 Option C) without requiring another scan.
+    /// </summary>
+    [HttpGet("tickets/{ticketCode}/participants")]
+    [ProducesResponseType(typeof(IReadOnlyList<ParticipantPresenceDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetParticipantChecklist(
+        string ticketCode,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetParticipantChecklistQuery(ticketCode), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
 }
+
+/// <summary>Request body for <see cref="OperatorCheckInController.MarkParticipantPresence"/>.</summary>
+public sealed record MarkParticipantPresenceRequest(bool Present);

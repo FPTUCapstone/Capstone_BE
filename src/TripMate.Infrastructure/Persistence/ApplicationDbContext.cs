@@ -224,6 +224,7 @@ public class ApplicationDbContext(
     public DbSet<TicketQrCode> TicketQrCodes => Set<TicketQrCode>();
 
     public DbSet<CheckInLog> CheckInLogs => Set<CheckInLog>();
+    public DbSet<BookingParticipantCheckIn> BookingParticipantCheckIns => Set<BookingParticipantCheckIn>();
     public DbSet<BookingCancellationOperation> BookingCancellationOperations =>
         Set<BookingCancellationOperation>();
 
