@@ -262,10 +262,19 @@ public sealed class GenerateRateLimiterRedisTests
         unavailable.ErrorCode.Should().Be(
             SchedulingErrorCodes.GenerationRateLimiterUnavailable);
 
-        await Task.Delay(700);
+        using var recoveryTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        // A timed-out command can still reach Redis. Use a fresh user for each probe.
+        for (long userId = 5006; ; userId++)
+        {
+            var recoveredDecision = await limiter.TryAcquireAsync(userId, recoveryTimeout.Token);
+            if (recoveredDecision.Allowed)
+            {
+                break;
+            }
 
-        var recoveredDecision = await limiter.TryAcquireAsync(5006, CancellationToken.None);
-        recoveredDecision.Allowed.Should().BeTrue();
+            recoveredDecision.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationRateLimiterUnavailable);
+            await Task.Delay(100, recoveryTimeout.Token);
+        }
     }
 
     [RedisFact]
