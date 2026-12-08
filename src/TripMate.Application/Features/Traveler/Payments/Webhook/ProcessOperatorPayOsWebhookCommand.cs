@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.CommercialServices.Payments;
 using TripMate.Application.Features.Traveler.Payments.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -22,7 +23,8 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
     IApplicationDbContext dbContext,
     IPaymentCredentialProtector credentialProtector,
     IPaymentCompletionProcessor completionProcessor,
-    IDateTimeProvider? clock = null)
+    IDateTimeProvider? clock = null,
+    ServicePaymentCompletion? serviceCompletion = null)
     : IRequestHandler<ProcessOperatorPayOsWebhookCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(
@@ -45,6 +47,14 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
 
         if (CommissionPaymentAttempt.IsCommissionOrderCode(payload.Data.OrderCode))
             return Invalid("Commission payments require the platform webhook.");
+        if (ServicePaymentAttempt.IsServiceOrderCode(payload.Data.OrderCode))
+        {
+            var serviceAttempt = await dbContext.ServicePaymentAttempts.AsNoTracking()
+                .FirstOrDefaultAsync(attempt => attempt.OrderCode == payload.Data.OrderCode, cancellationToken);
+            // Without a local attempt the code below verifies it as a registration sample of the channel.
+            if (serviceAttempt is not null)
+                return await HandleServicePaymentAsync(request.ChannelId, payload, serviceAttempt, receivedAtUtc, cancellationToken);
+        }
         var transaction = await dbContext.PaymentTransactions.AsNoTracking().Include(t => t.Booking)
             .FirstOrDefaultAsync(t => t.OrderCode == payload.Data.OrderCode, cancellationToken);
         string? protectedKey;
@@ -145,6 +155,58 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
         }
 
         return Result.Success(true);
+    }
+
+    /// <summary>
+    /// TM-231 plan C5 (spec §12.3 C4–C7): a payment into a provider's channel for a service booking. It is verified
+    /// with the checksum key snapshotted on the attempt, so rotating the channel's credentials later does not break
+    /// a link created before. Every rejection is audited and changes nothing.
+    /// </summary>
+    private async Task<Result<bool>> HandleServicePaymentAsync(long channelId, PayOsWebhookPayload payload,
+        ServicePaymentAttempt attempt, DateTimeOffset receivedAtUtc, CancellationToken cancellationToken)
+    {
+        if (attempt.ChannelId != channelId || string.IsNullOrWhiteSpace(attempt.ChecksumKeyRef))
+            return await RejectAsync(PaymentCallbackAudit.OperatorChannelMismatch);
+
+        string checksumKey;
+        try
+        {
+            checksumKey = credentialProtector.Unprotect(attempt.ChecksumKeyRef);
+        }
+        catch (Exception)
+        {
+            return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, "Could not verify webhook signature.");
+        }
+
+        if (string.IsNullOrWhiteSpace(checksumKey)
+            || !ProcessPayOsWebhookCommandHandler.VerifyPayOsSignature(payload.Data, payload.Signature, checksumKey))
+            return await RejectAsync(PaymentCallbackAudit.InvalidSignature);
+        if (payload.Data.Amount != attempt.AmountVnd)
+            return await RejectAsync(PaymentCallbackAudit.AmountMismatch);
+        if (!string.Equals(payload.Data.Currency, "VND", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(attempt.PaymentLinkId)
+            || !string.Equals(attempt.PaymentLinkId, payload.Data.PaymentLinkId, StringComparison.Ordinal))
+            return await RejectAsync(PaymentCallbackAudit.OperatorLinkMismatch);
+        if (payload.Code != "00" || payload.Data.Code != "00")
+            return await RejectAsync(PaymentCallbackAudit.OperatorNonSuccessCode);
+        if (serviceCompletion is null) return Invalid("Service payments are not configured.");
+
+        var completion = await serviceCompletion.CompleteAsync(new VerifiedServicePayment(
+                payload.Data.OrderCode,
+                attempt.AmountVnd,
+                attempt.PaymentLinkId,
+                payload.Data.Reference ?? attempt.PaymentLinkId,
+                ParsePaymentTime(payload.Data.TransactionDateTime) ?? receivedAtUtc),
+            cancellationToken);
+        return completion.Status is ServicePaymentCompletionStatus.Applied or ServicePaymentCompletionStatus.Replayed
+            ? Result.Success(true)
+            : await RejectAsync(PaymentCallbackAudit.OperatorLinkMismatch);
+
+        async Task<Result<bool>> RejectAsync(string reason)
+        {
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transactionId: null, receivedAtUtc, reason, cancellationToken);
+            return Invalid(reason);
+        }
     }
 
     private static Result<bool> Invalid(string message) => Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, message);
