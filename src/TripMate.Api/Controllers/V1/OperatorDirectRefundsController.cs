@@ -37,6 +37,7 @@ public sealed class OperatorDirectRefundsController(ISender sender) : ApiControl
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Get(long id, CancellationToken cancellationToken)
     {
+        Response.Headers.CacheControl = "private, no-store";
         var result = await Sender.Send(new GetDirectRefundCaseQuery(id), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
