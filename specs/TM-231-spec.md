@@ -108,12 +108,12 @@ New statuses: `AwaitingPayment`, `PaymentExpired`. Existing statuses keep their 
 - `offer_id BIGINT NULL` FK → `commercial.ServiceOffers`
 
 New `commercial.ServicePaymentAttempts` (modeled on `CommissionPaymentAttempts`):
-`attempt_id, service_booking_id FK, order_code BIGINT UNIQUE` (namespace `7_000_000_000_000_000`, distinct from commission `8…` and tour codes), `gateway, amount_vnd, status (Creating|Pending|Success|Cancelled|Expired), payment_link_id, checkout_url, gateway_reference, channel_id FK → OperatorPaymentChannels, channel_version, checksum_key_ref (encrypted snapshot), created_at, updated_at, expires_at, row_version`.
+`attempt_id, service_booking_id FK, order_code BIGINT UNIQUE` (namespace `7_000_000_000_000_000`, distinct from commission `8…` and tour codes), `gateway, amount_vnd, status (Creating|Pending|Success|Cancelled|Expired), payment_link_id, checkout_url, gateway_reference, channel_id FK → payment.OperatorPaymentChannels, channel_version, checksum_key_ref (encrypted snapshot), created_at, updated_at, expires_at, row_version`.
 
 New `commercial.ServiceOffers`:
 `offer_id, stay_inquiry_id FK, service_id FK, provider_user_id FK, start_datetime, end_datetime, quantity, total_price, note NVARCHAR(1000) NULL, status (Open|Accepted|Expired|Withdrawn), expires_at, service_booking_id NULL FK, created_at, row_version`. A filtered unique index allows one `Open` offer per inquiry.
 
-Payment channel: reuse `dbo.OperatorPaymentChannels` (FK is `dbo.Users`). A Service Provider user owns at most one row (the existing unique index on owner user). **No schema change.**
+Payment channel: reuse `payment.OperatorPaymentChannels` (owner column `tour_operator_user_id`, FK to `dbo.Users`). A Service Provider user owns at most one row (the existing unique index on owner user). **No schema change.**
 
 ## 7. API (all under `/api/v1`, Result + `HandleFailure`, `Idempotency-Key` header on writes)
 

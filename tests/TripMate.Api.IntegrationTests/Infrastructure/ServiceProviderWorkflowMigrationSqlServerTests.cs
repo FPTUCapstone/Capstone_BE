@@ -53,6 +53,9 @@ public sealed class ServiceProviderWorkflowMigrationSqlServerTests
             """)).Should().Be(1);
 
         await using var fresh = await SqlServerTestDatabase.CreateAsync();
+        // The legacy fixture stops at TM-225; compare it with a fresh schema without the later TM-231 widening.
+        await fresh.ExecuteScriptAsync(Path.Combine(SqlServerTestDatabase.DefaultMigrationsDirectory(),
+            "rollback", "20261208_tm231_unified_service_booking.sql"));
         (await InventoryAsync(upgraded)).Should().Be(await InventoryAsync(fresh));
         (await ConstraintInventoryAsync(upgraded)).Should().Be(await ConstraintInventoryAsync(fresh));
     }

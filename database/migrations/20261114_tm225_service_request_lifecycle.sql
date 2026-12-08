@@ -102,8 +102,15 @@ BEGIN TRY
         SELECT 1 FROM sys.check_constraints WHERE object_id = OBJECT_ID(N'commercial.CK_ServiceBookings_RequestStatus')
             AND parent_object_id = @bookingsId AND name IN (SELECT constraint_name FROM @statusChecks))
         THROW 51004, 'CK_ServiceBookings_RequestStatus has an incompatible owner.', 1;
+    -- TM-231 (20261208_tm231_unified_service_booking.sql) widens this CHECK with AwaitingPayment and
+    -- PaymentExpired. A rerun after it must keep the widened list and accept those rows.
+    DECLARE @tm231Statuses BIT = CASE WHEN EXISTS (
+        SELECT 1 FROM sys.check_constraints
+        WHERE object_id = OBJECT_ID(N'commercial.CK_ServiceBookings_RequestStatus')
+            AND definition LIKE N'%AwaitingPayment%' AND definition LIKE N'%PaymentExpired%') THEN 1 ELSE 0 END;
     IF EXISTS (SELECT 1 FROM commercial.ServiceBookings WHERE status NOT IN
-        ('Pending','Confirmed','Cancelled','Completed','PendingConfirmation','Rejected','Expired','NoShow'))
+        ('Pending','Confirmed','Cancelled','Completed','PendingConfirmation','Rejected','Expired','NoShow')
+        AND NOT (@tm231Statuses = 1 AND status IN ('AwaitingPayment','PaymentExpired')))
         THROW 51004, 'ServiceBookings contains an unsupported status. Resolve it before upgrading.', 1;
     DECLARE @oldStatusCheck SYSNAME = (SELECT constraint_name FROM @statusChecks);
     IF @oldStatusCheck IS NOT NULL
@@ -112,8 +119,13 @@ BEGIN TRY
         EXEC sys.sp_executesql @dropStatusCheck;
     END;
     ALTER TABLE commercial.ServiceBookings ALTER COLUMN status VARCHAR(24) NOT NULL;
-    ALTER TABLE commercial.ServiceBookings WITH CHECK ADD CONSTRAINT CK_ServiceBookings_RequestStatus
-        CHECK (status IN ('Pending','Confirmed','Cancelled','Completed','PendingConfirmation','Rejected','Expired','NoShow'));
+    IF @tm231Statuses = 1
+        ALTER TABLE commercial.ServiceBookings WITH CHECK ADD CONSTRAINT CK_ServiceBookings_RequestStatus
+            CHECK (status IN ('Pending','Confirmed','Cancelled','Completed','PendingConfirmation','Rejected','Expired','NoShow',
+                'AwaitingPayment','PaymentExpired'));
+    ELSE
+        ALTER TABLE commercial.ServiceBookings WITH CHECK ADD CONSTRAINT CK_ServiceBookings_RequestStatus
+            CHECK (status IN ('Pending','Confirmed','Cancelled','Completed','PendingConfirmation','Rejected','Expired','NoShow'));
 
     IF OBJECT_ID(N'commercial.ServiceProviderRequestOperations') IS NOT NULL
         AND OBJECT_ID(N'commercial.ServiceProviderRequestOperations', N'U') IS NULL

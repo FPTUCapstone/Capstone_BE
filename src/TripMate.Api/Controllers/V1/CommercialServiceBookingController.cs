@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using TripMate.Api.Common;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.CommercialServices.Booking;
+using TripMate.Application.Features.CommercialServices.Common;
+using TripMate.Application.Features.CommercialServices.PaymentPolicy;
 using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Enums;
 
@@ -43,6 +45,20 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
             ? Respond(await Sender.Send(new PublishCommercialServiceSlot(serviceId, startsAt, quantity), token))
             : BadRequest();
 
+    /// <summary>TM-231 spec §7: the service's payment policy and whether online payment can be chosen.</summary>
+    [Authorize(Roles = nameof(UserRole.ServiceProvider))]
+    [HttpGet("api/v1/provider/commercial-services/{serviceId:long}/payment-policy")]
+    public async Task<IActionResult> GetPaymentPolicy(long serviceId, CancellationToken token) =>
+        Respond(await Sender.Send(new GetServicePaymentPolicy(serviceId), token));
+
+    /// <summary>TM-231 spec §7: PayAtVenue, Full or Deposit (10-90%); Full/Deposit need a Ready channel (409).</summary>
+    [Authorize(Roles = nameof(UserRole.ServiceProvider))]
+    [HttpPut("api/v1/provider/commercial-services/{serviceId:long}/payment-policy")]
+    public async Task<IActionResult> UpdatePaymentPolicy(long serviceId, [FromBody] PaymentPolicyBody body,
+        CancellationToken token) =>
+        Respond(await Sender.Send(
+            new UpdateServicePaymentPolicy(serviceId, body.PaymentPolicy ?? string.Empty, body.DepositPercent), token));
+
     [Authorize(Roles = nameof(UserRole.Traveler))]
     [HttpPost("api/v1/traveler/service-booking-requests")]
     public async Task<IActionResult> Submit([FromBody] SubmitServiceBookingBody body,
@@ -73,7 +89,8 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
             ProviderRequestErrors.NotFound => StatusCodes.Status404NotFound,
             ProviderRequestErrors.InvalidState or CommercialServiceBookingHandler.SlotUnavailable
                 or CommercialServiceBookingHandler.QuantityUnavailable
-                or CommercialServiceBookingHandler.ServiceUnavailable => StatusCodes.Status409Conflict,
+                or CommercialServiceBookingHandler.ServiceUnavailable
+                or CommercialServiceErrorCodes.ChannelNotReady => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,
         };
         return Problem(title: result.ErrorMessage, statusCode: status,
@@ -81,4 +98,6 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
     }
 
     public sealed record PublishAvailabilityBody(int? Quantity);
+
+    public sealed record PaymentPolicyBody(string? PaymentPolicy, int? DepositPercent);
 }

@@ -285,6 +285,8 @@ public class TestDbContext(
     public DbSet<OperatorPaymentMerchantClaim> OperatorPaymentMerchantClaims => Set<OperatorPaymentMerchantClaim>();
 
     public DbSet<ServiceBooking> ServiceBookings => Set<ServiceBooking>();
+    public DbSet<ServicePaymentAttempt> ServicePaymentAttempts => Set<ServicePaymentAttempt>();
+    public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
     public DbSet<ServiceAvailability> ServiceAvailability => Set<ServiceAvailability>();
 
     public DbSet<ServiceCommissionStatement> ServiceCommissionStatements => Set<ServiceCommissionStatement>();
