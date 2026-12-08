@@ -27,14 +27,14 @@ public sealed class SubmitPaymentChannelCredentialsCommandHandler(
                 PaymentChannelErrorCodes.Forbidden, "An active Tour Operator account is required.");
         }
 
-        var profile = await db.OperatorProfiles.AsNoTracking()
-            .FirstOrDefaultAsync(
+        var eligibleOperator = await db.OperatorProfiles.AsNoTracking()
+            .AnyAsync(
                 p => p.UserId == operatorId
                      && p.ApprovalStatus == OperatorApprovalStatus.Approved
                      && p.User.Status == AccountStatus.Active,
                 cancellationToken);
 
-        if (profile is null)
+        if (!eligibleOperator)
         {
             return Result.Failure<ChannelStatusDto>(
                 PaymentChannelErrorCodes.Forbidden,
@@ -59,10 +59,22 @@ public sealed class SubmitPaymentChannelCredentialsCommandHandler(
                 "Beneficiary account number, name and bank code are required.");
         }
 
+        if (request.BeneficiaryAccountNumber.Trim().Length > OperatorPaymentChannel.BeneficiaryAccountNumberMaxLength
+            || request.BeneficiaryAccountName.Trim().Length > OperatorPaymentChannel.BeneficiaryAccountNameMaxLength
+            || request.BeneficiaryBankCode.Trim().Length > OperatorPaymentChannel.BeneficiaryBankCodeMaxLength)
+            return Result.Failure<ChannelStatusDto>(
+                PaymentChannelErrorCodes.ValidationFailed, "Beneficiary details exceed the supported length.");
+
         var nowUtc = clock.UtcNow;
         var clientIdRef = credentialProtector.Protect(request.ClientId);
         var apiKeyRef = credentialProtector.Protect(request.ApiKey);
         var checksumKeyRef = credentialProtector.Protect(request.ChecksumKey);
+
+        if (clientIdRef.Length > OperatorPaymentChannel.ClientIdRefMaxLength
+            || apiKeyRef.Length > OperatorPaymentChannel.ApiKeyRefMaxLength
+            || checksumKeyRef.Length > OperatorPaymentChannel.ChecksumKeyRefMaxLength)
+            return Result.Failure<ChannelStatusDto>(
+                PaymentChannelErrorCodes.ValidationFailed, "Payment credentials exceed the supported length.");
 
         try
         {
@@ -96,7 +108,7 @@ public sealed class SubmitPaymentChannelCredentialsCommandHandler(
         }
         catch (Exception exception) when (exception is System.Security.Cryptography.CryptographicException or FormatException)
         {
-            return Result.Failure<ChannelStatusDto>(PaymentChannelErrorCodes.VerificationFailed, "Existing channel credentials could not be read.");
+            return Result.Failure<ChannelStatusDto>(PaymentChannelErrorCodes.CredentialReconciliationRequired, "Existing channel credentials could not be read.");
         }
     }
 }

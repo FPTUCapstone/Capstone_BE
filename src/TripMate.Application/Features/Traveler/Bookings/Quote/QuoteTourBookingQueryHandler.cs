@@ -6,13 +6,15 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Bookings.Common;
+using TripMate.Application.Features.Traveler.Bookings.Contracts;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Traveler.Bookings.Quote;
 
 public sealed class QuoteTourBookingQueryHandler(
-    IApplicationDbContext dbContext, ICurrentUserService currentUser, IDateTimeProvider clock)
+    IApplicationDbContext dbContext, ICurrentUserService currentUser, IDateTimeProvider clock,
+    IPiiProtector? contractProtector = null)
     : IRequestHandler<QuoteTourBookingQuery, Result<QuoteTourBookingResponse>>
 {
     public async Task<Result<QuoteTourBookingResponse>> Handle(
@@ -135,6 +137,11 @@ public sealed class QuoteTourBookingQueryHandler(
             ? depositQuote.BalanceAmount
             : 0m;
 
+        var contractVersionId = await BookingContractTerms.ReadVersionAsync(dbContext, schedule.Tour.OperatorUserId, cancellationToken);
+        var terms = contractVersionId is long versionId
+            ? BookingContractTerms.Create(versionId, schedule, selectedPlan, pricing.Value, depositQuote)
+            : null;
+
         return Result.Success(new QuoteTourBookingResponse(
             schedule.TourId.ToString(),
             schedule.Id.ToString(),
@@ -156,7 +163,8 @@ public sealed class QuoteTourBookingQueryHandler(
             AmountDueNow: amountDueNow,
             DepositAmount: depositQuote.DepositAmount,
             BalanceAmount: balanceAmount,
-            AvailableVouchers: availableVouchers.OrderByDescending(item => item.DiscountAmount).ThenBy(item => item.Code).ToList()));
+            AvailableVouchers: availableVouchers.OrderByDescending(item => item.DiscountAmount).ThenBy(item => item.Code).ToList(),
+            Contract: terms is null ? null : new(terms.VersionId, terms.CreateToken(travelerId, contractProtector!), System.Text.Json.JsonSerializer.SerializeToElement(terms, System.Text.Json.JsonSerializerOptions.Web))));
     }
 
     private static List<ParticipantType> ExpandParticipantTypes(QuoteParticipantCounts counts)
