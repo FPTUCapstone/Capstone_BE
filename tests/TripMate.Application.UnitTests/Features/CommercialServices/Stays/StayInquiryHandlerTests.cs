@@ -80,13 +80,17 @@ public sealed class StayInquiryHandlerTests
         await using var db = TestDbContext.Create();
         var provider = new User
         {
-            FullName = "Restaurant Owner", Email = "owner@example.test",
-            Role = UserRole.ServiceProvider, Status = AccountStatus.Active,
+            FullName = "Restaurant Owner",
+            Email = "owner@example.test",
+            Role = UserRole.ServiceProvider,
+            Status = AccountStatus.Active,
         };
         var traveler = new User
         {
-            FullName = "Traveler", Email = "traveler2@example.test",
-            Role = UserRole.Traveler, Status = AccountStatus.Active,
+            FullName = "Traveler",
+            Email = "traveler2@example.test",
+            Role = UserRole.Traveler,
+            Status = AccountStatus.Active,
         };
         db.Users.AddRange(provider, traveler);
 
