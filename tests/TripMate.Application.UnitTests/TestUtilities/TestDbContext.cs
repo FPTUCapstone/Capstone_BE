@@ -97,6 +97,8 @@ public class TestDbContext(
     public DbSet<OperatorDocument> OperatorDocuments => Set<OperatorDocument>();
 
     public DbSet<Tour> Tours => Set<Tour>();
+    public DbSet<TourContractVersion> TourContractVersions => Set<TourContractVersion>();
+    public DbSet<BookingContractAcceptance> BookingContractAcceptances => Set<BookingContractAcceptance>();
 
     public DbSet<TourCategory> TourCategories => Set<TourCategory>();
 
@@ -526,6 +528,7 @@ public class TestDbContext(
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<BookingContractAcceptance>().HasKey(item => item.BookingId);
         modelBuilder.Entity<ItineraryShare>().HasKey(share => share.ShareId);
         modelBuilder.Entity<StayListing>().HasKey(listing => listing.PoiId);
         modelBuilder.Entity<TourApprovalNotice>().HasKey(notice => notice.TourId);

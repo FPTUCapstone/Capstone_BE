@@ -547,6 +547,8 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
     public DbSet<OperatorProfile> OperatorProfiles => Set<OperatorProfile>();
     public DbSet<OperatorDocument> OperatorDocuments => Set<OperatorDocument>();
     public DbSet<Tour> Tours => Set<Tour>();
+    public DbSet<TourContractVersion> TourContractVersions => Set<TourContractVersion>();
+    public DbSet<BookingContractAcceptance> BookingContractAcceptances => Set<BookingContractAcceptance>();
     public DbSet<TourCategory> TourCategories => Set<TourCategory>();
     public DbSet<TourSchedule> TourSchedules => Set<TourSchedule>();
     public DbSet<TourItineraryItem> TourItineraryItems => Set<TourItineraryItem>();

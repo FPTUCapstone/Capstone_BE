@@ -32,7 +32,7 @@ internal static class PaymentMerchantClaims
         }
         catch (Exception exception) when (exception is CryptographicException or FormatException)
         {
-            return Result.Failure<bool>(PaymentChannelErrorCodes.VerificationFailed, "Existing channels require credential reconciliation before ownership can be established.");
+            return Result.Failure<bool>(PaymentChannelErrorCodes.CredentialReconciliationRequired, "Existing channels require credential reconciliation before ownership can be established.");
         }
         if (existing is not null) return Result.Success(true);
         var local = db.OperatorPaymentMerchantClaims.Local.SingleOrDefault(item => item.Id == fingerprint);

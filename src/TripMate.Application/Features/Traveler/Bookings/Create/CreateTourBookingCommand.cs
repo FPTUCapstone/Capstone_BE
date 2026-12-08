@@ -21,7 +21,8 @@ public sealed record CreateTourBookingCommand(
     IReadOnlyList<CreateTourBookingParticipantRequest> Participants,
     string? VoucherCode,
     Guid IdempotencyKey = default,
-    BookingPaymentPlan PaymentPlan = BookingPaymentPlan.Full) : IRequest<Result<CreateTourBookingResponse>>;
+    BookingPaymentPlan PaymentPlan = BookingPaymentPlan.Full,
+    string? ContractAcceptanceToken = null) : IRequest<Result<CreateTourBookingResponse>>;
 
 public sealed record CreateTourBookingResponse(
     string BookingId,

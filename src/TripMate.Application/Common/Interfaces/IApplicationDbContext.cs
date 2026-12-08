@@ -100,6 +100,8 @@ public interface IApplicationDbContext
     DbSet<OperatorDocument> OperatorDocuments { get; }
 
     DbSet<Tour> Tours { get; }
+    DbSet<TourContractVersion> TourContractVersions { get; }
+    DbSet<BookingContractAcceptance> BookingContractAcceptances { get; }
 
     DbSet<TourCategory> TourCategories =>
         throw new NotSupportedException("Tour taxonomy is unavailable in this context.");
