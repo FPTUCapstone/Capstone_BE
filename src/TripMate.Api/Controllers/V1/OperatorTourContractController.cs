@@ -22,7 +22,7 @@ public sealed class OperatorTourContractController(ISender sender) : ApiControll
     [RequestSizeLimit(MaxRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxRequestBytes)]
     public async Task<IActionResult> Upload(
-        [FromForm] IFormFile file, CancellationToken cancellationToken)
+        IFormFile file, CancellationToken cancellationToken)
     {
         if (file.Length is <= 0 or > TourContractRequests.MaxPdfBytes)
             return BadRequest(new ProblemDetails { Title = "Upload a PDF up to 5 MB." });
