@@ -9,6 +9,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Bookings.Common;
+using TripMate.Application.Features.Traveler.Bookings.Contracts;
 using TripMate.Application.Features.Traveler.Bookings.Expiry;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -161,6 +162,15 @@ public sealed class CreateTourBookingCommandHandler(
                     TourBookingErrorCodes.DepositNotEligible,
                     "Deposit payment is not available for this departure; please pay the full amount.");
 
+            var contractVersionId = await BookingContractTerms.ReadVersionAsync(
+                dbContext, schedule.Tour.OperatorUserId, transactionCancellationToken);
+            var contract = contractVersionId is long versionId
+                ? BookingContractTerms.Create(versionId, schedule, request.PaymentPlan, pricing.Value, depositQuote)
+                : null;
+            if (contract is not null && !contract.Matches(request.ContractAcceptanceToken, travelerId, piiProtector))
+                return Result.Failure<CreateTourBookingResponse>(
+                    BookingContractTerms.AcceptanceRequired, "Review and accept the current tour contract.");
+
             var paymentExpiresAtUtc = TourBookingDepositCalculator.ComputeInitialPaymentExpiresAt(
                 now,
                 options.PaymentExpiry,
@@ -218,6 +228,9 @@ public sealed class CreateTourBookingCommandHandler(
 
             schedule.ReserveCapacity(participants.Count);
             dbContext.Bookings.Add(booking);
+            if (contract is not null)
+                dbContext.BookingContractAcceptances.Add(BookingContractAcceptance.Create(
+                    booking, contractVersionId!.Value, travelerId, now, contract.Serialize()));
             if (voucher is not null && pricing.Value.DiscountAmount > 0)
             {
                 voucher.IncrementUsage();
@@ -286,6 +299,13 @@ public sealed class CreateTourBookingCommandHandler(
             }),
             VoucherCode = request.VoucherCode?.Trim().ToUpperInvariant(),
         });
+        if (request.ContractAcceptanceToken is not null)
+            canonicalPayload = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Booking = Convert.ToHexString(SHA256.HashData(canonicalPayload)),
+                request.ContractAcceptanceToken
+            });
+
         return Convert.ToHexString(SHA256.HashData(canonicalPayload));
     }
 

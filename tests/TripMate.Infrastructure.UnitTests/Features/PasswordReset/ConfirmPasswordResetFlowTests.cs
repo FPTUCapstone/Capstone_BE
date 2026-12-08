@@ -236,6 +236,8 @@ public class ConfirmPasswordResetFlowTests
         DbSet<Domain.Entities.OperatorDocument> IApplicationDbContext.OperatorDocuments => throw new NotSupportedException();
 
         DbSet<Domain.Entities.Tour> IApplicationDbContext.Tours => throw new NotSupportedException();
+        public DbSet<TripMate.Domain.Entities.TourContractVersion> TourContractVersions => throw new NotSupportedException();
+        public DbSet<TripMate.Domain.Entities.BookingContractAcceptance> BookingContractAcceptances => throw new NotSupportedException();
 
         DbSet<Domain.Entities.TourSchedule> IApplicationDbContext.TourSchedules => throw new NotSupportedException();
 

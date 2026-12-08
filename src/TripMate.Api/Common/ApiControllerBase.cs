@@ -423,6 +423,7 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.AccessRequired =>
                 StatusCodes.Status403Forbidden,
+            "tour_booking.contract_acceptance_required" => StatusCodes.Status409Conflict,
             TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.ScheduleNotFound =>
                 StatusCodes.Status404NotFound,
             TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.BookingNotFound or
@@ -772,7 +773,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 StatusCodes.Status400BadRequest,
             TripMate.Application.Features.Operator.PaymentChannels.Common.PaymentChannelErrorCodes.CredentialsMissing =>
                 StatusCodes.Status400BadRequest,
-            TripMate.Application.Features.Operator.PaymentChannels.Common.PaymentChannelErrorCodes.VerificationFailed =>
+            TripMate.Application.Features.Operator.PaymentChannels.Common.PaymentChannelErrorCodes.CredentialReconciliationRequired or
+                TripMate.Application.Features.Operator.PaymentChannels.Common.PaymentChannelErrorCodes.VerificationFailed =>
                 StatusCodes.Status422UnprocessableEntity,
             TripMate.Application.Features.Operator.PaymentChannels.Common.PaymentChannelErrorCodes.InvalidState
                 or TripMate.Application.Features.Operator.PaymentChannels.Common.PaymentChannelErrorCodes.VersionConflict
