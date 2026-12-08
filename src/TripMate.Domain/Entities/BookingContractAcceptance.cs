@@ -13,11 +13,11 @@ public sealed class BookingContractAcceptance
 
     public static BookingContractAcceptance Create(
         Booking booking, long versionId, long travelerId, DateTimeOffset acceptedAt, string details) => new()
-    {
-        Booking = booking,
-        ContractVersionId = versionId,
-        AcceptedBy = travelerId,
-        AcceptedAt = acceptedAt,
-        AcceptedBookingDetails = details
-    };
+        {
+            Booking = booking,
+            ContractVersionId = versionId,
+            AcceptedBy = travelerId,
+            AcceptedAt = acceptedAt,
+            AcceptedBookingDetails = details
+        };
 }

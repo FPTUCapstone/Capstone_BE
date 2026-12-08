@@ -1,8 +1,10 @@
 using System.Globalization;
-using System.Text;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+
 using Microsoft.EntityFrameworkCore;
+
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Traveler.Bookings.Common;
 using TripMate.Domain.Entities;
