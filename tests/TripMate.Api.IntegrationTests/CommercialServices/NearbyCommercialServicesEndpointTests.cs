@@ -34,6 +34,9 @@ public sealed class NearbyCommercialServicesEndpointTests
         var body = await response.Content.ReadFromJsonAsync<NearbyCommercialServicePageDto>();
         body!.Items.Select(item => item.Id).Should().Equal(seed.NearId, seed.FarId);
         body.Items[0].DistanceKm.Should().BeLessThan(body.Items[1].DistanceKm);
+        // N6 (B5b): seeded services keep the default PayAtVenue policy → Request, no deposit.
+        raw.Should().Contain("\"bookingMode\":\"Request\"").And.Contain("\"paymentPolicy\":\"PayAtVenue\"")
+            .And.Contain("\"depositPercent\":null");
     }
 
     [Fact]
