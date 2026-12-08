@@ -6,6 +6,7 @@ using TripMate.Application.Common.Geo;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.CommercialServices.Common;
+using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.CommercialServices.Nearby;
 
@@ -126,6 +127,14 @@ public sealed class GetNearbyCommercialServicesQueryHandler(IApplicationDbContex
                 item.Poi.Latitude,
                 item.Poi.Longitude,
                 item.DistanceSquared,
+                item.Service.PaymentPolicy,
+                item.Service.DepositPercent,
+                // N6: the money goes to the provider linked to the POI (one link per POI), as in submit (B6).
+                ChannelReady = dbContext.ProviderPoiLinks.Any(link =>
+                    link.PointOfInterestId == item.Poi.Id
+                    && dbContext.OperatorPaymentChannels.Any(channel =>
+                        channel.TourOperatorUserId == link.Provider.UserId
+                        && channel.Status == OperatorPaymentChannel.StatusReady)),
             })
             .ToListAsync(cancellationToken);
 
@@ -143,7 +152,10 @@ public sealed class GetNearbyCommercialServicesQueryHandler(IApplicationDbContex
                 row.PoiAddress,
                 row.Latitude,
                 row.Longitude,
-                decimal.Round((decimal)Math.Sqrt((double)row.DistanceSquared), DistanceDecimals, MidpointRounding.AwayFromZero)))
+                decimal.Round((decimal)Math.Sqrt((double)row.DistanceSquared), DistanceDecimals, MidpointRounding.AwayFromZero),
+                NearbyCommercialServiceDto.BookingModeFor(row.PaymentPolicy, row.ChannelReady),
+                row.PaymentPolicy,
+                row.DepositPercent))
             .ToList();
 
         return Result.Success(new NearbyCommercialServicePageDto(
