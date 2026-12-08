@@ -29,15 +29,25 @@ public sealed class PublicCommercialServicesController(ISender sender) : ApiCont
             : HandleFailure(result);
     }
 
+    /// <summary>TM-231 spec §6 contract names for the caller's position.</summary>
+    public const string NearbyLatitudeParameter = "lat";
+    public const string NearbyLongitudeParameter = "lng";
+
     /// <summary>TM-231: services around a coordinate, nearest first. Coordinates are rounded and never echoed.</summary>
     [HttpGet("nearby")]
     [ProducesResponseType(typeof(NearbyCommercialServicePageDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Nearby(
-        [FromQuery] GetNearbyCommercialServicesQuery query,
-        CancellationToken cancellationToken)
+        [FromQuery(Name = NearbyLatitudeParameter)] decimal? latitude,
+        [FromQuery(Name = NearbyLongitudeParameter)] decimal? longitude,
+        [FromQuery] decimal? radiusKm,
+        [FromQuery] string? category,
+        CancellationToken cancellationToken,
+        [FromQuery] int page = GetNearbyCommercialServicesQuery.DefaultPage,
+        [FromQuery] int pageSize = GetNearbyCommercialServicesQuery.DefaultPageSize)
     {
+        var query = new GetNearbyCommercialServicesQuery(latitude, longitude, radiusKm, category, page, pageSize);
         var result = await Sender.Send(query, cancellationToken);
 
         return result.IsSuccess

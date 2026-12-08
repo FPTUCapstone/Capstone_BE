@@ -120,7 +120,7 @@ Payment channel: reuse `dbo.OperatorPaymentChannels` (FK is `dbo.Users`). A Serv
 Traveler (role `Traveler`):
 | Method | Route | Notes |
 |---|---|---|
-| GET | `/commercial-services/nearby?lat&lng&radiusKm&category&page&pageSize` | Public (anonymous allowed). Sorted by distance asc, then id. Returns `distanceKm`, `bookingMode` (`Request`/`ContactOnly`), `paymentPolicy`, `depositPercent`, `priceAmount`, `priceUnit`, POI name/coords. |
+| GET | `/commercial-services/nearby?lat&lng&radiusKm&category&page&pageSize` | Public (anonymous allowed). Sorted by distance asc, then id. Query names are exactly `lat` / `lng`. Returns `distanceKm`, `priceAmount`, `priceUnit`, POI name/coords (slice A); `bookingMode` (`Request`/`ContactOnly`), `paymentPolicy`, `depositPercent` are added in slice B (N6). |
 | POST | `/traveler/service-booking-requests` | **Existing**: now also accepts Hotel (SB-02); response adds `paymentPolicy`, `amountDueOnline`. |
 | GET | `/traveler/service-booking-requests[/{id}]` | Existing list; adds `{id}` detail with payment/refund fields. |
 | POST | `/traveler/service-booking-requests/{id}/payment-link` | SB-06 → `{ checkoutUrl, amount, expiresAt, gateway }` |
@@ -193,6 +193,8 @@ Constants live on the owning entity/query (AGENTS §4.1): `MinimumPaymentWindow 
   `GeoDistance` cut-off filters. Order: `distanceKm ASC, serviceId ASC` (stable paging).
 - N5 Excluded: service without `PoiId`, POI not `Active`, provider/service/account not active, `MustChangePassword`, service `Unavailable`.
 - N6 `bookingMode = ContactOnly` when the policy is `Full`/`Deposit` and the provider channel is not `Ready`; otherwise `Request`.
+  **Delivered in slice B** (decision 08/12/2026): it needs the payment policy columns added by B1, so the slice A response
+  has no `bookingMode`, `paymentPolicy` or `depositPercent`; slice B adds all three (plan task B5b).
 - N7 No match → 200 with an empty page, never 404. Anonymous is allowed; the response has no traveler-specific data.
 
 ### 12.2 Request, policy and capacity (slice B)

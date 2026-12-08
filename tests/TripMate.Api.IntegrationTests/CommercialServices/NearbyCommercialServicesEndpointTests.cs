@@ -24,7 +24,7 @@ public sealed class NearbyCommercialServicesEndpointTests
         var seed = await factory.WithDbContextAsync(SeedAsync);
         using var client = factory.CreateClient();
 
-        var response = await client.GetAsync($"{Route}?latitude=16.0544321&longitude=108.2021987&radiusKm=5");
+        var response = await client.GetAsync($"{Route}?lat=16.0544321&lng=108.2021987&radiusKm=5");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var raw = await response.Content.ReadAsStringAsync();
@@ -43,7 +43,7 @@ public sealed class NearbyCommercialServicesEndpointTests
         await factory.WithDbContextAsync(SeedAsync);
         using var anonymous = factory.CreateClient();
         using var traveler = factory.CreateAuthenticatedClient(91, UserRole.Traveler);
-        var url = $"{Route}?latitude=16.054&longitude=108.202";
+        var url = $"{Route}?lat=16.054&lng=108.202";
 
         var anonymousPayload = await (await anonymous.GetAsync(url)).Content.ReadAsStringAsync();
         var travelerPayload = await (await traveler.GetAsync(url)).Content.ReadAsStringAsync();
@@ -52,16 +52,18 @@ public sealed class NearbyCommercialServicesEndpointTests
     }
 
     [Theory]
-    [InlineData("latitude=91&longitude=108")]
-    [InlineData("latitude=16&longitude=-181")]
-    [InlineData("latitude=16")]
-    [InlineData("longitude=108")]
+    [InlineData("lat=91&lng=108")]
+    [InlineData("lat=16&lng=-181")]
+    [InlineData("lat=16")]
+    [InlineData("lng=108")]
     [InlineData("")]
-    [InlineData("latitude=abc&longitude=108")]
-    [InlineData("latitude=16&longitude=108&radiusKm=0")]
-    [InlineData("latitude=16&longitude=108&radiusKm=21")]
-    [InlineData("latitude=16&longitude=108&category=Flight")]
-    [InlineData("latitude=16&longitude=108&pageSize=101")]
+    [InlineData("lat=abc&lng=108")]
+    [InlineData("lat=16&lng=108&radiusKm=0")]
+    [InlineData("lat=16&lng=108&radiusKm=21")]
+    [InlineData("lat=16&lng=108&category=Flight")]
+    [InlineData("lat=16&lng=108&pageSize=101")]
+    // Contract names are lat/lng (spec §6); the long names are not an alias.
+    [InlineData("latitude=16&longitude=108")]
     public async Task Get_InvalidQuery_ReturnsBadRequest(string query)
     {
         await using var factory = new TripMateApiFactory();
@@ -78,7 +80,7 @@ public sealed class NearbyCommercialServicesEndpointTests
         await using var factory = new TripMateApiFactory();
         using var client = factory.CreateClient();
 
-        var response = await client.GetAsync($"{Route}?latitude=-33.8&longitude=151.2");
+        var response = await client.GetAsync($"{Route}?lat=-33.8&lng=151.2");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await response.Content.ReadFromJsonAsync<NearbyCommercialServicePageDto>();
@@ -99,9 +101,9 @@ public sealed class NearbyCommercialServicesEndpointTests
         using var client = factory.CreateClient();
 
         var page1 = await client.GetFromJsonAsync<NearbyCommercialServicePageDto>(
-            $"{Route}?latitude=16.054&longitude=108.202&radiusKm=5&page=1&pageSize=1");
+            $"{Route}?lat=16.054&lng=108.202&radiusKm=5&page=1&pageSize=1");
         var page2 = await client.GetFromJsonAsync<NearbyCommercialServicePageDto>(
-            $"{Route}?latitude=16.054&longitude=108.202&radiusKm=5&page=2&pageSize=1");
+            $"{Route}?lat=16.054&lng=108.202&radiusKm=5&page=2&pageSize=1");
 
         page1!.TotalCount.Should().Be(2);
         page1.Items.Single().Id.Should().Be(seed.NearId);
