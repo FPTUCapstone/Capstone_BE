@@ -472,14 +472,19 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
     internal static async Task<bool> HasReadyChannelAsync(IApplicationDbContext db, CommercialService service,
         CancellationToken token)
     {
-        var providerUserId = service.PoiId is long poiId
+        var providerUserId = await PaymentRecipientUserIdAsync(db, service, token);
+        return providerUserId is long userId && await db.OperatorPaymentChannels.AnyAsync(
+            channel => channel.TourOperatorUserId == userId && channel.Status == OperatorPaymentChannel.StatusReady, token);
+    }
+
+    /// <summary>The provider login that answers requests for the service and is paid for it (TM-231 P2).</summary>
+    internal static async Task<long?> PaymentRecipientUserIdAsync(IApplicationDbContext db, CommercialService service,
+        CancellationToken token) =>
+        service.PoiId is long poiId
             ? await db.ProviderPoiLinks.Where(link => link.PointOfInterestId == poiId)
                 .Select(link => link.Provider.UserId).FirstOrDefaultAsync(token)
             : await db.ServiceProviders.Where(provider => provider.Id == service.ProviderId)
                 .Select(provider => provider.UserId).FirstOrDefaultAsync(token);
-        return providerUserId is long userId && await db.OperatorPaymentChannels.AnyAsync(
-            channel => channel.TourOperatorUserId == userId && channel.Status == OperatorPaymentChannel.StatusReady, token);
-    }
 
     private static CommercialServiceSubmission Submitted(ServiceBooking item) =>
         Receipt(item, ServiceBooking.PendingConfirmation);
