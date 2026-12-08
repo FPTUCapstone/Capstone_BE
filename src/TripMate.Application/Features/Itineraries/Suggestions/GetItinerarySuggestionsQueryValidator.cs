@@ -19,5 +19,9 @@ public sealed class GetItinerarySuggestionsQueryValidator : AbstractValidator<Ge
             .NotNull()
             .GreaterThan(0)
             .When(query => query.Kind == GetItinerarySuggestionsQuery.KindReplace);
+        RuleFor(query => query.IndoorOnly)
+            .Equal(false)
+            .When(query => query.Kind != GetItinerarySuggestionsQuery.KindReplace)
+            .WithMessage("IndoorOnly is only allowed with Kind Replace.");
     }
 }
