@@ -1,0 +1,172 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+using FluentAssertions;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+using TripMate.Api.IntegrationTests.Infrastructure;
+using TripMate.Api.IntegrationTests.ServiceProviderRequests;
+using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.CommercialServices.Booking;
+using TripMate.Application.Features.CommercialServices.Payments;
+using TripMate.Application.Features.ServiceProviderRequests;
+using TripMate.Application.Features.Traveler.Payments.Common;
+using TripMate.Application.Features.Traveler.Payments.Webhook;
+using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
+
+namespace TripMate.Api.IntegrationTests.DirectPayment;
+
+/// <summary>
+/// TM-231 plan C5/C6 on SQL Server: request → accept → payment link → payment → Confirmed, through HTTP.
+/// The test server runs the Mock payment provider, so links come from the Mock gateway.
+/// </summary>
+public sealed class ServicePaymentFlowSqlServerTests
+{
+    private const string Requests = "/api/v1/traveler/service-booking-requests";
+    private const string ChecksumKey = "provider-checksum-key";
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task DepositRequest_IsPaidWithTheMockLink_AndConfirmedAsDepositPaid()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await ServiceProviderRequestSqlServerTests.SeedAsync(database, includeBooking: false,
+            categoryName: CommercialService.CategoryRestaurant);
+        await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        var start = await PrepareAsync(api, database, seed, policy: "Deposit", percent: 30);
+        using var traveler = api.CreateAuthenticatedClient(seed.TravelerId, UserRole.Traveler);
+        using var provider = api.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
+        var bookingId = await SubmitAndAcceptAsync(traveler, provider, seed.ServiceId, start);
+
+        var link = await traveler.PostAsync($"{Requests}/{bookingId}/payments", null);
+        var again = await traveler.PostAsync($"{Requests}/{bookingId}/payments", null);
+        var paid = await traveler.PostAsync($"{Requests}/{bookingId}/payments/mock-complete", null);
+        var detail = await traveler.GetFromJsonAsync<TravelerServiceBooking>($"{Requests}/{bookingId}");
+
+        link.StatusCode.Should().Be(HttpStatusCode.OK, await link.Content.ReadAsStringAsync());
+        var created = (await link.Content.ReadFromJsonAsync<ServicePaymentLinkDto>())!;
+        created.AmountVnd.Should().Be(37_037);
+        (await again.Content.ReadFromJsonAsync<ServicePaymentLinkDto>())!.CheckoutUrl.Should().Be(created.CheckoutUrl);
+        paid.StatusCode.Should().Be(HttpStatusCode.OK, await paid.Content.ReadAsStringAsync());
+        detail!.Status.Should().Be(ServiceBooking.Confirmed);
+        detail.PaymentStatus.Should().Be(ServiceBooking.PaymentStatusDepositPaid);
+        detail.AmountPaid.Should().Be(37_037m);
+        (await database.ExecuteScalarAsync<int>(
+                $"SELECT COUNT(*) FROM commercial.ServicePaymentAttempts WHERE service_booking_id = {bookingId} AND status = 'Success';"))
+            .Should().Be(1);
+        (await database.ExecuteScalarAsync<int>(
+                $"SELECT COUNT(*) FROM dbo.Notifications WHERE user_id = {seed.ActorId} AND type = '{ServicePaymentCompletion.NotificationType}';"))
+            .Should().Be(1);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task ASignedChannelWebhook_ConfirmsAFullPayment_AndAReplayChangesNothing()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await ServiceProviderRequestSqlServerTests.SeedAsync(database, includeBooking: false,
+            categoryName: CommercialService.CategoryRestaurant);
+        await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        var start = await PrepareAsync(api, database, seed, policy: "Full", percent: null);
+        using var traveler = api.CreateAuthenticatedClient(seed.TravelerId, UserRole.Traveler);
+        using var provider = api.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
+        using var payOs = api.CreateClient();
+        var bookingId = await SubmitAndAcceptAsync(traveler, provider, seed.ServiceId, start);
+        var link = (await (await traveler.PostAsync($"{Requests}/{bookingId}/payments", null))
+            .Content.ReadFromJsonAsync<ServicePaymentLinkDto>())!;
+        ServicePaymentAttempt attempt;
+        await using (var db = database.CreateDbContext())
+            attempt = await db.ServicePaymentAttempts.AsNoTracking().SingleAsync(item => item.OrderCode == link.OrderCode);
+        var channelId = attempt.ChannelId;
+        var payload = Signed(attempt.OrderCode, attempt.AmountVnd, attempt.PaymentLinkId!);
+
+        var first = await payOs.PostAsJsonAsync($"/api/v1/payments/payos/channel/{channelId}/webhook", payload);
+        var replay = await payOs.PostAsJsonAsync($"/api/v1/payments/payos/channel/{channelId}/webhook", payload);
+
+        first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        replay.StatusCode.Should().Be(HttpStatusCode.OK, await replay.Content.ReadAsStringAsync());
+        var detail = await traveler.GetFromJsonAsync<TravelerServiceBooking>($"{Requests}/{bookingId}");
+        detail!.Status.Should().Be(ServiceBooking.Confirmed);
+        detail.PaymentStatus.Should().Be(ServiceBooking.PaymentStatusPaid);
+        (await database.ExecuteScalarAsync<int>(
+                $"SELECT COUNT(*) FROM dbo.Notifications WHERE related_entity_id = {bookingId} AND type = '{ServicePaymentCompletion.NotificationType}';"))
+            .Should().Be(2, "one notice for the traveler and one for the provider, none for the replay");
+    }
+
+    /// <summary>Online policy, a Ready channel with real encrypted credentials, and one slot three days ahead.</summary>
+    private static async Task<DateTimeOffset> PrepareAsync(TripMateApiFactory api, SqlServerTestDatabase database,
+        ServiceProviderRequestSqlServerTests.Seed seed, string policy, int? percent)
+    {
+        var start = DateTimeOffset.UtcNow.AddDays(3);
+        start = new DateTimeOffset(start.Year, start.Month, start.Day, 5, 0, 0, TimeSpan.Zero);
+        await using (var db = database.CreateDbContext())
+        {
+            var protector = api.Services.GetRequiredService<IPaymentCredentialProtector>();
+            var now = DateTimeOffset.UtcNow;
+            var channel = OperatorPaymentChannel.Create(seed.ActorId, now);
+            channel.SetCredentialRefs(protector.Protect("client-id"), protector.Protect("api-key"),
+                protector.Protect(ChecksumKey), "0123456789", "PARTNER", "970436", now);
+            channel.MarkReady("0123456789", "PARTNER", "970436", "https://api.example.test/webhooks/payos", now);
+            db.OperatorPaymentChannels.Add(channel);
+            await db.SaveChangesAsync();
+        }
+        await database.ExecuteNonQueryAsync($"""
+            UPDATE commercial.Services SET payment_policy = N'{policy}',
+                deposit_percent = {(percent is int value ? value.ToString() : "NULL")}
+            WHERE service_id = {seed.ServiceId};
+            INSERT INTO commercial.ServiceAvailability (service_id, starts_at, quantity)
+                VALUES ({seed.ServiceId}, '{start.UtcDateTime:yyyy-MM-ddTHH:mm:ss}', 2);
+            """);
+        return start;
+    }
+
+    private static async Task<long> SubmitAndAcceptAsync(HttpClient traveler, HttpClient provider, long serviceId,
+        DateTimeOffset startsAt)
+    {
+        using var submit = new HttpRequestMessage(HttpMethod.Post, Requests)
+        {
+            Content = JsonContent.Create(new
+            {
+                serviceId,
+                startsAt,
+                quantity = 1,
+                contactName = "Traveler",
+                contactPhone = "0905123456",
+                contactEmail = "traveler@example.test",
+            }),
+        };
+        submit.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var submitted = await traveler.SendAsync(submit);
+        submitted.StatusCode.Should().Be(HttpStatusCode.OK, await submitted.Content.ReadAsStringAsync());
+        var bookingId = (await submitted.Content.ReadFromJsonAsync<Receipt>())!.Id;
+
+        var detail = await provider.GetFromJsonAsync<ProviderRequestDetail>($"/api/v1/provider/service-booking-requests/{bookingId}");
+        using var accept = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/provider/service-booking-requests/{bookingId}/decision")
+        {
+            Content = JsonContent.Create(new { decision = ServiceBooking.Confirmed, rowVersion = detail!.RowVersion }),
+        };
+        accept.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var accepted = await provider.SendAsync(accept);
+        accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
+        return bookingId;
+    }
+
+    private static PayOsWebhookPayload Signed(long orderCode, long amount, string paymentLinkId)
+    {
+        var data = new PayOsWebhookData(orderCode, amount, "TM SB", "0123456789", "FT26120900001",
+            DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss"),
+            "VND", paymentLinkId, "00", "success");
+        var properties = JsonSerializer.SerializeToElement(data).EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal);
+        var serialized = string.Join('&', properties.Select(item => $"{item.Name}={item.Value}"));
+        var signature = HMACSHA256.HashData(Encoding.UTF8.GetBytes(ChecksumKey), Encoding.UTF8.GetBytes(serialized));
+        return new("00", "success", data, Convert.ToHexStringLower(signature));
+    }
+
+    private sealed record Receipt(long Id);
+}

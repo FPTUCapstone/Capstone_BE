@@ -18,6 +18,22 @@ public record PaymentLinkResult(
     DateTimeOffset? ExpiresAtUtc,
     string? QrCode = null);
 
+/// <summary>
+/// TM-231 C0/C15: a remote order as the gateway reports it. "Paid" is decided from the amounts, because payOS documents
+/// only some of its status texts.
+/// </summary>
+public sealed record PaymentLinkStatus(
+    long OrderCode,
+    long Amount,
+    long AmountPaid,
+    string? Status,
+    string? PaymentLinkId,
+    string? Reference,
+    DateTimeOffset? PaidAtUtc)
+{
+    public bool IsPaid => Amount > 0 && AmountPaid >= Amount;
+}
+
 public record PaymentLinkCancellationRequest(
     long OrderCode,
     string? PaymentLinkId,
@@ -64,6 +80,13 @@ public interface IPaymentGateway
     Task CancelPaymentLinkAsync(
         PaymentLinkCancellationRequest request,
         CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// TM-231 C15: server-side status of a remote order by its order code; null when the gateway does not know it
+    /// or cannot be queried.
+    /// </summary>
+    Task<PaymentLinkStatus?> GetPaymentLinkStatusAsync(long orderCode, CancellationToken cancellationToken) =>
+        Task.FromResult<PaymentLinkStatus?>(null);
 
     /// <summary>Reconciles a stale commission attempt before safely replacing its remote order.</summary>
     Task CancelCommissionPaymentLinkAsync(

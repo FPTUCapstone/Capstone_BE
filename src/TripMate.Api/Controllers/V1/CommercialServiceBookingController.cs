@@ -87,6 +87,24 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
     public async Task<IActionResult> CreatePaymentLink(long bookingId, CancellationToken token) =>
         Respond(await Sender.Send(new CreateServicePaymentLink(bookingId), token));
 
+    /// <summary>TM-231 plan C6 (spec C15): one booking with its payment state; AwaitingPayment until verified.</summary>
+    [Authorize(Roles = nameof(UserRole.Traveler))]
+    [HttpGet("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}")]
+    public async Task<IActionResult> GetTravelerBooking(long bookingId, CancellationToken token) =>
+        Respond(await Sender.Send(new GetTravelerServiceBooking(bookingId), token));
+
+    /// <summary>TM-231 plan C6 (spec C15): asks payOS for the booking's links after the traveler returns from checkout.</summary>
+    [Authorize(Roles = nameof(UserRole.Traveler))]
+    [HttpPost("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}/payments/sync")]
+    public async Task<IActionResult> SyncPayment(long bookingId, CancellationToken token) =>
+        Respond(await Sender.Send(new SyncServicePayment(bookingId), token));
+
+    /// <summary>TM-231 plan C6 (spec C13): completes the Mock link; 404 unless the server runs the Mock provider.</summary>
+    [Authorize(Roles = nameof(UserRole.Traveler))]
+    [HttpPost("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}/payments/mock-complete")]
+    public async Task<IActionResult> MockCompletePayment(long bookingId, CancellationToken token) =>
+        Respond(await Sender.Send(new MockCompleteServicePayment(bookingId), token));
+
     private IActionResult Respond<T>(Result<T> result)
     {
         if (result.IsSuccess) return Ok(result.Value);

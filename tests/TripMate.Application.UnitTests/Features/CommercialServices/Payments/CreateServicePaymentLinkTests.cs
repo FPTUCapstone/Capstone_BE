@@ -267,7 +267,7 @@ public sealed class CreateServicePaymentLinkTests
         public ValueTask DisposeAsync() => Database.DisposeAsync();
     }
 
-    public sealed class RecordingFactory(RecordingGateway gateway) : IOperatorPaymentGatewayFactory
+    public sealed class RecordingFactory(IPaymentGateway gateway) : IOperatorPaymentGatewayFactory
     {
         public List<OperatorChannelSnapshot> Snapshots { get; } = [];
 
