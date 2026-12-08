@@ -95,6 +95,14 @@ public sealed class StayOwnershipHandler(IApplicationDbContext db, ICurrentUserS
                 if (!CanApply(user) || poi.Status != PointOfInterestStatus.Active
                     || await db.ProviderPoiLinks.AnyAsync(item => item.PointOfInterestId == claim.PoiId, ct))
                     return Result.Failure<StayOwnershipView>("Stay.Conflict", "Tài khoản hoặc quyền quản lý đã thay đổi.");
+
+                // The POI's category can change between the traveler's claim and the staff
+                // review (RequestStayOwnership only checked eligibility at submit time), so
+                // re-check it here too — otherwise a POI that stopped being accommodation
+                // (e.g. recategorized to Restaurant) still gets linked to a Hotel provider.
+                var accommodationIdsAtReview = PlanningPoiEligibility.AccommodationPoiIds(db);
+                if (!await accommodationIdsAtReview.ContainsAsync(poi.Id, ct))
+                    return Result.Failure<StayOwnershipView>("Stay.NotFound", "Cơ sở không còn thuộc danh mục lưu trú.");
                 var provider = await db.ServiceProviders.SingleOrDefaultAsync(item => item.UserId == user.Id, ct);
                 if (provider is null)
                 {

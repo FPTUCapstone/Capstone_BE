@@ -75,6 +75,14 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
     private IQueryable<long> OwnedPoiIds(long actorId) =>
         HotelOperators.Where(link => link.Provider.UserId == actorId).Select(link => link.PointOfInterestId);
 
+    private IQueryable<PointOfInterest> OwnedStayPois(long actorId)
+    {
+        var ownedPoiIds = OwnedPoiIds(actorId);
+        var accommodationPoiIds = PlanningPoiEligibility.AccommodationPoiIds(db);
+        return db.PointsOfInterest.AsNoTracking()
+            .Where(poi => ownedPoiIds.Contains(poi.Id) && accommodationPoiIds.Contains(poi.Id));
+    }
+
     // TM-77 finding P2-TM77-3: the write path (SubmitStayInquiry) already re-checks the actor's
     // current account state; these read paths only checked "is authenticated" and must apply the
     // same Active/MustChangePassword gate a locked or not-yet-onboarded account should not pass.
@@ -85,9 +93,10 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
     private IQueryable<PointOfInterest> PublicStayPois()
     {
         var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
-        return db.PointsOfInterest.AsNoTracking().Where(poi => poi.Status == PointOfInterestStatus.Active &&
-            (db.StayListings.Any(listing => listing.PoiId == poi.Id && listing.Published) ||
-                (accommodations.Contains(poi.Id) && !db.StayListings.Any(listing => listing.PoiId == poi.Id))));
+        return db.PointsOfInterest.AsNoTracking().Where(poi => poi.Status == PointOfInterestStatus.Active
+            && accommodations.Contains(poi.Id)
+            && (db.StayListings.Any(listing => listing.PoiId == poi.Id && listing.Published)
+                || !db.StayListings.Any(listing => listing.PoiId == poi.Id)));
     }
 
     public async Task<Result<IReadOnlyList<StayFacility>>> Handle(ListStayFacilities request, CancellationToken token)
@@ -97,7 +106,7 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
         {
             if (currentUser.UserId is not long actorId || !await IsActiveActorAsync(actorId, token))
                 return Forbidden<IReadOnlyList<StayFacility>>();
-            facilities = db.PointsOfInterest.AsNoTracking().Where(poi => OwnedPoiIds(actorId).Contains(poi.Id));
+            facilities = OwnedStayPois(actorId);
         }
         else
         {
@@ -170,10 +179,7 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
         {
             db.ClearTrackedEntities();
             await requestLock.AcquireBookingAsync(request.PoiId, ct);
-            var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
-            var poi = await db.PointsOfInterest.AsNoTracking()
-                .SingleOrDefaultAsync(item => item.Id == request.PoiId && OwnedPoiIds(actorId).Contains(item.Id)
-                    && accommodations.Contains(item.Id), ct);
+            var poi = await OwnedStayPois(actorId).SingleOrDefaultAsync(item => item.Id == request.PoiId, ct);
             if (poi is null) return NotFound<StayFacility>();
             var listing = await db.StayListings.SingleOrDefaultAsync(item => item.PoiId == request.PoiId, ct);
             if (listing is null)
@@ -203,10 +209,7 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
         if (request.Photo.Length is <= 0 or > MaxPhotoBytes)
             return Result.Failure<StayFacility>(InvalidPhotoCode, "Vui lòng tải ảnh JPG, PNG hoặc WebP dung lượng tối đa 5 MB.");
 
-        var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
-        var ownsFacility = await db.PointsOfInterest.AsNoTracking()
-            .AnyAsync(item => item.Id == request.PoiId && OwnedPoiIds(actorId).Contains(item.Id)
-                && accommodations.Contains(item.Id), token);
+        var ownsFacility = await OwnedStayPois(actorId).AnyAsync(item => item.Id == request.PoiId, token);
         if (!ownsFacility) return NotFound<StayFacility>();
 
         if (imageInspector is null || photoStorage is null)
@@ -230,10 +233,7 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
             {
                 db.ClearTrackedEntities();
                 await requestLock.AcquireBookingAsync(request.PoiId, ct);
-                var accIds = PlanningPoiEligibility.AccommodationPoiIds(db);
-                var poi = await db.PointsOfInterest.AsNoTracking()
-                    .SingleOrDefaultAsync(item => item.Id == request.PoiId && OwnedPoiIds(actorId).Contains(item.Id)
-                        && accIds.Contains(item.Id), ct);
+                var poi = await OwnedStayPois(actorId).SingleOrDefaultAsync(item => item.Id == request.PoiId, ct);
                 if (poi is null) return NotFound<StayFacility>();
 
                 var existingPhotos = await db.PoiPhotos.AsTracking()
@@ -328,7 +328,10 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
             await requestLock.AcquireBookingAsync(body.PoiId, ct);
             var providerId = await HotelOperators.Where(link => link.PointOfInterestId == body.PoiId)
                 .Select(link => link.Provider.UserId).SingleOrDefaultAsync(ct);
-            if (providerId is null || !await db.StayListings.AnyAsync(item =>
+            var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
+            var isEligible = await db.PointsOfInterest.AsNoTracking().AnyAsync(poi => poi.Id == body.PoiId
+                && poi.Status == PointOfInterestStatus.Active && accommodations.Contains(poi.Id), ct);
+            if (providerId is null || !isEligible || !await db.StayListings.AnyAsync(item =>
                 item.PoiId == body.PoiId && item.Published && item.AcceptingRequests, ct))
                 return Result.Failure<StayInquiryView>(FacilityClosedCode, "Cơ sở hiện chưa nhận yêu cầu.");
 
