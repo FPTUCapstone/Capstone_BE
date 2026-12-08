@@ -195,7 +195,8 @@ C0 result (09/12/2026, from <https://payos.vn/docs/api/> and <https://payos.vn/d
 - `orderCode` maximum: not documented; 2^53-1 stays an assumption (JSON number safety).
 - `expiredAt`: Unix timestamp, Int32 (the gateways already send seconds).
 - `description`: documented limit **9 characters for bank accounts not linked through payOS**; no limit is documented for
-  linked accounts (25 is not documented). The tour flow already sends `TM {bookingCode}` (> 9). C14 is **pending a decision**.
+  linked accounts (25 is not documented). The tour flow already sends `TM {bookingCode}` (> 9). **Decision 09/12/2026
+  (developer): keep C14 as written (≤ 25, `TM SB{id}`), the same as the tour flow.**
 
 ### 12.1 Nearby (slice A)
 - N1 `lat` ∉ [-90, 90], `lng` ∉ [-180, 180], only one of them given, or a non-finite value → 400 `Nearby.InvalidCoordinates`.

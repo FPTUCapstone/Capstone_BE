@@ -8,6 +8,7 @@ using TripMate.Application.Common.Models;
 using TripMate.Application.Features.CommercialServices.Booking;
 using TripMate.Application.Features.CommercialServices.Common;
 using TripMate.Application.Features.CommercialServices.PaymentPolicy;
+using TripMate.Application.Features.CommercialServices.Payments;
 using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Enums;
 
@@ -80,6 +81,12 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
     public async Task<IActionResult> Cancel(long bookingId, CancellationToken token) =>
         Respond(await Sender.Send(new CancelTravelerServiceBooking(bookingId), token));
 
+    /// <summary>TM-231 plan C3 (spec §12.3 C1–C4): create or reuse the payOS link of an accepted prepaid request.</summary>
+    [Authorize(Roles = nameof(UserRole.Traveler))]
+    [HttpPost("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}/payments")]
+    public async Task<IActionResult> CreatePaymentLink(long bookingId, CancellationToken token) =>
+        Respond(await Sender.Send(new CreateServicePaymentLink(bookingId), token));
+
     private IActionResult Respond<T>(Result<T> result)
     {
         if (result.IsSuccess) return Ok(result.Value);
@@ -91,8 +98,11 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
                 or CommercialServiceBookingHandler.QuantityUnavailable
                 or CommercialServiceBookingHandler.ServiceUnavailable
                 or CommercialServiceErrorCodes.ChannelNotReady
-                or CommercialServiceErrorCodes.DuplicateActiveRequest => StatusCodes.Status409Conflict,
+                or CommercialServiceErrorCodes.DuplicateActiveRequest
+                or CommercialServiceErrorCodes.PaymentWindowClosed
+                or CommercialServiceErrorCodes.PaymentLinkInProgress => StatusCodes.Status409Conflict,
             CommercialServiceErrorCodes.AmountTooSmall => StatusCodes.Status422UnprocessableEntity,
+            CommercialServiceErrorCodes.PaymentGatewayUnavailable => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status400BadRequest,
         };
         return Problem(title: result.ErrorMessage, statusCode: status,

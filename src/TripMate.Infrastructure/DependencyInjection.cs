@@ -124,6 +124,7 @@ public static class DependencyInjection
         services.AddScoped<IServiceProviderRequestLock, SqlServerServiceProviderRequestLock>();
         services.AddScoped<ProviderRequestMutationService>();
         services.AddScoped<ServiceRequestLifecycleProcessor>();
+        services.AddScoped<TripMate.Application.Features.CommercialServices.Payments.ServicePaymentCompletion>();
         services.AddScoped<IItineraryServiceBookingReader, ItineraryServiceBookingReader>();
         services.AddHostedService<ServiceRequestLifecycleHostedService>();
 
