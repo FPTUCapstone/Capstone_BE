@@ -133,6 +133,72 @@ public sealed class GetNearbyCommercialServicesQueryHandlerTests
         result.Value.Items.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Handle_PayAtVenue_IsRequestMode_WithoutDepositPercent()
+    {
+        await using var db = TestDbContext.Create();
+        await SeedAsync(db, "Venue", OriginLatitude, OriginLongitude);
+
+        var item = (await Handle(db, new GetNearbyCommercialServicesQuery(OriginLatitude, OriginLongitude, null, null)))
+            .Value.Items.Single();
+
+        item.BookingMode.Should().Be(NearbyCommercialServiceDto.BookingModeRequest);
+        item.PaymentPolicy.Should().Be(CommercialService.PaymentPolicyPayAtVenue);
+        item.DepositPercent.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(CommercialService.PaymentPolicyFull, null)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, 30)]
+    public async Task Handle_OnlinePolicyWithReadyChannel_IsRequestMode(string policy, int? depositPercent)
+    {
+        await using var db = TestDbContext.Create();
+        await SeedAsync(db, "Prepaid", OriginLatitude, OriginLongitude,
+            payment: new PaymentSetup(policy, depositPercent, OperatorPaymentChannel.StatusReady));
+
+        var item = (await Handle(db, new GetNearbyCommercialServicesQuery(OriginLatitude, OriginLongitude, null, null)))
+            .Value.Items.Single();
+
+        item.BookingMode.Should().Be(NearbyCommercialServiceDto.BookingModeRequest);
+        item.PaymentPolicy.Should().Be(policy);
+        item.DepositPercent.Should().Be(depositPercent);
+    }
+
+    [Theory]
+    [InlineData(OperatorPaymentChannel.StatusPendingVerification)]
+    [InlineData(OperatorPaymentChannel.StatusDisabled)]
+    [InlineData(OperatorPaymentChannel.StatusNotConnected)]
+    [InlineData(null)]
+    public async Task Handle_OnlinePolicyWithoutReadyChannel_IsContactOnly(string? channelStatus)
+    {
+        await using var db = TestDbContext.Create();
+        await SeedAsync(db, "Unpaid", OriginLatitude, OriginLongitude,
+            payment: new PaymentSetup(CommercialService.PaymentPolicyDeposit, 40, channelStatus));
+
+        var item = (await Handle(db, new GetNearbyCommercialServicesQuery(OriginLatitude, OriginLongitude, null, null)))
+            .Value.Items.Single();
+
+        item.BookingMode.Should().Be(NearbyCommercialServiceDto.BookingModeContactOnly);
+        item.PaymentPolicy.Should().Be(CommercialService.PaymentPolicyDeposit);
+        item.DepositPercent.Should().Be(40);
+    }
+
+    [Fact]
+    public async Task Handle_OnlinePolicyWithoutPoiLink_IsContactOnly()
+    {
+        // The money goes to the provider linked to the POI (same rule as submit, B6). No link → nobody can be paid.
+        await using var db = TestDbContext.Create();
+        await SeedAsync(db, "Unlinked", OriginLatitude, OriginLongitude,
+            payment: new PaymentSetup(CommercialService.PaymentPolicyFull, null, OperatorPaymentChannel.StatusReady, LinkPoi: false));
+
+        var item = (await Handle(db, new GetNearbyCommercialServicesQuery(OriginLatitude, OriginLongitude, null, null)))
+            .Value.Items.Single();
+
+        item.BookingMode.Should().Be(NearbyCommercialServiceDto.BookingModeContactOnly);
+    }
+
+    public sealed record PaymentSetup(string Policy, int? DepositPercent, string? ChannelStatus, bool LinkPoi = true);
+
     public enum Exclusion
     {
         None,
@@ -155,13 +221,15 @@ public sealed class GetNearbyCommercialServicesQueryHandlerTests
         decimal latitude,
         decimal longitude,
         string category = CommercialService.CategoryHotel,
-        Exclusion exclusion = Exclusion.None)
+        Exclusion exclusion = Exclusion.None,
+        PaymentSetup? payment = null)
     {
         var provider = ServiceProvider.Create(name + " Co", category,
             exclusion == Exclusion.InactiveProvider ? ServiceProvider.StatusInactive : ServiceProvider.StatusActive);
+        User? owner = null;
         if (exclusion != Exclusion.NoAccount)
         {
-            var user = new User
+            owner = new User
             {
                 FullName = name + " Owner",
                 Email = $"{Guid.NewGuid():N}@example.test",
@@ -169,9 +237,9 @@ public sealed class GetNearbyCommercialServicesQueryHandlerTests
                 Status = exclusion == Exclusion.LockedAccount ? AccountStatus.Locked : AccountStatus.Active,
                 MustChangePassword = exclusion == Exclusion.MustChangePassword,
             };
-            db.Users.Add(user);
+            db.Users.Add(owner);
             await db.SaveChangesAsync();
-            provider.AssignAccount(user);
+            provider.AssignAccount(owner);
         }
 
         db.ServiceProviders.Add(provider);
@@ -190,8 +258,25 @@ public sealed class GetNearbyCommercialServicesQueryHandlerTests
             exclusion == Exclusion.UnavailableService ? CommercialService.AvailabilityUnavailable : CommercialService.AvailabilityAvailable,
             "VND", priceIncludesTax: true, refundableDepositAmount: null, coverImageUrl: null, attributesJson: null,
             lastUpdatedAtUtc: Now.AddDays(-30), poiId: exclusion == Exclusion.NoPoi ? null : poi.Id);
+        if (payment is not null)
+            service.SetPaymentPolicy(payment.Policy, payment.DepositPercent, Now.AddDays(-1));
         db.CommercialServices.Add(service);
+        if (payment is { LinkPoi: true })
+            db.ProviderPoiLinks.Add(ProviderPoiLink.Create(provider, poi));
+        if (payment?.ChannelStatus is string channelStatus && owner is not null)
+            db.OperatorPaymentChannels.Add(Channel(owner.Id, channelStatus));
         await db.SaveChangesAsync();
         return service;
+    }
+
+    private static OperatorPaymentChannel Channel(long ownerUserId, string status)
+    {
+        var channel = OperatorPaymentChannel.Create(ownerUserId, Now);
+        if (status == OperatorPaymentChannel.StatusNotConnected) return channel;
+        channel.SetCredentialRefs("client-ref", "api-ref", "checksum-ref", "0123456789", "PARTNER", "970436", Now);
+        if (status is OperatorPaymentChannel.StatusReady or OperatorPaymentChannel.StatusDisabled)
+            channel.MarkReady("0123456789", "PARTNER", "970436", "https://api.example.test/webhooks/payos", Now);
+        if (status == OperatorPaymentChannel.StatusDisabled) channel.Disable(Now);
+        return channel;
     }
 }
