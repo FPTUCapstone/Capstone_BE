@@ -118,9 +118,25 @@ public sealed class ServiceProviderRequestSqlServerTests
         var detail = await provider.GetFromJsonAsync<ProviderRequestDetail>(
             $"/api/v1/provider/service-booking-requests/{booking.Id}");
         detail!.TravelerEmail.Should().Be("contact@example.test");
+        // TM-231 §12.2 B6: the same traveler cannot hold two active requests for one start, so the competing
+        // request for the last units comes from another traveler.
         traveler.DefaultRequestHeaders.Remove("Idempotency-Key");
         traveler.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
-        (await traveler.PostAsJsonAsync(submit, request with { quantity = 2 })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await traveler.PostAsJsonAsync(submit, request with { quantity = 2 })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var competitor = new User
+        {
+            Role = UserRole.Traveler,
+            Status = AccountStatus.Active,
+            FullName = "Competing Traveler",
+            Email = "competing-traveler@example.test",
+            CreatedAtUtc = fixture.Now,
+            UpdatedAtUtc = fixture.Now
+        };
+        db.Users.Add(competitor);
+        await db.SaveChangesAsync();
+        using var competingTraveler = api.CreateAuthenticatedClient(competitor.Id, UserRole.Traveler);
+        competingTraveler.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        (await competingTraveler.PostAsJsonAsync(submit, request with { quantity = 2 })).StatusCode.Should().Be(HttpStatusCode.OK);
         var second = await db.ServiceBookings.AsNoTracking().SingleAsync(item => item.Id != fixture.BookingId && item.Id != booking.Id);
         var secondPath = $"/api/v1/provider/service-booking-requests/{second.Id}";
         var secondDetail = await provider.GetFromJsonAsync<ProviderRequestDetail>(secondPath);
@@ -129,8 +145,11 @@ public sealed class ServiceProviderRequestSqlServerTests
         var decisions = await Task.WhenAll(provider.SendAsync(firstDecision), provider.SendAsync(secondDecision));
         decisions.Select(response => response.StatusCode).Should().BeEquivalentTo(
             new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
-        var confirmedId = decisions[0].StatusCode == HttpStatusCode.OK ? booking.Id : second.Id;
-        var travelerInbox = await traveler.GetFromJsonAsync<GetNotificationInboxResponse>("/api/v1/notifications");
+        var firstWon = decisions[0].StatusCode == HttpStatusCode.OK;
+        var confirmedId = firstWon ? booking.Id : second.Id;
+        // The notification goes to the traveler whose request won the last units.
+        var winner = firstWon ? traveler : competingTraveler;
+        var travelerInbox = await winner.GetFromJsonAsync<GetNotificationInboxResponse>("/api/v1/notifications");
         travelerInbox!.Items.Should().ContainSingle(item => item.Type == ProviderRequestEvents.NotificationType
             && item.RelatedEntityId == confirmedId && item.Body!.Contains("đã được xác nhận"));
 

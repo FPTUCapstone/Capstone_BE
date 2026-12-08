@@ -90,7 +90,9 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
             ProviderRequestErrors.InvalidState or CommercialServiceBookingHandler.SlotUnavailable
                 or CommercialServiceBookingHandler.QuantityUnavailable
                 or CommercialServiceBookingHandler.ServiceUnavailable
-                or CommercialServiceErrorCodes.ChannelNotReady => StatusCodes.Status409Conflict,
+                or CommercialServiceErrorCodes.ChannelNotReady
+                or CommercialServiceErrorCodes.DuplicateActiveRequest => StatusCodes.Status409Conflict,
+            CommercialServiceErrorCodes.AmountTooSmall => StatusCodes.Status422UnprocessableEntity,
             _ => StatusCodes.Status400BadRequest,
         };
         return Problem(title: result.ErrorMessage, statusCode: status,

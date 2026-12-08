@@ -31,6 +31,10 @@ public sealed class ServiceBooking : BaseEntity
     public const decimal MinimumOnlineAmountVnd = 2_000m;
     public static readonly TimeSpan PaymentWindow = TimeSpan.FromHours(24);
     public static readonly TimeSpan MinimumPaymentWindow = TimeSpan.FromMinutes(30);
+    // TM-231 SB-02: hotel stays use Vietnam calendar dates with fixed check-in/check-out times.
+    public static readonly TimeOnly HotelCheckInTime = new(14, 0);
+    public static readonly TimeOnly HotelCheckOutTime = new(12, 0);
+    public const int MaxHotelNights = 30;
     public const int RejectionReasonMaxLength = 1000;
     public const int ServiceOptionMaxLength = 200;
     public const int SpecialRequestMaxLength = 1000;
@@ -282,6 +286,13 @@ public sealed class ServiceBooking : BaseEntity
         OutcomeAtUtc = nowUtc.ToUniversalTime();
         IsAutoCompleted = automatic;
     }
+
+    public static DateOnly VietnamDate(DateTimeOffset instant) =>
+        DateOnly.FromDateTime(instant.ToOffset(VietnamOffset).DateTime);
+
+    /// <summary>The instant at <paramref name="time"/> on the Vietnam date of <paramref name="instant"/>, in UTC.</summary>
+    public static DateTimeOffset VietnamDateAt(DateTimeOffset instant, TimeOnly time) =>
+        new DateTimeOffset(VietnamDate(instant).ToDateTime(time), VietnamOffset).ToUniversalTime();
 
     private static DateTimeOffset VietnamMidnight(DateOnly day) =>
         new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), VietnamOffset).ToUniversalTime();

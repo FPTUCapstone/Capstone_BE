@@ -62,6 +62,14 @@ Slice B execution notes (08/12/2026):
   test for a prepaid `Completed` booking moves to slice C, where a prepaid booking can first become `Confirmed`.
 - B4: `ServicePaymentAttempt` and `ServiceOffer` are mapped with properties only; their behaviour is written test-first in slices C and E.
   `ServiceBooking.OfferId` has no EF relationship yet (avoids a booking/offer insert cycle until slice E designs it).
+- B6: hotel stay times are normalized before the availability lock and the duplicate check, so every request for one
+  Vietnam check-in date uses one lock. The idempotency hash still covers the raw body. `ListBookableServiceOptions` still
+  leaves hotels out (travelers find them through Explore/Nearby); not changed here.
+- B6: two existing SQL tests relied on one traveler holding two active requests for the same start; they now use a
+  second traveler / the next day, keeping their original intent (concurrency, itinerary history).
+- B7: accept tests live in `ProviderRequestAcceptTests.cs`. The "publish below holds" case is a regression test that
+  was already green from B6 (`CountHeldAsync`). `PaymentWindowTooShort` uses the §12 name (§8 listed `PaymentWindowClosed`).
+- B8: the notification fallback no longer says "completed" for an unknown status.
 
 ### Slice C — Payment (PR 3)
 
