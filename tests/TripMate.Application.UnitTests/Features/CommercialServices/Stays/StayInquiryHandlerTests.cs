@@ -69,6 +69,42 @@ public sealed class StayInquiryHandlerTests
     }
 
     /// <summary>
+    /// An accommodation POI with no StayListing row at all (never published, never opted into
+    /// inquiries) must still count as a public stay POI for route-planning purposes (TM-77
+    /// canUseStartPoint) — only a POI that lost accommodation eligibility should be hidden,
+    /// not every accommodation POI without a listing.
+    /// </summary>
+    [Fact]
+    public async Task Accommodation_poi_without_any_stay_listing_still_counts_as_public()
+    {
+        await using var db = TestDbContext.Create();
+        var provider = new User
+        {
+            FullName = "Hotel Owner",
+            Email = "hotelowner@example.test",
+            Role = UserRole.ServiceProvider,
+            Status = AccountStatus.Active,
+        };
+        db.Users.Add(provider);
+        var serviceProvider = ServiceProvider.Create("Hotel Co", CommercialService.CategoryHotel, ServiceProvider.StatusActive);
+        serviceProvider.AssignAccount(provider);
+        db.ServiceProviders.Add(serviceProvider);
+
+        var hotelCategory = PoiCategory.Create("Hotel", null);
+        db.PoiCategories.Add(hotelCategory);
+        var hotel = PointOfInterest.Create(hotelCategory, "Unlisted Hotel", 16, 108, provider.Id, DateTimeOffset.UtcNow);
+        db.PointsOfInterest.Add(hotel);
+        await db.SaveChangesAsync();
+        db.ProviderPoiLinks.Add(ProviderPoiLink.Create(serviceProvider, hotel));
+        await db.SaveChangesAsync();
+
+        var publicListings = await Handler(db, 0).Handle(
+            new ListStayFacilities(ItineraryId: null, Query: null, BeforeId: null, Provider: false), CancellationToken.None);
+        publicListings.IsSuccess.Should().BeTrue();
+        publicListings.Value!.Should().Contain(item => item.PoiId == hotel.Id);
+    }
+
+    /// <summary>
     /// Reproduces the production gap flagged in the PR #294 code review: a stay profile
     /// published while its POI still qualified as accommodation keeps accepting new inquiries,
     /// and stays publicly listed, even after the POI no longer qualifies (e.g. a restaurant

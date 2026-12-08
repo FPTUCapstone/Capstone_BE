@@ -95,7 +95,8 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
         var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
         return db.PointsOfInterest.AsNoTracking().Where(poi => poi.Status == PointOfInterestStatus.Active
             && accommodations.Contains(poi.Id)
-            && db.StayListings.Any(listing => listing.PoiId == poi.Id && listing.Published));
+            && (db.StayListings.Any(listing => listing.PoiId == poi.Id && listing.Published)
+                || !db.StayListings.Any(listing => listing.PoiId == poi.Id)));
     }
 
     public async Task<Result<IReadOnlyList<StayFacility>>> Handle(ListStayFacilities request, CancellationToken token)
