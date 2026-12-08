@@ -93,9 +93,9 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
     private IQueryable<PointOfInterest> PublicStayPois()
     {
         var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
-        return db.PointsOfInterest.AsNoTracking().Where(poi => poi.Status == PointOfInterestStatus.Active &&
-            (db.StayListings.Any(listing => listing.PoiId == poi.Id && listing.Published) ||
-                (accommodations.Contains(poi.Id) && !db.StayListings.Any(listing => listing.PoiId == poi.Id))));
+        return db.PointsOfInterest.AsNoTracking().Where(poi => poi.Status == PointOfInterestStatus.Active
+            && accommodations.Contains(poi.Id)
+            && db.StayListings.Any(listing => listing.PoiId == poi.Id && listing.Published));
     }
 
     public async Task<Result<IReadOnlyList<StayFacility>>> Handle(ListStayFacilities request, CancellationToken token)
@@ -327,7 +327,10 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
             await requestLock.AcquireBookingAsync(body.PoiId, ct);
             var providerId = await HotelOperators.Where(link => link.PointOfInterestId == body.PoiId)
                 .Select(link => link.Provider.UserId).SingleOrDefaultAsync(ct);
-            if (providerId is null || !await db.StayListings.AnyAsync(item =>
+            var accommodations = PlanningPoiEligibility.AccommodationPoiIds(db);
+            var isEligible = await db.PointsOfInterest.AsNoTracking().AnyAsync(poi => poi.Id == body.PoiId
+                && poi.Status == PointOfInterestStatus.Active && accommodations.Contains(poi.Id), ct);
+            if (providerId is null || !isEligible || !await db.StayListings.AnyAsync(item =>
                 item.PoiId == body.PoiId && item.Published && item.AcceptingRequests, ct))
                 return Result.Failure<StayInquiryView>(FacilityClosedCode, "Cơ sở hiện chưa nhận yêu cầu.");
 

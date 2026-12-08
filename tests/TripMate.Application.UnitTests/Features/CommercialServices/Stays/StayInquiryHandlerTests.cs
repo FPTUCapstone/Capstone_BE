@@ -1,5 +1,7 @@
 using FluentAssertions;
 
+using Microsoft.EntityFrameworkCore;
+
 using Moq;
 
 using TripMate.Application.Features.CommercialServices.Stays;
@@ -64,6 +66,58 @@ public sealed class StayInquiryHandlerTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be("Stay.Forbidden");
+    }
+
+    /// <summary>
+    /// Reproduces the production gap flagged in the PR #294 code review: a stay profile
+    /// published while its POI still qualified as accommodation keeps accepting new inquiries,
+    /// and stays publicly listed, even after the POI no longer qualifies (e.g. a restaurant
+    /// that was linked as a hotel stay before the ownership review tightened eligibility).
+    /// </summary>
+    [Fact]
+    public async Task Stay_profile_that_lost_accommodation_eligibility_is_hidden_and_rejects_new_inquiries()
+    {
+        await using var db = TestDbContext.Create();
+        var provider = new User
+        {
+            FullName = "Restaurant Owner", Email = "owner@example.test",
+            Role = UserRole.ServiceProvider, Status = AccountStatus.Active,
+        };
+        var traveler = new User
+        {
+            FullName = "Traveler", Email = "traveler2@example.test",
+            Role = UserRole.Traveler, Status = AccountStatus.Active,
+        };
+        db.Users.AddRange(provider, traveler);
+
+        var serviceProvider = ServiceProvider.Create("Restaurant Co", CommercialService.CategoryHotel, ServiceProvider.StatusActive);
+        serviceProvider.AssignAccount(provider);
+        db.ServiceProviders.Add(serviceProvider);
+
+        var foodCategory = PoiCategory.Create("Ẩm thực", null);
+        db.PoiCategories.Add(foodCategory);
+        var restaurant = PointOfInterest.Create(foodCategory, "Legacy Riverside Restaurant", 16, 108, provider.Id,
+            DateTimeOffset.UtcNow);
+        db.PointsOfInterest.Add(restaurant);
+        await db.SaveChangesAsync();
+
+        db.ProviderPoiLinks.Add(ProviderPoiLink.Create(serviceProvider, restaurant));
+        var listing = new StayListing(restaurant.Id);
+        listing.Update("Mô tả cũ", published: true, acceptingRequests: true);
+        db.StayListings.Add(listing);
+        await db.SaveChangesAsync();
+
+        var publicListings = await Handler(db, traveler.Id).Handle(
+            new ListStayFacilities(ItineraryId: null, Query: null, BeforeId: null, Provider: false), CancellationToken.None);
+        publicListings.IsSuccess.Should().BeTrue();
+        publicListings.Value!.Should().NotContain(item => item.PoiId == restaurant.Id);
+
+        var body = new StayInquiryBody(
+            PoiId: restaurant.Id, Arrival: Today.AddDays(1), Departure: Today.AddDays(2),
+            Guests: 2, ContactName: "Traveler", Contact: "traveler2@example.test", Note: null, ItineraryId: null);
+        var inquiry = await Handler(db, traveler.Id).Handle(new SubmitStayInquiry(body, Guid.NewGuid()), CancellationToken.None);
+        inquiry.IsFailure.Should().BeTrue();
+        inquiry.ErrorCode.Should().Be(StayInquiryHandler.FacilityClosedCode);
     }
 
     [Fact]
