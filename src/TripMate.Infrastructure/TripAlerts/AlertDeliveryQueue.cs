@@ -114,7 +114,7 @@ internal sealed class AlertDeliveryQueue(
     }
 
     /// <summary>
-    /// UC-70 notices. A review notice is sent only while the review still needs attention, and a
+    /// UC-70 notices and TM-234 pre-trip notices. A review notice is sent only while the review still needs attention, and a
     /// token is read for the notification's current owner, so a reassigned device is never used.
     /// </summary>
     private async Task<ClaimedTripAlert?> ClaimNextEmergencyAsync(
@@ -148,7 +148,7 @@ internal sealed class AlertDeliveryQueue(
                 LEFT JOIN trip.WeatherSafetyReviews review
                     ON notification.[type] IN ({3}, {4})
                    AND review.review_id = notification.related_entity_id
-                WHERE notification.[type] IN ({3}, {4}, {5}, {6})
+                WHERE notification.[type] IN ({3}, {4}, {5}, {6}, {11})
                   AND notification.[status] IN ({7}, {8})
                   AND work.next_attempt_at IS NOT NULL
                   AND work.next_attempt_at <= {0}
@@ -167,7 +167,8 @@ internal sealed class AlertDeliveryQueue(
                 Notification.WeatherSafetyReviewCreatedType, Notification.WeatherSafetyReviewEscalatedType,
                 Notification.EmergencyDepartureCancelledType, Notification.EmergencyDepartureStoppedType,
                 nameof(NotificationStatus.Pending), nameof(NotificationStatus.Failed),
-                WeatherSafetyReview.StatusPendingAcknowledgement, WeatherSafetyReview.StatusEscalated],
+                WeatherSafetyReview.StatusPendingAcknowledgement, WeatherSafetyReview.StatusEscalated,
+                Notification.PreTripCheckType],
             cancellationToken);
         if (affected == 0)
         {
@@ -213,6 +214,24 @@ internal sealed class AlertDeliveryQueue(
         if (notification.RelatedEntityId is not long relatedId)
         {
             return null;
+        }
+
+        if (notification.Type == Notification.PreTripCheckType)
+        {
+            // TM-234: the client opens the itinerary and reads the risks from GET pre-trip-check.
+            var localDate = await dbContext.ItineraryPreTripChecks.AsNoTracking()
+                .Where(check => check.ItineraryId == relatedId)
+                .OrderByDescending(check => check.LocalDate)
+                .Select(check => (DateOnly?)check.LocalDate)
+                .FirstOrDefaultAsync(cancellationToken);
+            return localDate is { } date
+                ? new Dictionary<string, string>
+                {
+                    ["type"] = Notification.PreTripCheckType,
+                    ["itineraryId"] = relatedId.ToString(CultureInfo.InvariantCulture),
+                    ["date"] = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                }
+                : null;
         }
 
         if (notification.Type is Notification.WeatherSafetyReviewCreatedType
@@ -281,7 +300,7 @@ internal sealed class AlertDeliveryQueue(
             LEFT JOIN trip.WeatherSafetyReviews review
                 ON notification.[type] IN ({1}, {2})
                AND review.review_id = notification.related_entity_id
-            WHERE notification.[type] IN ({1}, {2}, {3}, {4})
+            WHERE notification.[type] IN ({1}, {2}, {3}, {4}, {9})
               AND work.next_attempt_at IS NOT NULL
               AND (
                   notification.[status] IN ({5}, {6})
@@ -295,7 +314,8 @@ internal sealed class AlertDeliveryQueue(
                 Notification.WeatherSafetyReviewCreatedType, Notification.WeatherSafetyReviewEscalatedType,
                 Notification.EmergencyDepartureCancelledType, Notification.EmergencyDepartureStoppedType,
                 nameof(NotificationStatus.Sent), nameof(NotificationStatus.Read),
-                WeatherSafetyReview.StatusPendingAcknowledgement, WeatherSafetyReview.StatusEscalated],
+                WeatherSafetyReview.StatusPendingAcknowledgement, WeatherSafetyReview.StatusEscalated,
+                Notification.PreTripCheckType],
             cancellationToken);
 
     public async Task CompleteAsync(
