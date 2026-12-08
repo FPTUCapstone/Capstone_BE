@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using TripMate.Api.Common;
 using TripMate.Application.Features.CommercialServices.Detail;
 using TripMate.Application.Features.CommercialServices.Explore;
+using TripMate.Application.Features.CommercialServices.Nearby;
 
 namespace TripMate.Api.Controllers.V1;
 
@@ -19,6 +20,22 @@ public sealed class PublicCommercialServicesController(ISender sender) : ApiCont
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Explore(
         [FromQuery] ExploreCommercialServicesQuery query,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(query, cancellationToken);
+
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : HandleFailure(result);
+    }
+
+    /// <summary>TM-231: services around a coordinate, nearest first. Coordinates are rounded and never echoed.</summary>
+    [HttpGet("nearby")]
+    [ProducesResponseType(typeof(NearbyCommercialServicePageDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> Nearby(
+        [FromQuery] GetNearbyCommercialServicesQuery query,
         CancellationToken cancellationToken)
     {
         var result = await Sender.Send(query, cancellationToken);

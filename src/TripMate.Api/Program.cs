@@ -40,6 +40,7 @@ try
         .ReadFrom.Services(services)
         .WriteTo.Console());
     builder.Services.AddSingleton<Serilog.Core.ILogEventFilter, HubQueryTokenLogFilter>();
+    builder.Services.AddSingleton<Serilog.Core.ILogEventFilter, TripMate.Api.Logging.NearbyCoordinatesLogFilter>();
 
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
