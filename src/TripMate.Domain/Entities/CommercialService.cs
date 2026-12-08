@@ -37,6 +37,19 @@ public sealed class CommercialService : BaseEntity
         PriceUnitPerPerson
     ];
 
+    // TM-231 spec P1-P3: how the traveler pays once the provider accepts a request.
+    public const string PaymentPolicyPayAtVenue = "PayAtVenue";
+    public const string PaymentPolicyFull = "Full";
+    public const string PaymentPolicyDeposit = "Deposit";
+    public static readonly string[] AllowedPaymentPolicies =
+    [
+        PaymentPolicyPayAtVenue,
+        PaymentPolicyFull,
+        PaymentPolicyDeposit
+    ];
+    public const int MinDepositPercent = 10;
+    public const int MaxDepositPercent = 90;
+
     private CommercialService()
     {
     }
@@ -78,6 +91,13 @@ public sealed class CommercialService : BaseEntity
     public string? CancellationPolicySummary { get; private set; }
 
     public DateTimeOffset LastUpdatedAtUtc { get; private set; }
+
+    public string PaymentPolicy { get; private set; } = PaymentPolicyPayAtVenue;
+
+    /// <summary>Whole percent paid online for <see cref="PaymentPolicyDeposit"/>; null for every other policy.</summary>
+    public int? DepositPercent { get; private set; }
+
+    public bool RequiresOnlinePayment => PaymentPolicy is PaymentPolicyFull or PaymentPolicyDeposit;
 
     public static CommercialService Create(
         ServiceProvider provider,
@@ -261,6 +281,37 @@ public sealed class CommercialService : BaseEntity
         CoverImageUrl = NormalizeHttpsUrl(coverImageUrl, nameof(coverImageUrl));
         LastUpdatedAtUtc = lastUpdatedAtUtc.ToUniversalTime();
     }
+
+    /// <summary>
+    /// TM-231 B2: <see cref="PaymentPolicyDeposit"/> needs a whole percent in
+    /// [<see cref="MinDepositPercent"/>, <see cref="MaxDepositPercent"/>]; every other policy needs none.
+    /// Whether the provider's payment channel allows an online policy is checked by the caller.
+    /// </summary>
+    public void SetPaymentPolicy(string paymentPolicy, int? depositPercent, DateTimeOffset lastUpdatedAtUtc)
+    {
+        if (!AllowedPaymentPolicies.Contains(paymentPolicy, StringComparer.Ordinal))
+        {
+            throw new ArgumentOutOfRangeException(nameof(paymentPolicy));
+        }
+
+        if (!IsValidPaymentPolicy(paymentPolicy, depositPercent))
+        {
+            throw new ArgumentOutOfRangeException(nameof(depositPercent));
+        }
+
+        PaymentPolicy = paymentPolicy;
+        DepositPercent = depositPercent;
+        LastUpdatedAtUtc = lastUpdatedAtUtc.ToUniversalTime();
+    }
+
+    /// <summary>The single policy/percent rule, shared by the service and the booking snapshot (spec P3, B2, B3).</summary>
+    public static bool IsValidPaymentPolicy(string paymentPolicy, int? depositPercent) =>
+        paymentPolicy switch
+        {
+            PaymentPolicyDeposit => depositPercent is >= MinDepositPercent and <= MaxDepositPercent,
+            PaymentPolicyFull or PaymentPolicyPayAtVenue => depositPercent is null,
+            _ => false,
+        };
 
     public void ReassignProvider(ServiceProvider provider)
     {

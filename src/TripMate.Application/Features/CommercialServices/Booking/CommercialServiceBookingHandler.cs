@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.CommercialServices.Common;
 using TripMate.Application.Features.CommercialServices.Explore;
 using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Entities;
@@ -183,7 +184,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             if (service is null) return NotFound<CommercialServiceSlot>();
             if (service.Capacity is int capacity && request.Quantity > capacity)
                 return Invalid<CommercialServiceSlot>("The published quantity exceeds the service capacity.");
-            var confirmed = await CountConfirmedAsync(db, service.Id, startsAt, ct);
+            var confirmed = await CountHeldAsync(db, service.Id, startsAt, ct);
             if (request.Quantity < confirmed) return Conflict<CommercialServiceSlot>("This time already has confirmed requests.");
 
             var slot = await db.ServiceAvailability.SingleOrDefaultAsync(
@@ -235,18 +236,50 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 return Invalid<CommercialServiceSubmission>("Enter a valid contact phone number.");
 
             var now = clock.UtcNow;
+            // TM-231 SB-02: a hotel stay is fixed to 14:00 check-in / 12:00 check-out on Vietnam dates, so the
+            // lock, the duplicate check and the stored booking all use the normalized instants.
+            var isHotel = await db.CommercialServices.AsNoTracking().AnyAsync(
+                item => item.Id == body.ServiceId && item.ServiceCategory == CommercialService.CategoryHotel, ct);
+            if (isHotel)
+            {
+                if (body.EndsAt is not DateTimeOffset checkOut)
+                    return Invalid<CommercialServiceSubmission>("Choose the check-out date.");
+                var nights = ServiceBooking.VietnamDate(checkOut).DayNumber - ServiceBooking.VietnamDate(body.StartsAt).DayNumber;
+                if (nights is < 1 or > ServiceBooking.MaxHotelNights)
+                    return Invalid<CommercialServiceSubmission>(
+                        $"A stay must be between 1 and {ServiceBooking.MaxHotelNights} nights.");
+                body = body with
+                {
+                    StartsAt = ServiceBooking.VietnamDateAt(body.StartsAt, ServiceBooking.HotelCheckInTime),
+                    EndsAt = ServiceBooking.VietnamDateAt(checkOut, ServiceBooking.HotelCheckOutTime),
+                };
+            }
+
             if (body.StartsAt <= now)
                 return Result.Failure<CommercialServiceSubmission>(PastDate, "Choose a future time.");
             await requestLock.AcquireAvailabilityAsync(body.ServiceId, body.StartsAt, ct);
             var service = await db.ExecuteWithSerializableReadsAsync(
                 readToken => Services(null).SingleOrDefaultAsync(item => item.Id == body.ServiceId, readToken), ct);
-            if (service is null || service.ServiceCategory == CommercialService.CategoryHotel)
+            if (service is null)
                 return Result.Failure<CommercialServiceSubmission>(ServiceUnavailable, "The service is no longer open for booking.");
             if (body.ItineraryId is long itineraryId && !await db.Itineraries.AnyAsync(
                 item => item.Id == itineraryId && item.TravelerUserId == travelerId, ct))
                 return NotFound<CommercialServiceSubmission>();
+            // TM-231 P2: an online policy needs the provider's Staff-approved channel; otherwise it is contact-only.
+            if (service.RequiresOnlinePayment && !await HasReadyChannelAsync(db, service, ct))
+                return Result.Failure<CommercialServiceSubmission>(CommercialServiceErrorCodes.ChannelNotReady,
+                    "This service only accepts contact requests right now.");
+            // TM-231 §12.2 B6: one active request per traveler, service and start.
+            if (await db.ServiceBookings.AnyAsync(item => item.TravelerUserId == travelerId
+                    && item.ServiceId == service.Id && item.StartAtUtc == body.StartsAt
+                    && (item.Status == ServiceBooking.PendingConfirmation || item.Status == ServiceBooking.AwaitingPayment), ct))
+                return Result.Failure<CommercialServiceSubmission>(CommercialServiceErrorCodes.DuplicateActiveRequest,
+                    "You already have an active request for this service and time.");
+            if (isHotel && service.Capacity is int rooms && body.Quantity > rooms)
+                return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable,
+                    "The requested number of rooms exceeds what the hotel offers.");
 
-            if (body.EndsAt is DateTimeOffset requestedEnd)
+            if (!isHotel && body.EndsAt is DateTimeOffset requestedEnd)
             {
                 var duration = requestedEnd - body.StartsAt;
                 if (service.ServiceCategory == CommercialService.CategoryVehicle
@@ -261,27 +294,31 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             // every day it occupies, not only the day it starts — otherwise a second rental whose
             // own StartsAt falls on day 2+ of an already-confirmed multi-day rental could still
             // book the same vehicle for that day.
-            var occupiedDays = service.ServiceCategory == CommercialService.CategoryVehicle
-                && service.PriceUnit == CommercialService.PriceUnitPerDay
-                && billingUnits > 1
-                ? Enumerable.Range(0, billingUnits).Select(offset => body.StartsAt.AddDays(offset)).ToArray()
-                : [body.StartsAt];
+            // TM-231 P8: hotel rooms are not tracked as slots; the provider checks rooms when deciding.
+            var occupiedDays = isHotel ? [] : OccupiedDays(service, body.StartsAt, body.EndsAt);
             foreach (var day in occupiedDays)
             {
                 var slot = await db.ServiceAvailability.AsNoTracking().SingleOrDefaultAsync(
                     item => item.ServiceId == service.Id && item.StartsAtUtc == day, ct);
                 if (slot is null || slot.Quantity == 0)
                     return Result.Failure<CommercialServiceSubmission>(SlotUnavailable, "The selected time is unavailable.");
-                var confirmed = await CountConfirmedAsync(db, service.Id, day, ct);
-                if (body.Quantity > slot.Quantity - confirmed)
+                var held = await CountHeldAsync(db, service.Id, day, ct);
+                if (body.Quantity > slot.Quantity - held)
                     return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable, "The requested quantity exceeds the remaining availability.");
             }
             var estimatedAmount = service.PriceAmount * body.Quantity * billingUnits;
             if (estimatedAmount > ServiceBooking.MaximumAmount)
                 return Invalid<CommercialServiceSubmission>("The estimated amount exceeds the supported limit.");
+            // TM-231 §12.2 B4: the gateway cannot take 0 < amount < its minimum.
+            if (ServiceBooking.IsBelowOnlineMinimum(
+                    ServiceBooking.AmountDueOnlineFor(service.PaymentPolicy, service.DepositPercent, estimatedAmount)))
+                return Result.Failure<CommercialServiceSubmission>(CommercialServiceErrorCodes.AmountTooSmall,
+                    $"The amount to pay online must be at least {ServiceBooking.MinimumOnlineAmountVnd:0} VND.");
 
+            // TM-231 SB-04: the policy is snapshotted; later service edits never change this booking.
             var booking = ServiceBooking.CreatePendingRequest(travelerId, service.Id, body.StartsAt, body.EndsAt,
-                body.Quantity, estimatedAmount, now, body.ItineraryId, service.Name, body.SpecialRequest);
+                body.Quantity, estimatedAmount, now, body.ItineraryId, service.Name, body.SpecialRequest,
+                service.PaymentPolicy, service.DepositPercent);
             booking.SetSubmission(request.Key, hash, body.ContactName!, body.ContactPhone!, body.ContactEmail!);
             db.ServiceBookings.Add(booking);
             await db.SaveChangesAsync(ct);
@@ -420,12 +457,29 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
     // [StartAtUtc, EndAtUtc), not just the slot it was booked against — matching on
     // StartAtUtc == startsAt alone let a second rental overbook a day already held by an
     // earlier, still-running multi-day booking that started on a different day.
-    internal static Task<int> CountConfirmedAsync(IApplicationDbContext db, long serviceId, DateTimeOffset startsAt, CancellationToken token) =>
+    // TM-231 P8 / §12.2 B7: an accepted request waiting for payment holds its units like a confirmed one.
+    internal static Task<int> CountHeldAsync(IApplicationDbContext db, long serviceId, DateTimeOffset startsAt, CancellationToken token) =>
         db.ServiceBookings.Where(booking => booking.ServiceId == serviceId
-            && booking.Status == ServiceBooking.Confirmed
+            && (booking.Status == ServiceBooking.Confirmed || booking.Status == ServiceBooking.AwaitingPayment)
             && booking.StartAtUtc <= startsAt
             && (booking.EndAtUtc == null ? booking.StartAtUtc == startsAt : booking.EndAtUtc > startsAt))
             .SumAsync(booking => booking.Quantity, token);
+
+    /// <summary>
+    /// TM-231 P2: the provider who answers requests for the service (the POI-linked provider, or the direct
+    /// provider of a service without a POI) receives the money, so its payment channel must be Ready.
+    /// </summary>
+    internal static async Task<bool> HasReadyChannelAsync(IApplicationDbContext db, CommercialService service,
+        CancellationToken token)
+    {
+        var providerUserId = service.PoiId is long poiId
+            ? await db.ProviderPoiLinks.Where(link => link.PointOfInterestId == poiId)
+                .Select(link => link.Provider.UserId).FirstOrDefaultAsync(token)
+            : await db.ServiceProviders.Where(provider => provider.Id == service.ProviderId)
+                .Select(provider => provider.UserId).FirstOrDefaultAsync(token);
+        return providerUserId is long userId && await db.OperatorPaymentChannels.AnyAsync(
+            channel => channel.TourOperatorUserId == userId && channel.Status == OperatorPaymentChannel.StatusReady, token);
+    }
 
     private static CommercialServiceSubmission Submitted(ServiceBooking item) =>
         Receipt(item, ServiceBooking.PendingConfirmation);
@@ -433,8 +487,26 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
     private static CommercialServiceSubmission Receipt(ServiceBooking item, string status) =>
         new(item.Id, $"SR-{item.Id}", status, item.TotalPrice);
 
+    /// <summary>
+    /// The slot days a request holds, in ascending order: every day of a multi-day Vehicle/PerDay rental
+    /// (TM-77 P2-TM77-2), otherwise only its start. Shared by submit and accept (TM-231 §12.2 B7).
+    /// </summary>
+    internal static DateTimeOffset[] OccupiedDays(CommercialService service, DateTimeOffset startsAt, DateTimeOffset? endsAt)
+    {
+        var billingUnits = CalculateBillingUnits(service, startsAt, endsAt);
+        return service.ServiceCategory == CommercialService.CategoryVehicle
+            && service.PriceUnit == CommercialService.PriceUnitPerDay && billingUnits > 1
+            ? Enumerable.Range(0, billingUnits).Select(offset => startsAt.AddDays(offset)).ToArray()
+            : [startsAt];
+    }
+
     internal static int CalculateBillingUnits(CommercialService service, DateTimeOffset startsAt, DateTimeOffset? endsAt)
     {
+        // TM-231 SB-02: a hotel stay is billed per night between the normalized Vietnam dates.
+        if (service.ServiceCategory == CommercialService.CategoryHotel
+            && service.PriceUnit == CommercialService.PriceUnitPerNight && endsAt is DateTimeOffset checkOut)
+            return Math.Max(1, ServiceBooking.VietnamDate(checkOut).DayNumber - ServiceBooking.VietnamDate(startsAt).DayNumber);
+
         if (service.ServiceCategory == CommercialService.CategoryVehicle
             && service.PriceUnit == CommercialService.PriceUnitPerDay
             && endsAt is DateTimeOffset returnAt && returnAt > startsAt)

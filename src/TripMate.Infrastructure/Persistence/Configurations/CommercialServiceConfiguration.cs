@@ -10,7 +10,8 @@ public sealed class CommercialServiceConfiguration : IEntityTypeConfiguration<Co
 {
     public void Configure(EntityTypeBuilder<CommercialService> builder)
     {
-        builder.ToTable("Services", "commercial");
+        // TR_Services_SetLastUpdatedAt (20261003_add_commercial_service_disclosures.sql): EF must not use OUTPUT here.
+        builder.ToTable("Services", "commercial", table => table.HasTrigger("TR_Services_SetLastUpdatedAt"));
 
         builder.HasKey(service => service.Id);
         builder.Property(service => service.Id)
@@ -77,6 +78,16 @@ public sealed class CommercialServiceConfiguration : IEntityTypeConfiguration<Co
         builder.Property(service => service.CancellationPolicySummary)
             .HasColumnName("cancellation_policy_summary")
             .HasMaxLength(CommercialService.CancellationPolicySummaryMaxLength);
+        // TM-231 (migration 20261208_tm231_unified_service_booking.sql).
+        builder.Property(service => service.PaymentPolicy)
+            .HasColumnName("payment_policy")
+            .HasMaxLength(20)
+            .IsRequired();
+        builder.Property(service => service.DepositPercent)
+            .HasColumnName("deposit_percent")
+            .HasColumnType("tinyint")
+            .HasConversion<byte?>();
+        builder.Ignore(service => service.RequiresOnlinePayment);
         builder.Property(service => service.LastUpdatedAtUtc)
             .HasColumnName("last_updated_at")
             .HasDefaultValueSql("SYSUTCDATETIME()")

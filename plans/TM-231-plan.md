@@ -50,6 +50,27 @@ Legend: **Edge** = spec §12 ids covered by the task's tests. UT = `tests/TripMa
 | B7 | Accept (decision): prepaid → `AwaitingPayment`, window check, channel re-check, **all occupied days locked ascending**; slot publish counts holds | `ServiceProviderRequests/ProviderRequestMutationService.cs`, `CommercialServiceBookingHandler.Handle(PublishCommercialServiceSlot)` | UT `ProviderRequestHandlerTests.cs` (+): multi-day accept rejected when day 2 full (regression for existing gap); window too short; channel lost after request; publish below holds → 409. IT `ServiceProviderRequestSqlServerTests.cs` (+): two concurrent accepts on last unit → exactly one wins | B7, B8, B10 |
 | B8 | Notifications/audit text for new statuses | `ProviderRequestEvents` | UT: body per status, Vietnamese, no PII | SB-14 |
 
+Slice B execution notes (08/12/2026):
+- B1: the TM-225 migration (`20261114_tm225_service_request_lifecycle.sql`) is edited so that a rerun keeps the TM-231
+  status list and accepts `AwaitingPayment`/`PaymentExpired` rows (`apply-schema.sh` reruns every migration). Decision
+  by the developer 08/12/2026. **The next Azure `db-migrate` run needs `REAPPLY_CHANGED=20261114_tm225_service_request_lifecycle.sql`.**
+  `tripmate_schema_v7.sql` is not changed (recent migrations are not folded into it).
+- B1: both deposit CHECKs use `deposit_percent IS NOT NULL AND ...`: a NULL percent made the CHECK UNKNOWN, which SQL Server accepts.
+- B2/B3 already map their new columns in `CommercialServiceConfiguration`/`ServiceBookingConfiguration` (otherwise the
+  branch breaks at runtime between tasks); `Services` now declares `TR_Services_SetLastUpdatedAt` so EF does not use `OUTPUT`.
+- B3: a prepaid booking whose amount due online is 0 is confirmed directly on accept (nothing to pay). The commission-base
+  test for a prepaid `Completed` booking moves to slice C, where a prepaid booking can first become `Confirmed`.
+- B4: `ServicePaymentAttempt` and `ServiceOffer` are mapped with properties only; their behaviour is written test-first in slices C and E.
+  `ServiceBooking.OfferId` has no EF relationship yet (avoids a booking/offer insert cycle until slice E designs it).
+- B6: hotel stay times are normalized before the availability lock and the duplicate check, so every request for one
+  Vietnam check-in date uses one lock. The idempotency hash still covers the raw body. `ListBookableServiceOptions` still
+  leaves hotels out (travelers find them through Explore/Nearby); not changed here.
+- B6: two existing SQL tests relied on one traveler holding two active requests for the same start; they now use a
+  second traveler / the next day, keeping their original intent (concurrency, itinerary history).
+- B7: accept tests live in `ProviderRequestAcceptTests.cs`. The "publish below holds" case is a regression test that
+  was already green from B6 (`CountHeldAsync`). `PaymentWindowTooShort` uses the §12 name (§8 listed `PaymentWindowClosed`).
+- B8: the notification fallback no longer says "completed" for an unknown status.
+
 ### Slice C — Payment (PR 3)
 
 | # | Task | Files | Tests | Edge |

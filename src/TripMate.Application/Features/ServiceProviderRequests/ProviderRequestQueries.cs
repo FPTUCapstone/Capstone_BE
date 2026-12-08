@@ -24,6 +24,15 @@ internal static class ProviderRequestAccess
         db.Users.AnyAsync(user => user.Id == actorId && user.Role == UserRole.ServiceProvider
             && user.Status == AccountStatus.Active && !user.MustChangePassword, token);
 
+    /// <summary>Services the provider owns: linked through its POI, or sold directly when the service has no POI.</summary>
+    public static IQueryable<CommercialService> OwnedServices(IApplicationDbContext db, long actorId) =>
+        db.CommercialServices.Where(service =>
+            (service.PoiId != null && db.ProviderPoiLinks.Any(link => link.PointOfInterestId == service.PoiId
+                && link.Provider.UserId == actorId && link.Provider.Status == ServiceProvider.StatusActive))
+            || (service.PoiId == null
+                && service.Provider.UserId == actorId
+                && service.Provider.Status == ServiceProvider.StatusActive));
+
     public static IQueryable<ServiceBooking> Owned(IApplicationDbContext db, long actorId) =>
         db.ServiceBookings.Where(booking => booking.RequestSubmittedAtUtc != null
             && ((booking.Service.PoiId != null && db.ProviderPoiLinks.Any(link => link.PointOfInterestId == booking.Service.PoiId

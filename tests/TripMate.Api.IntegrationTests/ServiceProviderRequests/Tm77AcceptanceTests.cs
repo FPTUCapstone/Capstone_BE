@@ -91,7 +91,10 @@ public sealed class Tm77AcceptanceTests(ITestOutputHelper output)
         (await Submit(rental with { EndsAt = start.AddHours(24) }, rentalKey)).StatusCode.Should().Be(HttpStatusCode.Conflict);
         var diningReceipt = await Read<CommercialServiceSubmission>(await Submit(dining, Guid.NewGuid()));
         diningReceipt.EstimatedAmount.Should().Be(750_000m);
-        await Read<CommercialServiceSubmission>(await Submit(rental with { ItineraryId = null, EndsAt = null }, Guid.NewGuid()));
+        // TM-231 §12.2 B6: a second active request needs another start; the next day keeps it off the itinerary history.
+        (await Submit(rental with { ItineraryId = null, EndsAt = null }, Guid.NewGuid())).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await Read<CommercialServiceSubmission>(await Submit(
+            rental with { ItineraryId = null, StartsAt = start.AddDays(1), EndsAt = null }, Guid.NewGuid()));
 
         var rentalHistory = await traveler.GetFromJsonAsync<TravelerServiceBooking[]>(
             $"{path}?category=Vehicle&itineraryId={itinerary.Id}");

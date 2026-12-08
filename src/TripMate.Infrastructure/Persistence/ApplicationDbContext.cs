@@ -191,6 +191,9 @@ public class ApplicationDbContext(
     public DbSet<ServiceBooking> ServiceBookings => Set<ServiceBooking>();
     public DbSet<ServiceCommissionStatement> ServiceCommissionStatements => Set<ServiceCommissionStatement>();
 
+    public DbSet<ServicePaymentAttempt> ServicePaymentAttempts => Set<ServicePaymentAttempt>();
+    public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
+
     public DbSet<ServiceProviderRequestOperation> ServiceProviderRequestOperations =>
         Set<ServiceProviderRequestOperation>();
     public DbSet<ClosedStatisticalPeriod> ClosedStatisticalPeriods => Set<ClosedStatisticalPeriod>();

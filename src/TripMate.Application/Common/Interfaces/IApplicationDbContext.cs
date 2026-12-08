@@ -171,6 +171,13 @@ public interface IApplicationDbContext
 
     DbSet<ServiceCommissionStatement> ServiceCommissionStatements { get; }
 
+    // TM-231 (plan B4): payOS attempts and hotel-inquiry offers.
+    DbSet<ServicePaymentAttempt> ServicePaymentAttempts =>
+        throw new NotSupportedException("Service payment attempts are unavailable in this context.");
+
+    DbSet<ServiceOffer> ServiceOffers =>
+        throw new NotSupportedException("Service offers are unavailable in this context.");
+
     DbSet<ServiceProviderRequestOperation> ServiceProviderRequestOperations =>
         throw new NotSupportedException("Service request operations are unavailable in this context.");
 

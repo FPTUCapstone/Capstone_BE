@@ -400,3 +400,19 @@ positive but not capped at that input limit. SQL stores metadata, never binaries
 This is not Cloudinary upload/deletion, a cleanup worker or a publication API.
 Cleaned is a schema state for later provider-confirmed recovery, not an exposed
 Task 8b production operation. POI/visit/legacy work remains separately gated.
+
+## TM-231 unified service booking schema
+
+`migrations/20261208_tm231_unified_service_booking.sql` adds the payment policy
+(`PayAtVenue` / `Full` / `Deposit` 10–90%) to `commercial.Services`, the payment,
+cancellation and refund snapshot to `commercial.ServiceBookings`, the statuses
+`AwaitingPayment` and `PaymentExpired`, and the tables `commercial.ServiceOffers`
+and `commercial.ServicePaymentAttempts` (order codes `7_000_000_000_000_000` +
+`1e12`). Run it after `20261125_direct_operator_payment_refund_foundation.sql`;
+it stops with 51230 otherwise. Existing rows become `PayAtVenue` / `Unpaid` /
+`None`, so the current request flow is unchanged. Reruns are no-ops.
+Like other recent migrations, it is not folded into `tripmate_schema_v7.sql`:
+a fresh database gets it through the migration loop.
+`migrations/rollback/20261208_tm231_unified_service_booking.sql` restores the
+previous shape and refuses (51231) while any offer, payment attempt, new-status
+booking or non-legacy payment data exists.

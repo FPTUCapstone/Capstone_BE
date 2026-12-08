@@ -107,4 +107,158 @@ public sealed class ServiceBookingLifecycleTests
         booking.CommissionAmount.Should().Be(0);
         booking.TryExpire(Submitted.AddHours(25)).Should().BeFalse();
     }
+
+    // ---- TM-231 slice B (spec §4, §12.2 B3, B4, B8) ----
+
+    private static readonly DateTimeOffset FarStart = Submitted.AddDays(5);
+
+    private static ServiceBooking Prepaid(string policy, int? percent, decimal total, DateTimeOffset? start = null) =>
+        ServiceBooking.CreatePendingRequest(10, 20, start ?? FarStart, null, 1, total, Submitted,
+            paymentPolicy: policy, depositPercent: percent);
+
+    [Fact]
+    public void Legacy_factory_call_snapshots_pay_at_venue_with_nothing_due_online()
+    {
+        var booking = Request();
+
+        booking.PaymentPolicy.Should().Be(CommercialService.PaymentPolicyPayAtVenue);
+        booking.DepositPercent.Should().BeNull();
+        booking.AmountDueOnline.Should().Be(0);
+        booking.AmountPaid.Should().Be(0);
+        booking.PaymentStatus.Should().Be(ServiceBooking.PaymentStatusUnpaid);
+        booking.RefundStatus.Should().Be(ServiceBooking.RefundStatusNone);
+        booking.PaymentDeadlineUtc.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(CommercialService.PaymentPolicyFull, null, 500000, 500000)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, 30, 333333, 99999)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, 10, 20000, 2000)]
+    [InlineData(CommercialService.PaymentPolicyPayAtVenue, null, 500000, 0)]
+    public void Request_snapshots_policy_and_floors_the_amount_due_online(
+        string policy, int? percent, decimal total, decimal expectedDue)
+    {
+        var booking = Prepaid(policy, percent, total);
+
+        booking.PaymentPolicy.Should().Be(policy);
+        booking.DepositPercent.Should().Be(percent);
+        booking.AmountDueOnline.Should().Be(expectedDue);
+        ServiceBooking.AmountDueOnlineFor(policy, percent, total).Should().Be(expectedDue);
+    }
+
+    [Theory]
+    [InlineData(CommercialService.PaymentPolicyFull, null, 1999)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, 10, 19990)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, null, 500000)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, 9, 500000)]
+    [InlineData(CommercialService.PaymentPolicyFull, 50, 500000)]
+    [InlineData("Later", null, 500000)]
+    public void Request_rejects_invalid_policy_snapshot_or_online_amount_below_the_gateway_minimum(
+        string policy, int? percent, decimal total)
+    {
+        var create = () => Prepaid(policy, percent, total);
+
+        create.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Accept_pay_at_venue_confirms_directly()
+    {
+        var booking = Request();
+
+        booking.TryAccept(30, Submitted).Should().BeTrue();
+
+        booking.Status.Should().Be(ServiceBooking.Confirmed);
+        booking.PaymentDeadlineUtc.Should().BeNull();
+        booking.RespondedByUserId.Should().Be(30);
+    }
+
+    [Fact]
+    public void Accept_prepaid_waits_for_payment_for_24_hours_when_the_start_is_far()
+    {
+        var booking = Prepaid(CommercialService.PaymentPolicyFull, null, 500000);
+
+        booking.TryAccept(30, Submitted).Should().BeTrue();
+
+        booking.Status.Should().Be(ServiceBooking.AwaitingPayment);
+        booking.PaymentDeadlineUtc.Should().Be(Submitted.AddHours(24));
+        booking.RespondedAtUtc.Should().Be(Submitted);
+        booking.CommissionAmount.Should().Be(0);
+    }
+
+    [Fact]
+    public void Accept_prepaid_deadline_is_the_start_when_the_start_is_sooner_than_24_hours()
+    {
+        var booking = Prepaid(CommercialService.PaymentPolicyDeposit, 50, 500000, Submitted.AddHours(5));
+
+        booking.TryAccept(30, Submitted).Should().BeTrue();
+
+        booking.PaymentDeadlineUtc.Should().Be(Submitted.AddHours(5));
+    }
+
+    [Fact]
+    public void Accept_prepaid_needs_a_payment_window_of_at_least_30_minutes()
+    {
+        var start = Submitted.AddHours(3);
+        var tooLate = Prepaid(CommercialService.PaymentPolicyFull, null, 500000, start);
+        var justInTime = Prepaid(CommercialService.PaymentPolicyFull, null, 500000, start);
+        var tooLateAt = start - ServiceBooking.MinimumPaymentWindow + TimeSpan.FromSeconds(1);
+        var justInTimeAt = start - ServiceBooking.MinimumPaymentWindow;
+
+        tooLate.HasPaymentWindow(tooLateAt).Should().BeFalse();
+        tooLate.TryAccept(30, tooLateAt).Should().BeFalse();
+        tooLate.Status.Should().Be(ServiceBooking.PendingConfirmation);
+        justInTime.HasPaymentWindow(justInTimeAt).Should().BeTrue();
+        justInTime.TryAccept(30, justInTimeAt).Should().BeTrue();
+        justInTime.PaymentDeadlineUtc.Should().Be(start);
+    }
+
+    [Fact]
+    public void Prepaid_booking_cannot_be_confirmed_without_payment_but_can_be_rejected()
+    {
+        var confirm = Prepaid(CommercialService.PaymentPolicyFull, null, 500000);
+        var reject = Prepaid(CommercialService.PaymentPolicyFull, null, 500000);
+
+        confirm.TryDecide(ServiceBooking.Confirmed, null, 30, Submitted).Should().BeFalse();
+        confirm.Status.Should().Be(ServiceBooking.PendingConfirmation);
+        reject.TryDecide(ServiceBooking.Rejected, "Fully booked", 30, Submitted).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Accept_is_refused_outside_pending_confirmation_and_after_the_response_deadline()
+    {
+        var late = Prepaid(CommercialService.PaymentPolicyFull, null, 500000);
+        late.TryAccept(30, Submitted.AddHours(24)).Should().BeFalse();
+
+        var twice = Prepaid(CommercialService.PaymentPolicyFull, null, 500000);
+        twice.TryAccept(30, Submitted).Should().BeTrue();
+        twice.TryAccept(30, Submitted).Should().BeFalse();
+        twice.TryAccept(0, Submitted).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Awaiting_payment_expires_only_at_its_deadline()
+    {
+        var booking = Prepaid(CommercialService.PaymentPolicyFull, null, 500000);
+        booking.TryAccept(30, Submitted).Should().BeTrue();
+
+        booking.TryExpirePayment(Submitted.AddHours(24).AddTicks(-1)).Should().BeFalse();
+        booking.TryExpirePayment(Submitted.AddHours(24)).Should().BeTrue();
+
+        booking.Status.Should().Be(ServiceBooking.PaymentExpired);
+        booking.CommissionAmount.Should().Be(0);
+        booking.TryExpirePayment(Submitted.AddHours(25)).Should().BeFalse();
+        Request().TryExpirePayment(Submitted.AddYears(1)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Awaiting_payment_is_not_a_confirmed_booking_for_outcome_or_auto_completion()
+    {
+        var booking = Prepaid(CommercialService.PaymentPolicyFull, null, 500000);
+        booking.TryAccept(30, Submitted).Should().BeTrue();
+
+        booking.TryRecordOutcome(ServiceBooking.NoShow, null, 30, booking.OutcomeAvailableAtUtc).Should().BeFalse();
+        booking.TryDefaultComplete(booking.AutoCompleteAtUtc).Should().BeFalse();
+        booking.TryExpire(Submitted.AddDays(2)).Should().BeFalse();
+    }
 }

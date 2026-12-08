@@ -83,4 +83,71 @@ public sealed class CommercialServiceTests
 
         create.Should().Throw<ArgumentException>();
     }
+
+    // TM-231 spec P1-P3, §12.2 B2.
+    [Fact]
+    public void NewService_DefaultsToPayAtVenueWithoutDeposit()
+    {
+        var service = NewHotelService();
+
+        service.PaymentPolicy.Should().Be(CommercialService.PaymentPolicyPayAtVenue);
+        service.DepositPercent.Should().BeNull();
+        service.RequiresOnlinePayment.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(CommercialService.PaymentPolicyDeposit, CommercialService.MinDepositPercent)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, CommercialService.MaxDepositPercent)]
+    [InlineData(CommercialService.PaymentPolicyFull, null)]
+    [InlineData(CommercialService.PaymentPolicyPayAtVenue, null)]
+    public void SetPaymentPolicy_AcceptsValidCombinations(string policy, int? depositPercent)
+    {
+        var service = NewHotelService();
+        var changedAt = DateTimeOffset.Parse("2026-12-08T10:00:00+07:00");
+
+        service.SetPaymentPolicy(policy, depositPercent, changedAt);
+
+        service.PaymentPolicy.Should().Be(policy);
+        service.DepositPercent.Should().Be(depositPercent);
+        service.RequiresOnlinePayment.Should().Be(policy != CommercialService.PaymentPolicyPayAtVenue);
+        service.LastUpdatedAtUtc.Should().Be(changedAt.ToUniversalTime());
+    }
+
+    [Theory]
+    [InlineData(CommercialService.PaymentPolicyDeposit, null)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, CommercialService.MinDepositPercent - 1)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, CommercialService.MaxDepositPercent + 1)]
+    [InlineData(CommercialService.PaymentPolicyFull, 50)]
+    [InlineData(CommercialService.PaymentPolicyPayAtVenue, 50)]
+    [InlineData("Later", null)]
+    [InlineData("deposit", 50)]
+    public void SetPaymentPolicy_RejectsInvalidCombinations_AndKeepsTheCurrentPolicy(string policy, int? depositPercent)
+    {
+        var service = NewHotelService();
+        service.SetPaymentPolicy(CommercialService.PaymentPolicyDeposit, 30, DateTimeOffset.UtcNow);
+
+        var set = () => service.SetPaymentPolicy(policy, depositPercent, DateTimeOffset.UtcNow);
+
+        set.Should().Throw<ArgumentOutOfRangeException>();
+        service.PaymentPolicy.Should().Be(CommercialService.PaymentPolicyDeposit);
+        service.DepositPercent.Should().Be(30);
+    }
+
+    private static CommercialService NewHotelService()
+    {
+        var provider = ServiceProvider.Create("Da Nang Stay", CommercialService.CategoryHotel, "Active");
+        return CommercialService.Create(
+            provider,
+            CommercialService.CategoryHotel,
+            "Deluxe Room",
+            900000m,
+            CommercialService.PriceUnitPerNight,
+            CommercialService.AvailabilityAvailable,
+            "VND",
+            true,
+            null,
+            null,
+            null,
+            DateTimeOffset.UtcNow);
+    }
 }

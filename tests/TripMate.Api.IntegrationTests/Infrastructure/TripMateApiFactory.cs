@@ -582,6 +582,8 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
         Set<TripMate.Domain.Entities.ServiceProvider>();
     public DbSet<ProviderPoiLink> ProviderPoiLinks => Set<ProviderPoiLink>();
     public DbSet<ServiceProviderRequestOperation> ServiceProviderRequestOperations => Set<ServiceProviderRequestOperation>();
+    public DbSet<ServicePaymentAttempt> ServicePaymentAttempts => Set<ServicePaymentAttempt>();
+    public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
     public DbSet<CommercialService> CommercialServices => Set<CommercialService>();
     public DbSet<ServiceAvailability> ServiceAvailability => Set<ServiceAvailability>();
     public DbSet<Voucher> Vouchers => Set<Voucher>();
