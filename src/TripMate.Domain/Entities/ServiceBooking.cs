@@ -188,6 +188,66 @@ public sealed class ServiceBooking : BaseEntity
         return true;
     }
 
+    /// <summary>
+    /// TM-231 §12.3 C8–C11: applies one gateway-verified payment. <paramref name="paidAtUtc"/> is the gateway's paid
+    /// time, so a payment made in time still counts after the expiry job ran. <paramref name="capacityFree"/> is the
+    /// caller's capacity check under the booking and day locks; it only matters when reinstating (C9).
+    /// Money is never dropped: whatever cannot confirm the booking becomes a pending refund.
+    /// </summary>
+    public ServicePaymentOutcome ApplyVerifiedPayment(decimal amount, DateTimeOffset paidAtUtc, bool capacityFree,
+        DateTimeOffset nowUtc)
+    {
+        if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
+        var paidAt = paidAtUtc.ToUniversalTime();
+
+        if (PaymentStatus != PaymentStatusUnpaid)
+        {
+            AddRefundablePayment(amount, paidAt);
+            return ServicePaymentOutcome.DuplicateRefund;
+        }
+
+        var paidInTime = PaymentDeadlineUtc is DateTimeOffset deadline && paidAt <= deadline;
+        if (Status == AwaitingPayment && paidInTime)
+        {
+            ConfirmPaid(amount, paidAt);
+            return ServicePaymentOutcome.Confirmed;
+        }
+
+        if (Status == AwaitingPayment) TryExpirePayment(nowUtc > paidAt ? nowUtc : paidAt);
+        if (Status == PaymentExpired && paidInTime && capacityFree)
+        {
+            ConfirmPaid(amount, paidAt);
+            return ServicePaymentOutcome.Reinstated;
+        }
+
+        if (Status is AwaitingPayment or PaymentExpired)
+        {
+            Status = Cancelled;
+            CancelledBy = CancelledBySystem;
+            CancelledAtUtc = nowUtc.ToUniversalTime();
+            CommissionAmount = 0;
+        }
+
+        AddRefundablePayment(amount, paidAt);
+        return ServicePaymentOutcome.RefundPending;
+    }
+
+    private void ConfirmPaid(decimal amount, DateTimeOffset paidAtUtc)
+    {
+        Status = Confirmed;
+        PaymentStatus = PaymentPolicy == CommercialService.PaymentPolicyDeposit ? PaymentStatusDepositPaid : PaymentStatusPaid;
+        AmountPaid = amount;
+        PaidAtUtc = paidAtUtc;
+    }
+
+    private void AddRefundablePayment(decimal amount, DateTimeOffset paidAtUtc)
+    {
+        AmountPaid += amount;
+        PaidAtUtc ??= paidAtUtc;
+        RefundAmount += amount;
+        RefundStatus = RefundStatusPending;
+    }
+
     private bool CanRespond(long actorUserId, DateTimeOffset nowUtc) =>
         RequestSubmittedAtUtc is not null && Status == PendingConfirmation && actorUserId > 0
         && nowUtc >= RequestSubmittedAtUtc && nowUtc < ResponseDeadlineUtc;
