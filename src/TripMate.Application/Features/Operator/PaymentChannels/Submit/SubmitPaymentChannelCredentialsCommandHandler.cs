@@ -20,19 +20,20 @@ public sealed class SubmitPaymentChannelCredentialsCommandHandler(
     public async Task<Result<ChannelStatusDto>> Handle(
         SubmitPaymentChannelCredentialsCommand request, CancellationToken cancellationToken)
     {
-        if (currentUser.UserId is not long operatorId
-            || currentUser.Role != nameof(UserRole.TourOperator))
+        if (await PaymentChannelOwner.ResolveAsync(db, currentUser, cancellationToken) is not long operatorId)
         {
             return Result.Failure<ChannelStatusDto>(
-                PaymentChannelErrorCodes.Forbidden, "An active Tour Operator account is required.");
+                PaymentChannelErrorCodes.Forbidden, PaymentChannelOwner.ForbiddenMessage);
         }
 
-        var eligibleOperator = await db.OperatorProfiles.AsNoTracking()
-            .AnyAsync(
-                p => p.UserId == operatorId
-                     && p.ApprovalStatus == OperatorApprovalStatus.Approved
-                     && p.User.Status == AccountStatus.Active,
-                cancellationToken);
+        // A Service Provider is already checked by PaymentChannelOwner; a Tour Operator needs an approved profile.
+        var eligibleOperator = PaymentChannelOwner.IsServiceProvider(currentUser)
+            || await db.OperatorProfiles.AsNoTracking()
+                .AnyAsync(
+                    p => p.UserId == operatorId
+                         && p.ApprovalStatus == OperatorApprovalStatus.Approved
+                         && p.User.Status == AccountStatus.Active,
+                    cancellationToken);
 
         if (!eligibleOperator)
         {

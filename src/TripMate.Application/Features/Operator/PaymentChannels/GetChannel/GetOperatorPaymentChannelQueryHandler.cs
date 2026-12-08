@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Operator.PaymentChannels.Common;
-using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Operator.PaymentChannels.GetChannel;
 
@@ -17,11 +16,10 @@ public sealed class GetOperatorPaymentChannelQueryHandler(
     public async Task<Result<ChannelStatusDto>> Handle(
         GetOperatorPaymentChannelQuery request, CancellationToken cancellationToken)
     {
-        if (currentUser.UserId is not long operatorId
-            || currentUser.Role != nameof(UserRole.TourOperator))
+        if (await PaymentChannelOwner.ResolveAsync(db, currentUser, cancellationToken) is not long operatorId)
         {
             return Result.Failure<ChannelStatusDto>(
-                PaymentChannelErrorCodes.Forbidden, "An active Tour Operator account is required.");
+                PaymentChannelErrorCodes.Forbidden, PaymentChannelOwner.ForbiddenMessage);
         }
 
         var channel = await db.OperatorPaymentChannels.AsNoTracking()
