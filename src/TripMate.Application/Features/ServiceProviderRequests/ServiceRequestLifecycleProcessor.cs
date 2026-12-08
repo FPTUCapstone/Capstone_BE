@@ -19,7 +19,9 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
         var candidates = await db.ServiceBookings.AsNoTracking()
             .Where(booking => booking.RequestSubmittedAtUtc != null
                 && ((booking.Status == ServiceBooking.PendingConfirmation && booking.RequestSubmittedAtUtc <= responseCutoff)
-                    || (booking.Status == ServiceBooking.Confirmed && booking.StartAtUtc < serviceCutoff)))
+                    || (booking.Status == ServiceBooking.Confirmed && booking.StartAtUtc < serviceCutoff)
+                    // TM-231 plan C7: an accepted prepaid request that was not paid by its deadline.
+                    || (booking.Status == ServiceBooking.AwaitingPayment && booking.PaymentDeadlineUtc <= now)))
             .OrderBy(booking => booking.Id).Select(booking => booking.Id).Take(100).ToListAsync(token);
 
         var processed = 0;
@@ -35,7 +37,9 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
                     if (booking is null) return false;
                     var before = booking.Status;
                     var transactionNow = clock.UtcNow;
-                    if (!booking.TryExpire(transactionNow) && !booking.TryDefaultComplete(transactionNow)) return false;
+                    if (booking.TryExpirePayment(transactionNow))
+                        await CloseOpenPaymentAttemptsAsync(booking.Id, transactionNow, transactionToken);
+                    else if (!booking.TryExpire(transactionNow) && !booking.TryDefaultComplete(transactionNow)) return false;
                     ProviderRequestEvents.Record(db, booking, null, before, transactionNow);
                     await db.SaveChangesAsync(transactionToken);
                     return true;
@@ -54,5 +58,23 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
             }
         }
         return processed;
+    }
+
+    /// <summary>
+    /// TM-231 C7: closes the booking's open link locally. No remote cancel is needed: every link is created with
+    /// <c>expiredAt = min(15 min, deadline)</c>, so payOS has already expired it. A payment that still arrives is
+    /// recorded by the completion as a reinstatement or a refund (C9).
+    /// </summary>
+    private async Task CloseOpenPaymentAttemptsAsync(long bookingId, DateTimeOffset now, CancellationToken token)
+    {
+        var open = await db.ServicePaymentAttempts
+            .Where(attempt => attempt.ServiceBookingId == bookingId
+                && (attempt.Status == ServicePaymentAttempt.Creating || attempt.Status == ServicePaymentAttempt.Pending))
+            .ToListAsync(token);
+        foreach (var attempt in open)
+        {
+            if (attempt.Status == ServicePaymentAttempt.Pending) attempt.Expire(now);
+            else attempt.Cancel(now);
+        }
     }
 }

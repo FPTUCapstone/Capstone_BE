@@ -144,6 +144,21 @@ public sealed class ServiceBookingPaymentTests
         booking.RefundAmount.Should().Be(due * 2);
     }
 
+    [Fact]
+    public void APrepaidBookingAutoCompleted_UsesItsFullPriceAsTheCommissionBase()
+    {
+        // Moved from slice B: D1 keeps 10% of the service price on the monthly statement, also for prepaid bookings.
+        var booking = AwaitingPayment(CommercialService.PaymentPolicyDeposit, 30);
+        booking.ApplyVerifiedPayment(booking.AmountDueOnline, Accepted.AddHours(2), false, Accepted.AddHours(2));
+
+        booking.TryDefaultComplete(Start.AddDays(4)).Should().BeTrue();
+
+        booking.Status.Should().Be(ServiceBooking.Completed);
+        booking.ActualAmount.Should().Be(1_000_000m);
+        booking.CommissionAmount.Should().Be(100_000m);
+        booking.PaymentStatus.Should().Be(ServiceBooking.PaymentStatusDepositPaid);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]

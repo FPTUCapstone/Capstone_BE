@@ -99,6 +99,47 @@ public sealed class ServicePaymentFlowSqlServerTests
             .Should().Be(2, "one notice for the traveler and one for the provider, none for the replay");
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task APaymentMadeInTime_RacingTheExpiryJob_EndsConfirmedWhicheverRunsFirst()
+    {
+        // C12: both take the booking lock; the loser re-reads. Job first → PaymentExpired → reinstated by the payment (C9).
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await ServiceProviderRequestSqlServerTests.SeedAsync(database, includeBooking: false,
+            categoryName: CommercialService.CategoryRestaurant);
+        await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        var start = await PrepareAsync(api, database, seed, policy: "Full", percent: null);
+        using var traveler = api.CreateAuthenticatedClient(seed.TravelerId, UserRole.Traveler);
+        using var provider = api.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
+        var bookingId = await SubmitAndAcceptAsync(traveler, provider, seed.ServiceId, start);
+        var link = (await (await traveler.PostAsync($"{Requests}/{bookingId}/payments", null))
+            .Content.ReadFromJsonAsync<ServicePaymentLinkDto>())!;
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await database.ExecuteNonQueryAsync(
+            $"UPDATE commercial.ServiceBookings SET payment_deadline = '{deadline.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fffffff}' WHERE service_booking_id = {bookingId};");
+        string linkId;
+        await using (var db = database.CreateDbContext())
+            linkId = (await db.ServicePaymentAttempts.AsNoTracking().SingleAsync(item => item.OrderCode == link.OrderCode)).PaymentLinkId!;
+
+        using var jobScope = api.Services.CreateScope();
+        using var paymentScope = api.Services.CreateScope();
+        var job = jobScope.ServiceProvider.GetRequiredService<ServiceRequestLifecycleProcessor>();
+        var completion = paymentScope.ServiceProvider.GetRequiredService<ServicePaymentCompletion>();
+        var payment = new VerifiedServicePayment(link.OrderCode, link.AmountVnd, linkId, "FT-RACE", deadline.AddMinutes(-5));
+
+        await Task.WhenAll(job.ProcessAsync(default), completion.CompleteAsync(payment, default));
+
+        (await database.ExecuteScalarAsync<string>(
+                $"SELECT status FROM commercial.ServiceBookings WHERE service_booking_id = {bookingId};"))
+            .Should().Be(ServiceBooking.Confirmed);
+        (await database.ExecuteScalarAsync<int>(
+                $"SELECT COUNT(*) FROM commercial.ServicePaymentAttempts WHERE service_booking_id = {bookingId} AND status = 'Success';"))
+            .Should().Be(1);
+        (await database.ExecuteScalarAsync<int>(
+                $"SELECT COUNT(*) FROM dbo.AuditLogs WHERE action_type = '{ServicePaymentCompletion.AuditAction}' AND affected_entity_id = {bookingId};"))
+            .Should().Be(1);
+    }
+
     /// <summary>Online policy, a Ready channel with real encrypted credentials, and one slot three days ahead.</summary>
     private static async Task<DateTimeOffset> PrepareAsync(TripMateApiFactory api, SqlServerTestDatabase database,
         ServiceProviderRequestSqlServerTests.Seed seed, string policy, int? percent)
