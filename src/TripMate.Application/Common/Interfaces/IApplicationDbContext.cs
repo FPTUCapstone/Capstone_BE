@@ -226,6 +226,9 @@ public interface IApplicationDbContext
     DbSet<BookingParticipantCheckIn> BookingParticipantCheckIns =>
         throw new NotSupportedException("Booking participant check-ins are unavailable in this context.");
 
+    DbSet<ItineraryPreTripCheck> ItineraryPreTripChecks =>
+        throw new NotSupportedException("Pre-trip checks are unavailable in this context.");
+
     DbSet<BookingCancellationOperation> BookingCancellationOperations =>
         throw new NotSupportedException("Booking cancellation operations are unavailable in this context.");
 
@@ -445,6 +448,12 @@ public interface IApplicationDbContext
     /// committed, so re-running the command replays it or reports the departure as terminal.
     /// </summary>
     bool IsEmergencyDecisionUniqueConflict(DbUpdateException exception) => false;
+
+    /// <summary>
+    /// True when the exception is the SQL Server unique violation (2601/2627) on trip.PreTripChecks'
+    /// (chain_key, local_date) index (TM-234): another job instance already checked that chain for that date.
+    /// </summary>
+    bool IsPreTripCheckUniqueConflict(DbUpdateException exception) => false;
 
     /// <summary>
     /// True for a SQL Server unique violation on a contract publication invariant.

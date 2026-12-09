@@ -174,6 +174,7 @@ public sealed class TripMateApiFactory(
                             or "TripMate.Infrastructure.Services.RevenueExportExpiryBackgroundService"
                             or "TripMate.Infrastructure.TripAlerts.TripAlertScanBackgroundService"
                             or "TripMate.Infrastructure.TripAlerts.TripAlertDeliveryBackgroundService"
+                            or "TripMate.Infrastructure.TripAlerts.PreTripCheckBackgroundService"
                             or "TripMate.Infrastructure.Services.WeatherAlertInboxBackgroundService"
                             or "TripMate.Infrastructure.Services.WeatherSafetyReviewEscalationBackgroundService"
                             or "TripMate.Infrastructure.Services.TomorrowNotificationReconciliationBackgroundService"

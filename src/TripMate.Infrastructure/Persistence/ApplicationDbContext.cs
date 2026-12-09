@@ -230,6 +230,7 @@ public class ApplicationDbContext(
 
     public DbSet<CheckInLog> CheckInLogs => Set<CheckInLog>();
     public DbSet<BookingParticipantCheckIn> BookingParticipantCheckIns => Set<BookingParticipantCheckIn>();
+    public DbSet<ItineraryPreTripCheck> ItineraryPreTripChecks => Set<ItineraryPreTripCheck>();
     public DbSet<BookingCancellationOperation> BookingCancellationOperations =>
         Set<BookingCancellationOperation>();
 
@@ -382,6 +383,9 @@ public class ApplicationDbContext(
         IsUniqueViolationOn(exception,
             EmergencyTourCancellationOperationConfiguration.ScheduleIndexName,
             EmergencyTourCancellationOperationConfiguration.ActorCommandIndexName);
+
+    public bool IsPreTripCheckUniqueConflict(DbUpdateException exception) =>
+        IsUniqueViolationOn(exception, ItineraryPreTripCheckConfiguration.ChainDateIndexName);
 
     public bool IsContractTemplatePublicationConflict(Exception exception) =>
         IsUniqueViolationOn(exception,

@@ -27,6 +27,18 @@ Each task: failing test first → minimal code → refactor → review against s
 | B4 | `PreTripCheckBackgroundService` (Infrastructure): loop every `ScanInterval` (15 min), scope per run, error logging like `TripAlertScanBackgroundService`; register only when enabled. | `Infrastructure/…/PreTripCheckBackgroundService.cs`, DI, `appsettings.json` section `PreTripCheck` (Enabled=false) | options validator tests; DI registration test if pattern exists. |
 | B5 | Push: add `PreTripCheckType` to `AlertDeliveryQueue` claim whitelist; `FirebaseTripAlertPushSender` data `{type: "PreTripCheck", itineraryId, date}`. | `Infrastructure/TripAlerts/AlertDeliveryQueue.cs`, `FirebaseTripAlertPushSender.cs` | sender data mapping test; queue SQL test (Category=SqlServer) if the queue has one. |
 
+### Slice B implementation notes (09/12/2026)
+
+- The entity is `ItineraryPreTripCheck` (table `trip.PreTripChecks`): a type named `PreTripCheck` would clash with
+  the `Features.Itineraries.PreTripCheck` namespace. Outcome constants live on the entity; `PreTripCheckResult` reuses them.
+- P8 needs no row update: a `WeatherUnavailable` result without closures is not saved until the last scan of the
+  window (`now + ScanInterval >= local midnight`), so eligibility stays "no row for this chain and date".
+- `PreTripCheckBackgroundService` is always registered and returns at start when `PreTripCheck:Enabled=false`; the
+  scanner also no-ops when off, so acceptance 8 holds for both. `ScanInterval` is validated at startup (1 min to 1 h).
+- B5 changes only `AlertDeliveryQueue` (claim, stop and data branches). `FirebaseTripAlertPushSender` already sends
+  the claim's data unchanged, so it needs no change.
+- Concurrency (acceptance 1) and the push claim are covered by `PreTripCheckScannerSqlServerTests` on SQL Server.
+
 ## Out of this plan
 
 Slices C (FE) and D (Mobile) get their own plans in their repos after slice A's contract is merged.

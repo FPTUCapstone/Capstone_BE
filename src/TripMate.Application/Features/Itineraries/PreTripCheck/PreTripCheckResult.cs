@@ -1,4 +1,5 @@
 using TripMate.Application.Features.Itineraries.WeatherTips;
+using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.Itineraries.PreTripCheck;
 
@@ -13,10 +14,10 @@ public sealed record PreTripCheckResult(
     IReadOnlyList<PreTripStopRiskDto> Stops,
     IReadOnlyList<WeatherTipDto> Tips)
 {
-    public const string WarningOutcome = "Warning";
-    public const string InfoOnlyOutcome = "InfoOnly";
-    public const string NoRiskOutcome = "NoRisk";
-    public const string WeatherUnavailableOutcome = "WeatherUnavailable";
+    public const string WarningOutcome = ItineraryPreTripCheck.WarningOutcome;
+    public const string InfoOnlyOutcome = ItineraryPreTripCheck.InfoOnlyOutcome;
+    public const string NoRiskOutcome = ItineraryPreTripCheck.NoRiskOutcome;
+    public const string WeatherUnavailableOutcome = ItineraryPreTripCheck.WeatherUnavailableOutcome;
 
     /// <summary>A flagged stop wins; without one, a missing forecast means the day could not be judged.</summary>
     public string Outcome =>
