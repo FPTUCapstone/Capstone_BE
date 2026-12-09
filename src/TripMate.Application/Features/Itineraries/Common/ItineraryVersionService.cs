@@ -144,7 +144,8 @@ public sealed class ItineraryVersionService(
             request.BudgetVnd,
             candidates,
             mandatoryIds,
-            lovedCategories);
+            lovedCategories,
+            request.LunchBreak);
         var routing = new MemoizingRouteDurationProvider(routeDurationProvider);
         WeightedRequestInputs? weightedInputs = null;
         if (effectiveGenerationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
@@ -494,7 +495,8 @@ public sealed class ItineraryVersionService(
             request.RestPreference,
             anchor is null ? request.BudgetVnd : anchor.RemainingBudgetVnd,
             candidates,
-            mandatoryIds);
+            mandatoryIds,
+            LunchBreak: request.LunchBreak);
 
         // Editing stops may extend a trip only up to a single day; a trip saved longer before that rule keeps
         // its own length. Rerouting during a trip plans the time left and is not an extension.

@@ -1,3 +1,4 @@
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Scheduling.Common;
@@ -123,6 +124,10 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                     throw new InvalidOperationException("Invariant violation: rest POI item recommendation reason mismatch.");
                 }
             }
+            else if (item.RecommendationReason == RestStopReasons.LunchCode)
+            {
+                // The lunch break is a rest without a place; its time is checked against the policy below.
+            }
             else
             {
                 if (item.RecommendationReason != "Free/rest time")
@@ -139,6 +144,8 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
         var continuousMinutes = 0;
         var restCount = 0;
         var restRequired = false;
+        var lunchDone = false;
+        DateTimeOffset? lunchDueAt = null;
         var evaluator = new ItineraryScheduleEvaluator(_options);
         var plannedVisits = visitItems
             .Select(visit => candidateMap[visit.PointOfInterestId!.Value])
@@ -154,6 +161,11 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                 if (restRequired)
                 {
                     throw new InvalidOperationException("Invariant violation: required rest is missing or misplaced.");
+                }
+
+                if (lunchDueAt is not null)
+                {
+                    throw new InvalidOperationException("Invariant violation: required lunch break is missing or misplaced.");
                 }
 
                 var candidate = candidateMap[item.PointOfInterestId!.Value];
@@ -201,9 +213,21 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                     continuousMinutes = 0;
                     restCount++;
                 }
+                lunchDone |= LunchBreakPolicy.IsLunchMeal(candidate, item.PlannedArrivalUtc, input.TimeZone);
                 currentTime = item.PlannedDepartureUtc;
                 previousIndex = candidateIndex;
-                restRequired = ItineraryScheduleEvaluator.NeedsRest(input, continuousMinutes, restCount);
+                var nextVisitItem = itemsList.Skip(i + 1).FirstOrDefault(other => other.Kind == ItineraryItemKind.Visit);
+                var nextVisitCandidate = nextVisitItem?.PointOfInterestId is { } lunchNextPoiId
+                    ? candidateMap[lunchNextPoiId]
+                    : null;
+                lunchDueAt = lunchDone
+                    ? null
+                    : evaluator.LunchStartAfterVisit(
+                        input,
+                        currentTime,
+                        nextVisitCandidate,
+                        nextVisitCandidate is null ? 0 : matrix.GetMinutes(previousIndex, candidateMatrixIndices[nextVisitCandidate.Id]));
+                restRequired = lunchDueAt is null && ItineraryScheduleEvaluator.NeedsRest(input, continuousMinutes, restCount);
                 if (restRequired && i + 1 < itemsList.Count
                     && itemsList[i + 1].Kind == ItineraryItemKind.Visit
                     && itemsList[i + 1].PointOfInterestId is { } nextPoiIdForDining
@@ -215,6 +239,31 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
             }
             else if (item.Kind == ItineraryItemKind.Rest)
             {
+                if (item.RecommendationReason == RestStopReasons.LunchCode)
+                {
+                    if (lunchDueAt is not { } expectedLunchStart)
+                    {
+                        throw new InvalidOperationException("Invariant violation: lunch break is extra or misplaced.");
+                    }
+
+                    if (item.PointOfInterestId is not null
+                        || item.PlannedArrivalUtc != expectedLunchStart
+                        || item.PlannedDepartureUtc != expectedLunchStart.AddMinutes(LunchBreakPolicy.DurationMinutes)
+                        || item.EstimatedCost is not null)
+                    {
+                        throw new InvalidOperationException("Invariant violation: lunch break does not start at the time the lunch policy gives or does not last 45 minutes.");
+                    }
+
+                    locationIndices[i] = previousIndex;
+                    currentTime = item.PlannedDepartureUtc;
+                    restCount++;
+                    continuousMinutes = 0;
+                    restRequired = false;
+                    lunchDone = true;
+                    lunchDueAt = null;
+                    continue;
+                }
+
                 if (!restRequired)
                 {
                     throw new InvalidOperationException("Invariant violation: rest item is extra or misplaced.");
@@ -307,6 +356,11 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
         if (restRequired)
         {
             throw new InvalidOperationException("Invariant violation: required rest is missing at the end of the visit sequence.");
+        }
+
+        if (lunchDueAt is not null)
+        {
+            throw new InvalidOperationException("Invariant violation: required lunch break is missing at the end of the visit sequence.");
         }
 
         // Final leg back to requested End point

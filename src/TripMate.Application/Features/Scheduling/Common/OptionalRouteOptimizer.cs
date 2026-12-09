@@ -534,6 +534,12 @@ public sealed class OptionalRouteOptimizer(
         IReadOnlyDictionary<long, int> candidateMatrixIndices,
         IReadOnlyList<GenerationCandidate> optionalCandidates)
     {
+        if (LunchBreakPolicy.Applies(input))
+        {
+            return BuildLegacyBaselineWithLunch(
+                input, sequence, matrix, matrixCandidates, candidateMatrixIndices, optionalCandidates);
+        }
+
         var currentTime = input.StartAtUtc;
         var continuousMinutes = 0;
         var totalCost = 0m;
@@ -790,6 +796,46 @@ public sealed class OptionalRouteOptimizer(
             currentTime,
             totalCost,
             visitPoiIds);
+    }
+
+    /// <summary>
+    /// The baseline when the lunch break applies. Whether a break comes after a visit depends on the visit that follows
+    /// it, and this simulation decides each rest before it knows which optional place is admitted next, so it cannot
+    /// place the break itself: it appends the optional places in canonical order and keeps each one the evaluator, which
+    /// places the break, still fits. Without lunch the simulation above is unchanged.
+    /// </summary>
+    private EvaluatedItinerarySchedule? BuildLegacyBaselineWithLunch(
+        GenerationInput input,
+        IReadOnlyList<GenerationCandidate> sequence,
+        RouteDurationMatrix matrix,
+        IReadOnlyList<GenerationCandidate> matrixCandidates,
+        IReadOnlyDictionary<long, int> candidateMatrixIndices,
+        IReadOnlyList<GenerationCandidate> optionalCandidates)
+    {
+        var current = sequence.ToList();
+        var schedule = current.Count == 0
+            ? null
+            : _evaluator.Evaluate(input, current, matrix, matrixCandidates, candidateMatrixIndices);
+        if (schedule is null && current.Count > 0)
+        {
+            return null;
+        }
+
+        foreach (var candidate in optionalCandidates)
+        {
+            current.Add(candidate);
+            var extended = _evaluator.Evaluate(input, current, matrix, matrixCandidates, candidateMatrixIndices);
+            if (extended is null)
+            {
+                current.RemoveAt(current.Count - 1);
+            }
+            else
+            {
+                schedule = extended;
+            }
+        }
+
+        return schedule;
     }
 
     private static IEnumerable<IReadOnlyList<GenerationCandidate>> Permute(

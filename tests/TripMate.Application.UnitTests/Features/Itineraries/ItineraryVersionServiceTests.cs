@@ -445,6 +445,61 @@ public sealed class ItineraryVersionServiceTests
         result.Value.TimeOfDayRefined.Should().BeFalse();
     }
 
+    /// <summary>
+    /// UC-10 5.4: the trip starts 09:00 and the two places take 120 minutes each, so a plan with lunch has the break at
+    /// 11:20. Regenerate, edit and the evaluation of stops (also from an anchor) keep the traveler's choice.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Regenerate_AdjustAndEvaluate_KeepTheTravelersLunchChoice(bool lunchBreak, int expectedBreaks)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Cham Museum", visitMinutes: 120);
+        var bridge = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Dragon Bridge", 16.0612m, 108.2277m, visitMinutes: 120);
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42, lunchBreak: lunchBreak);
+        var original = await AddItineraryAsync(dbContext, request, 1, museum.Id);
+        var service = new ItineraryVersionService(dbContext, new FixedRouteDurationProvider());
+
+        var regenerated = await service.CreateRegeneratedVersionAsync(original, request, CancellationToken.None);
+        var adjusted = await service.CreateAdjustedVersionAsync(
+            original, request, [new ItineraryStop(museum.Id), new ItineraryStop(bridge.Id)], CancellationToken.None);
+        var evaluated = await service.EvaluateStopVariantsAsync(
+            request, [[new ItineraryStop(museum.Id), new ItineraryStop(bridge.Id)]], CancellationToken.None);
+        var anchored = await service.EvaluateStopVariantsAsync(
+            request,
+            [[new ItineraryStop(museum.Id), new ItineraryStop(bridge.Id)]],
+            CancellationToken.None,
+            anchor: new EvaluationAnchor(
+                Now.AddHours(1),
+                new RoutePoint(16.0471m, 108.2068m),
+                AvailableMinutes: 480,
+                RemainingBudgetVnd: null,
+                CandidateRadiusKm: 10m,
+                CandidateCenter: new RoutePoint(16.0471m, 108.2068m)));
+
+        regenerated.IsSuccess.Should().BeTrue(regenerated.ErrorMessage);
+        adjusted.IsSuccess.Should().BeTrue(adjusted.ErrorMessage);
+        evaluated.Value[0].Plan.Should().NotBeNull();
+        anchored.Value[0].Plan.Should().NotBeNull();
+        BreaksOf(regenerated.Value).Should().Be(expectedBreaks);
+        BreaksOf(adjusted.Value).Should().Be(expectedBreaks);
+        evaluated.Value[0].Plan!.Items.Count(item => item.RecommendationReason == RestStopReasons.LunchCode)
+            .Should().Be(expectedBreaks);
+        anchored.Value[0].Plan!.Items.Count(item => item.RecommendationReason == RestStopReasons.LunchCode)
+            .Should().Be(expectedBreaks);
+        if (lunchBreak)
+        {
+            var lunch = adjusted.Value.Items.Single(item => item.Kind == ItineraryItemKind.Rest);
+            lunch.PointOfInterestId.Should().BeNull();
+            lunch.PlannedArrivalUtc.Should().Be(new DateTimeOffset(2026, 10, 20, 4, 20, 0, TimeSpan.Zero));
+            lunch.PlannedDepartureUtc.Should().Be(lunch.PlannedArrivalUtc!.Value.AddMinutes(45));
+        }
+
+        static int BreaksOf(Itinerary itinerary) =>
+            itinerary.Items.Count(item => item.Kind == ItineraryItemKind.Rest && item.RecommendationReason == RestStopReasons.Lunch);
+    }
+
     [Fact]
     public async Task CreateAdjustedVersion_AcceptsAPlaceThatWasNotInTheItinerary()
     {
@@ -1126,7 +1181,8 @@ public sealed class ItineraryVersionServiceTests
         string mandatoryPoiIdsJson = "[]",
         TransportMode transportMode = TransportMode.Motorbike,
         RestPreference restPreference = RestPreference.None,
-        bool allowShorterVisits = false)
+        bool allowShorterVisits = false,
+        bool lunchBreak = false)
     {
         var request = CreateRequest(
             travelerUserId,
@@ -1134,7 +1190,8 @@ public sealed class ItineraryVersionServiceTests
             mandatoryPoiIdsJson,
             transportMode,
             restPreference: restPreference,
-            allowShorterVisits: allowShorterVisits);
+            allowShorterVisits: allowShorterVisits,
+            lunchBreak: lunchBreak);
         var generationOwnerId = Guid.NewGuid();
         request.ClaimGeneration(generationOwnerId, Now.AddMinutes(1), Now);
         request.CompleteGeneration(generationOwnerId, Now);
@@ -1150,7 +1207,8 @@ public sealed class ItineraryVersionServiceTests
         TransportMode transportMode = TransportMode.Motorbike,
         int availableMinutes = 480,
         RestPreference restPreference = RestPreference.None,
-        bool allowShorterVisits = false) =>
+        bool allowShorterVisits = false,
+        bool lunchBreak = false) =>
         SchedulingRequest.Create(
             travelerUserId,
             idempotencyKey,
@@ -1170,7 +1228,8 @@ public sealed class ItineraryVersionServiceTests
             mandatoryPoiIdsJson,
             restPreference,
             Now,
-            allowShorterVisits: allowShorterVisits);
+            allowShorterVisits: allowShorterVisits,
+            lunchBreak: lunchBreak);
 
     private static long[] VisitIds(Itinerary itinerary) => itinerary.Items
         .Where(item => item.Kind == ItineraryItemKind.Visit)

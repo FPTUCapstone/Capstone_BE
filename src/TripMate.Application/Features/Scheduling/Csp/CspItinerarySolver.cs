@@ -267,7 +267,8 @@ public sealed class CspItinerarySolver(
 
         // Khi có điểm nghỉ, lịch thật khác mô hình: chỉ lời giải đã qua evaluator mới được siết incumbent.
         var restApplies = input.RestPreference == RestPreference.Frequent
-            || (input.RestPreference == RestPreference.Auto && input.AvailableMinutes >= 300);
+            || (input.RestPreference == RestPreference.Auto && input.AvailableMinutes >= 300)
+            || LunchBreakPolicy.Applies(input);
         var evaluate = (RoutingContext context, IReadOnlyList<int> nodes, CspStatistics statistics) =>
         {
             deadline.ThrowIfExpired();

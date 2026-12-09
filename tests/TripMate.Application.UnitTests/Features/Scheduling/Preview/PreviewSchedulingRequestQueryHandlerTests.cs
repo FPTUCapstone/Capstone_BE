@@ -165,15 +165,56 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
     /// automatic rest and costs ten minutes more than a free rest, so the tightest offer must still be creatable.
     /// </summary>
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task EveryOffer_CanBeCreated(bool lunchBreak, bool csp)
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    public async Task EveryOffer_CanBeCreated(bool lunchBreak, bool csp, bool withRestPlace)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var rest = withRestPlace
+            ? await SeedPlaceAsync(dbContext, "Rest area on the way", 30, category: "Rest area", lat: 16.0472m)
+            : null;
+        var far = await SeedFarPlacesAsync(dbContext);
+        var command = Command(far, lunchBreak: lunchBreak);
+        var options = csp
+            ? new SchedulingGenerationOptions
+            {
+                SolverMode = SchedulingSolverMode.Csp,
+                Csp = new CspOptions { Mode = ObjectiveMode.WeightedUtility },
+            }
+            : new SchedulingGenerationOptions();
+        Roads RoadsWithRest() => new((from, to) =>
+            from.PoiId is null || to.PoiId is null ? 5 : from.PoiId == rest?.Id || to.PoiId == rest?.Id ? 45 : 90);
+
+        var result = await PreviewAsync(dbContext, command, RoadsWithRest(), options);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Feasible.Should().BeFalse();
+        result.Value.Options.Select(option => option.Kind).Should().Contain(
+            [PlanOptionKind.EndLater, PlanOptionKind.StartEarlier, PlanOptionKind.DropPlaces]);
+        await AssertEveryOfferCanBeCreatedAsync(dbContext, result.Value, command, RoadsWithRest(), options);
+    }
+
+    /// <summary>
+    /// The first visit ends at 10:45 and the next one is far and long, so the plan keeps a lunch break from 11:00: the
+    /// offers are run with it and each created plan has it exactly once, in the wording of the traveler.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EveryOffer_WithLunchInThePlan_CanBeCreatedWithTheBreak(bool csp)
     {
         await using var dbContext = TestDbContext.Create();
         var rest = await SeedPlaceAsync(dbContext, "Rest area on the way", 30, category: "Rest area", lat: 16.0472m);
-        var far = await SeedFarPlacesAsync(dbContext);
-        var command = Command(far, lunchBreak: lunchBreak);
+        var chosen = Ids(
+        [
+            await SeedPlaceAsync(dbContext, "Far 1", 150, lon: 108.2068m),
+            await SeedPlaceAsync(dbContext, "Far 2", 150, lon: 108.2069m),
+            await SeedPlaceAsync(dbContext, "Far 3", 150, lon: 108.2070m),
+        ]);
+        var command = Command(chosen);
         var options = csp
             ? new SchedulingGenerationOptions
             {
@@ -186,11 +227,16 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
 
         var result = await PreviewAsync(dbContext, command, RoadsWithRest(), options);
 
-        result.IsSuccess.Should().BeTrue();
         result.Value.Feasible.Should().BeFalse();
-        result.Value.Options.Select(option => option.Kind).Should().Contain(
-            [PlanOptionKind.EndLater, PlanOptionKind.StartEarlier, PlanOptionKind.DropPlaces]);
-        await AssertEveryOfferCanBeCreatedAsync(dbContext, result.Value, command, RoadsWithRest(), options);
+        var lunches = new List<int>();
+        await AssertEveryOfferCanBeCreatedAsync(
+            dbContext,
+            result.Value,
+            command,
+            RoadsWithRest(),
+            options,
+            (_, created) => lunches.Add(created.Items.Count(item => item.RecommendationReason == RestStopReasons.Lunch)));
+        lunches.Should().OnlyContain(count => count <= 1).And.Contain(1);
     }
 
     /// <summary>R1: with shorter visits allowed they are tried first, and every offer keeps the flag.</summary>
@@ -341,7 +387,8 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
         PlanFeasibility feasibility,
         CreateSchedulingRequestCommand command,
         Roads roads,
-        SchedulingGenerationOptions options)
+        SchedulingGenerationOptions options,
+        Action<PlanOption, SchedulingResponseDto>? inspect = null)
     {
         feasibility.Options.Should().NotBeEmpty();
         var handler = CreateHandler(dbContext, roads, options);
@@ -361,6 +408,7 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
 
             created.IsSuccess.Should().BeTrue(
                 $"the {option.Kind} offer (start {option.StartAtUtc:O}, {option.AvailableMinutes} minutes) must be creatable: {created.ErrorMessage}");
+            inspect?.Invoke(option, created.Value);
         }
     }
 

@@ -88,6 +88,47 @@ public sealed class PlanFeasibilityAnalyzerTests
         await AssertEveryOfferCanBeCreated(input, result, FarApart(), DayBefore);
     }
 
+    /// <summary>
+    /// Lunch changes with the window, so the trial runs must carry what they were run with. At 300 minutes the window
+    /// ends 13:00 and lunch does not apply; the places need 14:05 with lunch, so the offered window applies it.
+    /// </summary>
+    [Fact]
+    public async Task EndLaterOffer_WhereLunchAppliesOnlyInTheOfferedWindow_IsRunWithLunch()
+    {
+        var input = Trip(300, Poi(1, 210), Poi(2, 60)) with { LunchBreak = true };
+        LunchBreakPolicy.Applies(input).Should().BeFalse();
+
+        var result = await Analyze(input, new Roads(5));
+
+        result.Feasible.Should().BeFalse();
+        var endLater = result.Options.Single(option => option.Kind == PlanOptionKind.EndLater);
+        endLater.AvailableMinutes.Should().Be(375);
+        LunchBreakPolicy.Applies(input with { AvailableMinutes = endLater.AvailableMinutes }).Should().BeTrue();
+        endLater.EndAtUtc.Should().Be(Local(14, 5));
+        var plan = await ItineraryGenerationService.ForTrialRuns(new Roads(5), new SchedulingGenerationOptions())
+            .GenerateAsync(input with { AvailableMinutes = endLater.AvailableMinutes }, CancellationToken.None);
+        plan.Value.Items.Should().ContainSingle(item => item.RecommendationReason == RestStopReasons.LunchCode);
+        await AssertEveryOfferCanBeCreated(input, result, new Roads(5), DayBefore);
+    }
+
+    /// <summary>Starting before 11:30 is what makes lunch apply to the offer; the original start (11:45) has none.</summary>
+    [Fact]
+    public async Task StartEarlierOffer_ThatCrossesIntoLunchTime_IsRunWithLunch()
+    {
+        var input = Trip(200, Poi(1, 60), Poi(2, 100)) with { StartAtUtc = Local(11, 45), LunchBreak = true };
+        LunchBreakPolicy.Applies(input).Should().BeFalse();
+
+        var result = await Analyze(input, new Roads(5));
+
+        result.Feasible.Should().BeFalse();
+        var earlier = result.Options.Single(option => option.Kind == PlanOptionKind.StartEarlier);
+        earlier.StartAtUtc.Should().Be(Local(11, 15));
+        earlier.AvailableMinutes.Should().Be(230);
+        LunchBreakPolicy.Applies(input with { StartAtUtc = earlier.StartAtUtc, AvailableMinutes = earlier.AvailableMinutes })
+            .Should().BeTrue();
+        await AssertEveryOfferCanBeCreated(input, result, new Roads(5), DayBefore);
+    }
+
     [Fact]
     public async Task SmallOverflow_ShorterVisitsComesFirst()
     {
