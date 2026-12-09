@@ -25,6 +25,15 @@ public sealed class ItineraryGenerationService(
     /// <summary>Test seam passed to <see cref="CspItinerarySolver.BeforeEvaluation"/>. Production does not set it.</summary>
     internal Action<CancellationToken>? CspBeforeEvaluation { get; init; }
 
+    /// <summary>False for what-if runs, so that solver metrics and logs count only real generations.</summary>
+    private bool RecordsDiagnostics { get; init; } = true;
+
+    /// <summary>A service for what-if runs: <see cref="SchedulingGenerationOptions.ForTrialRuns"/>, nothing recorded.</summary>
+    internal static ItineraryGenerationService ForTrialRuns(
+        IRouteDurationProvider routeDurationProvider,
+        SchedulingGenerationOptions options) =>
+        new(routeDurationProvider, options.ForTrialRuns()) { RecordsDiagnostics = false };
+
     public Task<Result<GeneratedItineraryPlan>> GenerateAsync(
         GenerationInput input,
         CancellationToken cancellationToken = default) =>
@@ -113,7 +122,7 @@ public sealed class ItineraryGenerationService(
                 if (fallback is null)
                 {
                     // The discarded CSP result may have held a plan, so this is not proof of infeasibility (ADR-002, G2).
-                    SchedulingSolverDiagnostics.RecordOutcome(solverMode, SchedulingSolverOutcomes.CspTimeLimitWithoutPlan, cspStatistics, objectiveMode);
+                    RecordOutcome(solverMode, SchedulingSolverOutcomes.CspTimeLimitWithoutPlan, cspStatistics, objectiveMode);
                     return Result.Failure<GeneratedItineraryPlan>(
                         SchedulingErrorCodes.GenerationTimedOut,
                         "The itinerary could not be generated in time. Please try again.");
@@ -155,7 +164,7 @@ public sealed class ItineraryGenerationService(
             }
             else
             {
-                SchedulingSolverDiagnostics.RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode);
+                RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode);
                 return Infeasible(csp.ProvedInfeasible
                     ? DescribeCspInfeasibility(csp, candidatesById)
                     : "The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
@@ -185,7 +194,7 @@ public sealed class ItineraryGenerationService(
 
         if (optimizationResult is null)
         {
-            SchedulingSolverDiagnostics.RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode);
+            RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode);
             return Infeasible("The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
         }
 
@@ -203,7 +212,7 @@ public sealed class ItineraryGenerationService(
                 optimizationResult.Schedule.VisitPoiIds);
         }
 
-        SchedulingSolverDiagnostics.RecordOutcome(solverMode, outcome, cspStatistics, objectiveMode);
+        RecordOutcome(solverMode, outcome, cspStatistics, objectiveMode);
 
         var finalPlan = optimizationResult.Schedule.Plan with
         {
@@ -228,7 +237,7 @@ public sealed class ItineraryGenerationService(
 
         // CSP không có lịch gốc để so sánh và không có bước "cải thiện": số liệu của nó nằm trong
         // SchedulingSolverOutcome. Ghi activity OptionalRouteOptimization ở đây chỉ cho ra các bộ đếm luôn bằng 0.
-        if (outcome == SchedulingSolverOutcomes.Csp)
+        if (outcome == SchedulingSolverOutcomes.Csp || !RecordsDiagnostics)
         {
             return Result.Success(finalPlan);
         }
@@ -316,6 +325,14 @@ public sealed class ItineraryGenerationService(
 
         _validator.Validate(input, matrix, matrixCandidates, schedule.Plan);
         return Result.Success(schedule.Plan);
+    }
+
+    private void RecordOutcome(SchedulingSolverMode mode, string outcome, CspStatistics? csp, string? objectiveMode)
+    {
+        if (RecordsDiagnostics)
+        {
+            SchedulingSolverDiagnostics.RecordOutcome(mode, outcome, csp, objectiveMode);
+        }
     }
 
     /// <summary>

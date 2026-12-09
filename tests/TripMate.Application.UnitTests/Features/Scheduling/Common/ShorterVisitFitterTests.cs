@@ -2,6 +2,7 @@ using FluentAssertions;
 
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Csp;
+using TripMate.Application.Features.Scheduling.Routing;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.UnitTests.Features.Scheduling.Common;
@@ -114,8 +115,9 @@ public sealed class ShorterVisitFitterTests
         fitted!.Candidates.Sum(candidate => candidate.VisitDurationMinutes).Should().Be(220);
     }
 
+    /// <summary>The cut is found without the CSP, so its time limit cannot change what is shortened.</summary>
     [Fact]
-    public async Task SolverTimeout_ShortensNothing()
+    public async Task CspTimeLimit_DoesNotChangeTheCut()
     {
         var options = new SchedulingGenerationOptions
         {
@@ -125,7 +127,38 @@ public sealed class ShorterVisitFitterTests
 
         var fitted = await Fit(Scenario(availableMinutes: 270, visitMinutes: 120), options);
 
-        fitted.Should().BeNull();
+        fitted.Should().NotBeNull();
+        fitted!.Candidates.Sum(candidate => candidate.VisitDurationMinutes).Should().Be(220);
+    }
+
+    [Fact]
+    public void TrialRuns_KeepEveryConfiguredValueButTheSolver()
+    {
+        var configured = new SchedulingGenerationOptions
+        {
+            TransitionBufferMinutes = 11,
+            FinalReturnBufferMinutes = 12,
+            MaxMatrixCandidates = 13,
+            EnableOptionalRouteOptimization = false,
+            MaxRouteOptimizationSeeds = 4,
+            MaxRouteEvaluations = 200,
+            SolverMode = SchedulingSolverMode.Csp,
+            MiniRouting = new MiniRoutingOptions(),
+            Csp = new CspOptions { Mode = ObjectiveMode.WeightedUtility },
+            DiversityCaps = new DiversityCapOptions(),
+        };
+
+        var trial = configured.ForTrialRuns();
+
+        trial.SolverMode.Should().Be(SchedulingSolverMode.Heuristic);
+        var defaults = new SchedulingGenerationOptions();
+        foreach (var property in typeof(SchedulingGenerationOptions).GetProperties()
+            .Where(property => property.CanWrite && property.Name != nameof(SchedulingGenerationOptions.SolverMode)))
+        {
+            // A property added later must be given a value above, so that it cannot be forgotten in the copy.
+            property.GetValue(configured).Should().NotBe(property.GetValue(defaults), property.Name);
+            property.GetValue(trial).Should().Be(property.GetValue(configured), property.Name);
+        }
     }
 
     [Fact]

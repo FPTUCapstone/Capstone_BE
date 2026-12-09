@@ -1,12 +1,11 @@
 using TripMate.Application.Features.Itineraries.Common;
-using TripMate.Application.Features.Scheduling.Csp;
-using TripMate.Application.Features.Scheduling.Personalization;
 
 namespace TripMate.Application.Features.Scheduling.Common;
 
 /// <summary>
 /// Visits the chosen places faster, within <see cref="ElasticVisitCompression"/>, when they do not fit otherwise.
-/// Call it only for a traveler who allowed shorter visits.
+/// Call it only for a traveler who allowed shorter visits. Its runs are trial runs
+/// (<see cref="SchedulingGenerationOptions.ForTrialRuns"/>), so preview, creation and regeneration cut the same minutes.
 /// </summary>
 public static class ShorterVisitFitter
 {
@@ -54,27 +53,17 @@ public static class ShorterVisitFitter
         SchedulingGenerationOptions options,
         CancellationToken cancellationToken)
     {
-        // The weighted CSP needs scores to run. Every chosen place is in any plan, so neutral ones are enough.
-        var weighted = options.Csp.Mode == ObjectiveMode.WeightedUtility
-            ? new WeightedRequestInputsFactory().Create(chosenOnly.Candidates, profile: null, chosenOnly)
-            : null;
-        var generation = new ItineraryGenerationService(routing, options);
-        var plan = await generation.GenerateAsync(chosenOnly, weighted, cancellationToken);
-        if (plan.IsSuccess)
+        var generation = ItineraryGenerationService.ForTrialRuns(routing, options);
+        if ((await generation.GenerateAsync(chosenOnly, cancellationToken)).IsSuccess)
         {
             return chosenOnly;
         }
 
-        // A timeout does not show that the places do not fit, so nothing is shortened because of it.
-        if (plan.ErrorCode == SchedulingErrorCodes.GenerationTimedOut)
-        {
-            return null;
-        }
-
-        var chosenIds = chosenOnly.Candidates.Select(candidate => candidate.Id).ToArray();
+        // Sorted, because leftover minutes go to the first places: callers list them in different orders.
+        var chosenIds = chosenOnly.Candidates.Select(candidate => candidate.Id).Order().ToArray();
         var fullyShortened = ElasticVisitCompression.ApplyCompression(chosenOnly, chosenIds);
         if (ReferenceEquals(fullyShortened, chosenOnly)
-            || !(await generation.GenerateAsync(fullyShortened, weighted, cancellationToken)).IsSuccess)
+            || !(await generation.GenerateAsync(fullyShortened, cancellationToken)).IsSuccess)
         {
             return null;
         }
@@ -88,7 +77,7 @@ public static class ShorterVisitFitter
         {
             var minutes = tooFew + ((enough - tooFew) / 2);
             var shortened = ElasticVisitCompression.ApplyCompression(chosenOnly, chosenIds, minutes);
-            if ((await generation.GenerateAsync(shortened, weighted, cancellationToken)).IsSuccess)
+            if ((await generation.GenerateAsync(shortened, cancellationToken)).IsSuccess)
             {
                 smallestFitting = shortened;
                 enough = minutes;

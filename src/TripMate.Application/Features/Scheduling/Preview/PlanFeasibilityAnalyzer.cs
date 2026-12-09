@@ -21,15 +21,6 @@ public sealed class PlanFeasibilityAnalyzer(
     private static readonly TimeSpan EarliestStart = new(5, 0, 0);
     private static readonly TimeSpan LatestReturn = new(23, 59, 0);
 
-    // The heuristic is the safety net of the CSP, so what fits here can also be created. For chosen places alone it
-    // tries every visit order.
-    private readonly SchedulingGenerationOptions _trialOptions = new()
-    {
-        TransitionBufferMinutes = options.TransitionBufferMinutes,
-        FinalReturnBufferMinutes = options.FinalReturnBufferMinutes,
-        SolverMode = SchedulingSolverMode.Heuristic,
-    };
-
     /// <param name="chosenOnly">The trip with the chosen places as its only candidates, all of them mandatory.</param>
     public async Task<PlanFeasibility> AnalyzeAsync(GenerationInput chosenOnly, CancellationToken ct)
     {
@@ -43,7 +34,7 @@ public sealed class PlanFeasibilityAnalyzer(
             [chosenOnly.Start, .. chosenOnly.Candidates.Select(candidate => candidate.Location), chosenOnly.End];
         var matrix = await routing.GetMatrixAsync(points, chosenOnly.TransportMode, ct);
         var trialRouting = new SubsetRouteDurationProvider(points, matrix);
-        var generation = new ItineraryGenerationService(trialRouting, _trialOptions);
+        var generation = ItineraryGenerationService.ForTrialRuns(trialRouting, options);
         if (await TryPlanAsync(generation, chosenOnly, ct) is not null)
         {
             return new PlanFeasibility(true, null, [], []);
@@ -94,7 +85,7 @@ public sealed class PlanFeasibilityAnalyzer(
         GenerationInput chosenOnly,
         CancellationToken ct)
     {
-        var fitted = await ShorterVisitFitter.TryFitAsync(chosenOnly, trialRouting, _trialOptions, ct);
+        var fitted = await ShorterVisitFitter.TryFitAsync(chosenOnly, trialRouting, options, ct);
         if (fitted is null || await TryPlanAsync(generation, fitted, ct) is not { } plan)
         {
             return null;
@@ -242,7 +233,7 @@ public sealed class PlanFeasibilityAnalyzer(
         CancellationToken ct)
     {
         // Shorter visits are an offer of their own, so the reason is for the visit at its full length.
-        var diagnosis = new FixedOrderDiagnosis(trialRouting, _trialOptions, allowShorterVisits: false);
+        var diagnosis = new FixedOrderDiagnosis(trialRouting, options.ForTrialRuns(), allowShorterVisits: false);
         var end = matrix.PointCount - 1;
         var blocked = new List<BlockedPlace>();
         var matrixIndex = 0;

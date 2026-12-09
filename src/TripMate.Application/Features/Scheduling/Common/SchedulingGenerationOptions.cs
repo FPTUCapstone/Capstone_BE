@@ -60,4 +60,22 @@ public sealed class SchedulingGenerationOptions
     public int EffectiveMaxMatrixCandidates => MaxMatrixCandidates >= MinimumMaxMatrixCandidates
         ? MaxMatrixCandidates
         : DefaultMaxMatrixCandidates;
+
+    /// <summary>
+    /// The options of a what-if run (shorter visits, preview): every configured value, solved by the heuristic. It is the
+    /// safety net of the other solvers, and for chosen places alone it tries every visit order, with no time limit.
+    /// </summary>
+    public SchedulingGenerationOptions ForTrialRuns() => new()
+    {
+        TransitionBufferMinutes = TransitionBufferMinutes,
+        FinalReturnBufferMinutes = FinalReturnBufferMinutes,
+        MaxMatrixCandidates = MaxMatrixCandidates,
+        EnableOptionalRouteOptimization = EnableOptionalRouteOptimization,
+        MaxRouteOptimizationSeeds = MaxRouteOptimizationSeeds,
+        MaxRouteEvaluations = MaxRouteEvaluations,
+        SolverMode = SchedulingSolverMode.Heuristic,
+        MiniRouting = MiniRouting,
+        Csp = Csp,
+        DiversityCaps = DiversityCaps,
+    };
 }

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using FluentAssertions;
 
 using TripMate.Application.Features.Itineraries.Common;
@@ -298,6 +300,47 @@ public sealed class PlanFeasibilityAnalyzerTests
     }
 
     [Fact]
+    public async Task TrialRuns_AreNotRecorded()
+    {
+        var closesEarly = Poi(1, 120) with
+        {
+            OpeningHours = [new GenerationOpeningHours(2, new TimeOnly(0, 0), new TimeOnly(9, 50))],
+        };
+        var farPlaces = Trip(480, Poi(1, 120), Poi(2, 120), Poi(3, 120)) with { BudgetVnd = 100_000m };
+        using var parent = new Activity(nameof(TrialRuns_AreNotRecorded)).Start();
+        var traceId = parent.TraceId;
+        var recorded = new List<string>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == SchedulingSolverDiagnostics.ActivitySourceName
+                || source.Name == RouteOptimizationDiagnostics.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> options) => options.TraceId == traceId
+                ? ActivitySamplingResult.AllDataAndRecorded
+                : ActivitySamplingResult.None,
+            ActivityStopped = activity =>
+            {
+                if (activity.TraceId == traceId)
+                {
+                    recorded.Add(activity.Source.Name);
+                }
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        await Analyze(Trip(480, closesEarly), new Roads(5));
+        await Analyze(farPlaces, FarApart());
+        await ShorterVisitFitter.TryFitAsync(
+            Trip(270, Poi(1, 120), Poi(2, 120)), new Roads(5), new SchedulingGenerationOptions(), CancellationToken.None);
+
+        recorded.Should().BeEmpty();
+
+        await new ItineraryGenerationService(new Roads(5)).GenerateAsync(Trip(480, Poi(1, 60)));
+
+        recorded.Should().Equal(
+            SchedulingSolverDiagnostics.ActivitySourceName, RouteOptimizationDiagnostics.ActivitySourceName);
+    }
+
+    [Fact]
     public async Task ReusesOneMatrix()
     {
         var points = new[]
@@ -353,15 +396,24 @@ public sealed class PlanFeasibilityAnalyzerTests
                     .Where(candidate => option.MandatoryPoiIds.Contains(candidate.Id))
                     .ToArray(),
             };
+            var weighted = new WeightedRequestInputsFactory().Create(input.Candidates, profile: null, input);
             if (option.AllowShorterVisits)
             {
                 input = await ShorterVisitFitter.ShortenChosenAsync(input, roads, production, CancellationToken.None);
             }
 
-            var weighted = new WeightedRequestInputsFactory().Create(input.Candidates, profile: null, input);
             var plan = await new ItineraryGenerationService(roads, production).GenerateAsync(input, weighted);
 
             plan.IsSuccess.Should().BeTrue($"the {option.Kind} offer must be creatable");
+            var offered = option.ShortenedVisits.ToDictionary(visit => visit.PoiId, visit => visit.ToMinutes);
+            foreach (var visit in plan.Value.Items.Where(item => item.Kind == ItineraryItemKind.Visit))
+            {
+                var poiId = visit.PointOfInterestId!.Value;
+                (visit.PlannedDepartureUtc - visit.PlannedArrivalUtc).TotalMinutes.Should().Be(
+                    offered.GetValueOrDefault(
+                        poiId, chosen.Candidates.Single(candidate => candidate.Id == poiId).VisitDurationMinutes),
+                    $"place {poiId} of the {option.Kind} offer");
+            }
         }
     }
 

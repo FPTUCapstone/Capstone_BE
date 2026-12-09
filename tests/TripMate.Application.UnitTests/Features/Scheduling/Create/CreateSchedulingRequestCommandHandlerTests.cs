@@ -15,6 +15,7 @@ using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.Diagnostics;
 using TripMate.Application.Features.Scheduling.Explanation;
 using TripMate.Application.Features.Scheduling.Personalization;
+using TripMate.Application.Features.Scheduling.Preview;
 using TripMate.Application.Features.Scheduling.Routing;
 using TripMate.Application.Features.Scheduling.Shadow;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
@@ -3200,6 +3201,66 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         refused.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
         shortened.IsSuccess.Should().BeTrue();
         shortened.Value.Items.Single(item => item.PoiId == poi.Id).StayDurationMinutes.Should().Be(105);
+    }
+
+    /// <summary>
+    /// 15 minutes are missing and have to be split 7 and 8 between two equal visits. The preview lists the places the
+    /// other way round and the CSP may have no time at all: creation still cuts exactly what was offered.
+    /// </summary>
+    [Theory]
+    [InlineData(2500)]
+    [InlineData(0)]
+    public async Task Handle_ShorterVisitsOffer_CutsExactlyWhatThePreviewShowed(int cspTimeLimitMilliseconds)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var first = await SeedSelectablePoiAsync(dbContext, "First museum", 16.0471m, 108.2068m, visitMinutes: 120);
+        var second = await SeedSelectablePoiAsync(dbContext, "Second museum", 16.0615m, 108.2277m, visitMinutes: 120);
+        var options = new SchedulingGenerationOptions
+        {
+            SolverMode = SchedulingSolverMode.Csp,
+            Csp = new CspOptions
+            {
+                Mode = ObjectiveMode.WeightedUtility,
+                TimeLimitMilliseconds = cspTimeLimitMilliseconds,
+            },
+        };
+        // 25 + 120 + 25 + 120 + 30 = 320 minutes.
+        var command = CreateCommand(Guid.NewGuid()) with { AvailableMinutes = 305, MandatoryPoiIds = [first.Id, second.Id] };
+        var start = new RoutePoint(command.StartLatitude, command.StartLongitude);
+        var preview = await new PlanFeasibilityAnalyzer(new FixedRouteDurationProvider(), options, _clock.UtcNow)
+            .AnalyzeAsync(
+                new GenerationInput(
+                    command.StartAt.ToUniversalTime(),
+                    TimeZoneInfo.FindSystemTimeZoneById(command.TimeZoneId),
+                    start,
+                    start,
+                    command.AvailableMinutes,
+                    command.TransportMode,
+                    command.RestPreference,
+                    command.BudgetVnd,
+                    new[] { second, first }
+                        .Select(poi => CreateSchedulingRequestCommandHandler.ToCandidate(poi, new HashSet<string>(), null))
+                        .ToArray(),
+                    [first.Id, second.Id]),
+                CancellationToken.None);
+        var offer = preview.Options.Single(option => option.Kind == PlanOptionKind.ShorterVisits);
+
+        var created = await CreateHandler(dbContext, generationOptions: options).Handle(
+            command with
+            {
+                StartAt = offer.StartAtUtc,
+                AvailableMinutes = offer.AvailableMinutes,
+                MandatoryPoiIds = offer.MandatoryPoiIds.ToArray(),
+                AllowShorterVisits = offer.AllowShorterVisits,
+                BudgetVnd = offer.BudgetVnd,
+            },
+            CancellationToken.None);
+
+        created.IsSuccess.Should().BeTrue();
+        created.Value.Items
+            .Where(item => item.PoiId.HasValue)
+            .ToDictionary(item => item.PoiId!.Value, item => item.StayDurationMinutes)
+            .Should().BeEquivalentTo(offer.ShortenedVisits.ToDictionary(visit => visit.PoiId, visit => visit.ToMinutes));
     }
 
     [Theory]
