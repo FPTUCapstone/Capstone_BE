@@ -54,8 +54,13 @@ public sealed class ItineraryGenerationService(
             .ToArray();
         var canRetry = input.MandatoryPoiIds.Count > 0 && withoutSuggestedRestPlaces.Length < input.Candidates.Count;
         var routing = canRetry ? new MemoizingRouteDurationProvider(routeDurationProvider) : routeDurationProvider;
-        var result = await SolveAsync(input, weighted, routing, recordFailure: !canRetry, cancellationToken);
-        if (result.IsSuccess || !canRetry)
+        var attempt = new SolveAttempt { RetriesWhenNoFit = canRetry };
+        var result = await SolveAsync(input, weighted, routing, attempt, cancellationToken);
+
+        // Only a solver that ran and found no fit is retried. Failures before the solver (invalid request, unknown cost,
+        // unroutable places) and a time-limit failure behave exactly as without the retry: same error, same routing calls.
+        // The first attempt already fetched the matrix, so reading it from the memo is not a new routing call.
+        if (result.IsSuccess || !attempt.SolverFoundNoFit)
         {
             return result;
         }
@@ -67,15 +72,26 @@ public sealed class ItineraryGenerationService(
             retryInput,
             weighted,
             new SubsetRouteDurationProvider(points, matrix),
-            recordFailure: true,
+            new SolveAttempt(),
             cancellationToken);
+    }
+
+    /// <summary>
+    /// What one pass of <see cref="SolveAsync"/> reports back. When a retry follows a no-fit result, that first result is
+    /// not recorded, so a generation still records one solver outcome.
+    /// </summary>
+    private sealed class SolveAttempt
+    {
+        public bool RetriesWhenNoFit { get; init; }
+
+        public bool SolverFoundNoFit { get; set; }
     }
 
     private async Task<Result<GeneratedItineraryPlan>> SolveAsync(
         GenerationInput input,
         WeightedRequestInputs? weighted,
         IRouteDurationProvider routing,
-        bool recordFailure,
+        SolveAttempt attempt,
         CancellationToken cancellationToken)
     {
         if (HasInvalidRequestConstraints(input))
@@ -156,7 +172,7 @@ public sealed class ItineraryGenerationService(
                 if (fallback is null)
                 {
                     // The discarded CSP result may have held a plan, so this is not proof of infeasibility (ADR-002, G2).
-                    RecordOutcome(solverMode, SchedulingSolverOutcomes.CspTimeLimitWithoutPlan, cspStatistics, objectiveMode, recordFailure);
+                    RecordOutcome(solverMode, SchedulingSolverOutcomes.CspTimeLimitWithoutPlan, cspStatistics, objectiveMode);
                     return Result.Failure<GeneratedItineraryPlan>(
                         SchedulingErrorCodes.GenerationTimedOut,
                         "The itinerary could not be generated in time. Please try again.");
@@ -198,7 +214,8 @@ public sealed class ItineraryGenerationService(
             }
             else
             {
-                RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, recordFailure);
+                attempt.SolverFoundNoFit = true;
+                RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, !attempt.RetriesWhenNoFit);
                 return Infeasible(csp.ProvedInfeasible
                     ? DescribeCspInfeasibility(csp, candidatesById)
                     : "The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
@@ -228,7 +245,8 @@ public sealed class ItineraryGenerationService(
 
         if (optimizationResult is null)
         {
-            RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, recordFailure);
+            attempt.SolverFoundNoFit = true;
+            RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, !attempt.RetriesWhenNoFit);
             return Infeasible("The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
         }
 
