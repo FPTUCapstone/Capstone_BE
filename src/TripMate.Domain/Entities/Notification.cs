@@ -58,6 +58,10 @@ public class Notification : BaseEntity
         "Tour bạn đã đặt có cảnh báo thời tiết. Mở TripMate để xem chi tiết.";
     public const string WeatherSafetyReviewAdminEscalatedTitle = "Cảnh báo thời tiết chưa được xác nhận";
 
+    // TM-247: in-app reminders for a tour booking, one per booking and kind.
+    public const string TripDepartureReminderType = "TripDepartureReminder";
+    public const string TripReviewReminderType = "TripReviewReminder";
+
     // TM-234: one evening notice per itinerary chain and date (InApp row + Push row).
     public const string PreTripCheckType = "PreTripCheck";
     public const string ItineraryRelatedEntityType = "Itinerary";

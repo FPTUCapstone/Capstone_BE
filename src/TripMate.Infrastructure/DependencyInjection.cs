@@ -401,6 +401,14 @@ public static class DependencyInjection
             serviceProvider.GetRequiredService<IOptions<TourBookingOptions>>().Value);
         services.AddHostedService<PendingBookingExpiryBackgroundService>();
         services.AddHostedService<BalancePaymentLifecycleBackgroundService>();
+        services.AddOptions<TripMate.Application.Features.Traveler.Bookings.Reminders.TripReminderOptions>()
+            .Bind(configuration.GetSection(TripMate.Application.Features.Traveler.Bookings.Reminders.TripReminderOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<TripMate.Application.Features.Traveler.Bookings.Reminders.TripReminderOptions>,
+            TripMate.Application.Features.Traveler.Bookings.Reminders.TripReminderOptionsValidator>();
+        services.AddSingleton(serviceProvider =>
+            serviceProvider.GetRequiredService<IOptions<TripMate.Application.Features.Traveler.Bookings.Reminders.TripReminderOptions>>().Value);
+        services.AddHostedService<TripReminderBackgroundService>();
         services.AddScoped<TripMate.Application.Features.Coupons.Lifecycle.VoucherExpirationTrackerProcessor>();
         services.AddHostedService<VoucherExpirationTrackerBackgroundService>();
 
