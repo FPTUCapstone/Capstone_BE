@@ -92,7 +92,9 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
         result.IsSuccess.Should().BeTrue();
         result.Value.Feasible.Should().BeFalse();
         result.Value.RequiredMinutes.Should().BeNull();
-        result.Value.BlockedPlaces.Should().Equal(new BlockedPlace(unavailable.Id, unavailable.Name, reason, null));
+        // The name of a place that is not public is not given out.
+        var expectedName = reason == StopInfeasibilityReasons.Inactive ? string.Empty : unavailable.Name;
+        result.Value.BlockedPlaces.Should().Equal(new BlockedPlace(unavailable.Id, expectedName, reason, null));
         var drop = result.Value.Options.Should().ContainSingle().Subject;
         drop.Kind.Should().Be(PlanOptionKind.DropPlaces);
         drop.MandatoryPoiIds.Should().Equal(good.Id);
@@ -106,6 +108,24 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
             .Handle(command, CancellationToken.None);
         refused.IsFailure.Should().BeTrue();
         refused.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+    }
+
+    /// <summary>
+    /// Creation asks for the accommodation before the status, so an inactive hotel is Accommodation in both; its name is
+    /// still not given out.
+    /// </summary>
+    [Theory]
+    [InlineData("Museum", StopInfeasibilityReasons.Inactive)]
+    [InlineData("Hotel", StopInfeasibilityReasons.Accommodation)]
+    public async Task Preview_InactivePlace_IsBlockedWithAnEmptyName(string category, string reason)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var good = await SeedPlaceAsync(dbContext, "Museum 1", 60);
+        var inactive = await SeedPlaceAsync(dbContext, "Secret closed place", 60, category: category, deactivate: true);
+
+        var result = await PreviewAsync(dbContext, Command([good.Id, inactive.Id]), new Roads(5));
+
+        result.Value.BlockedPlaces.Should().Equal(new BlockedPlace(inactive.Id, string.Empty, reason, null));
     }
 
     [Fact]
@@ -138,7 +158,7 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
         result.Value.Feasible.Should().BeFalse();
         result.Value.Options.Should().BeEmpty();
         result.Value.BlockedPlaces.Should().Equal(
-            new BlockedPlace(inactive.Id, inactive.Name, StopInfeasibilityReasons.Inactive, null),
+            new BlockedPlace(inactive.Id, string.Empty, StopInfeasibilityReasons.Inactive, null),
             new BlockedPlace(9_999, string.Empty, StopInfeasibilityReasons.Inactive, null));
     }
 

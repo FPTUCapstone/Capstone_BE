@@ -72,7 +72,12 @@ public sealed class PreviewSchedulingRequestQueryHandler(
             var poi = places.GetValueOrDefault(id);
             if (PlanningPoiEligibility.ChosenPlaceBlockReason(poi, accommodationPoiIds, id) is { } reason)
             {
-                unavailable.Add(new BlockedPlace(id, poi?.Name ?? string.Empty, reason, null));
+                // The name of a place that is not public (inactive, pending, rejected) is not given out.
+                unavailable.Add(new BlockedPlace(
+                    id,
+                    poi is { Status: PointOfInterestStatus.Active } ? poi.Name : string.Empty,
+                    reason,
+                    null));
             }
             else
             {
