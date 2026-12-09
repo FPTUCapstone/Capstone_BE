@@ -1437,18 +1437,55 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_MandatoryPoiOutsideSearchArea_ReplaysStoredFailureForSameKey()
+    public async Task Handle_MandatoryPoiOutsideSearchArea_IsScheduledWhenItFits()
     {
         await using var dbContext = TestDbContext.Create();
         await SeedSelectablePoiAsync(dbContext);
-        var outsidePoi = await SeedSelectablePoiAsync(dbContext, "Outside area", 16.3000m, 108.3000m);
+        var farPoi = await SeedSelectablePoiAsync(dbContext, "Outside area", 16.3000m, 108.3000m);
+
+        var result = await CreateHandler(dbContext)
+            .Handle(CreateCommand(Guid.NewGuid()) with
+            {
+                MandatoryPoiIds = [farPoi.Id],
+            }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        VisitPoiIds(result.Value).Should().Contain(farPoi.Id);
+    }
+
+    [Fact]
+    public async Task Handle_OptionalPoiOutsideRadius_IsNeverSuggested()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var insidePoi = await SeedSelectablePoiAsync(dbContext);
+        // About 12 km from the exploration point: inside the 10 km bounding box (so it is loaded),
+        // but outside the radius itself.
+        var outsidePoi = await SeedSelectablePoiAsync(dbContext, "Outside radius", 16.1271m, 108.2868m);
+
+        var result = await CreateHandler(dbContext)
+            .Handle(CreateCommand(Guid.NewGuid()), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        VisitPoiIds(result.Value).Should().Contain(insidePoi.Id).And.NotContain(outsidePoi.Id);
+    }
+
+    [Fact]
+    public async Task Handle_DeactivatedMandatoryPoi_ReplaysStoredFailureForSameKey()
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SeedSelectablePoiAsync(dbContext);
+        var deactivatedPoi = await SeedSelectablePoiAsync(dbContext, "Closed down", 16.0472m, 108.2069m);
+        deactivatedPoi.TryDeactivate(_clock.UtcNow);
+        await dbContext.SaveChangesAsync();
         var handler = CreateHandler(dbContext);
         var command = CreateCommand(Guid.NewGuid()) with
         {
-            MandatoryPoiIds = [outsidePoi.Id],
+            MandatoryPoiIds = [deactivatedPoi.Id],
         };
 
         await AssertInfeasibleReplayAsync(handler, command, dbContext);
+        (await dbContext.SchedulingRequests.SingleAsync()).FailureMessage
+            .Should().Be("A mandatory location is unavailable.");
     }
 
     [Fact]
@@ -2726,7 +2763,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_MandatoryPoiOutsideBoundingBox_IsLoadedAndReturnsControlledInfeasible()
+    public async Task Handle_MandatoryPoiOutsideBoundingBox_IsLoadedAndScheduled()
     {
         await using var dbContext = TestDbContext.Create();
         var distantMandatoryPoi = await SeedSelectablePoiAsync(
@@ -2741,10 +2778,9 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
                 MandatoryPoiIds = [distantMandatoryPoi.Id],
             }, CancellationToken.None);
 
-        result.IsFailure.Should().BeTrue();
-        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
-        result.ErrorMessage.Should().Be(
-            "A mandatory location is unavailable or outside the selected area.");
+        // The stub routing reaches every point in minutes, so only the distance filter could reject it.
+        result.IsSuccess.Should().BeTrue();
+        VisitPoiIds(result.Value).Should().Contain(distantMandatoryPoi.Id);
     }
 
     [Fact]

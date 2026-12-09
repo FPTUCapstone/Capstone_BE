@@ -214,7 +214,8 @@ public sealed class SearchSelectablePoisSqlServerTests
             outsideDistance.Should().BeGreaterThan(5m);
             (outsideDistance <= 5m).Should().BeFalse();
 
-            using var rejectRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling-requests")
+            // Search stays inside the radius, but a place the traveler chose is still scheduled.
+            using var chosenRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling-requests")
             {
                 Content = JsonContent.Create(new
                 {
@@ -234,11 +235,13 @@ public sealed class SearchSelectablePoisSqlServerTests
                     restPreference = "None",
                 }),
             };
-            rejectRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
-            using var rejectResponse = await client.SendAsync(rejectRequest);
-            rejectResponse.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-            var rejectBody = await rejectResponse.Content.ReadAsStringAsync();
-            rejectBody.Should().Contain("outside the selected area");
+            chosenRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            using var chosenResponse = await client.SendAsync(chosenRequest);
+            chosenResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+            using var chosenBody = JsonDocument.Parse(await chosenResponse.Content.ReadAsStringAsync());
+            chosenBody.RootElement.GetProperty("items").EnumerateArray()
+                .Select(element => element.GetProperty("poiId").GetInt64())
+                .Should().Contain(outsidePoi.Id);
         }
     }
 

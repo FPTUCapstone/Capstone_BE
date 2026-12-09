@@ -456,20 +456,38 @@ public sealed class ItineraryVersionServiceTests
     }
 
     [Fact]
-    public async Task CreateAdjustedVersion_PlaceOutsideTheSearchArea_IsRejectedWithItsReason()
+    public async Task CreateAdjustedVersion_PlaceOutsideTheSearchArea_IsAcceptedWhenItFits()
     {
         await using var dbContext = TestDbContext.Create();
         var museum = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Cham Museum");
-        var faraway = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Hue Citadel", 16.4698m, 107.5786m);
+        // About 30 km north of the trip centre, outside the request's 10 km search radius.
+        var faraway = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Far gallery", 16.3171m, 108.2068m);
         var request = await AddRequestAsync(dbContext, travelerUserId: 42);
         var original = await AddItineraryAsync(dbContext, request, 1, museum.Id);
 
         var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider())
             .CreateAdjustedVersionAsync(original, request, [new ItineraryStop(museum.Id), new ItineraryStop(faraway.Id)], CancellationToken.None);
 
-        result.ErrorCode.Should().Be(ItineraryErrorCodes.StopInfeasible);
-        result.ErrorMetadata["poiId"].Should().Be(faraway.Id);
-        result.ErrorMetadata["reason"].Should().Be(StopInfeasibilityReasons.OutsideRadius);
+        result.IsSuccess.Should().BeTrue();
+        VisitIds(result.Value).Should().Equal(museum.Id, faraway.Id);
+    }
+
+    [Fact]
+    public async Task CreateRegeneratedVersion_MandatoryPlaceOutsideTheSearchArea_IsKept()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var current = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Current museum");
+        var faraway = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Far gallery", 16.3171m, 108.2068m);
+        // About 12 km away: inside the 10 km bounding box (so it is loaded), but outside the radius itself.
+        var outsideOptional = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Outside radius", 16.1271m, 108.2868m);
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42, mandatoryPoiIdsJson: $"[{faraway.Id}]");
+        var original = await AddItineraryAsync(dbContext, request, current.Id);
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider())
+            .CreateRegeneratedVersionAsync(original, request, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        VisitIds(result.Value).Should().Contain(faraway.Id).And.NotContain(outsideOptional.Id);
     }
 
     [Fact]
@@ -881,7 +899,7 @@ public sealed class ItineraryVersionServiceTests
     }
 
     [Fact]
-    public async Task CreateAdjustedVersion_DistantPoiOutsideBoundingBox_IsNotConsideredAsCandidate()
+    public async Task CreateAdjustedVersion_DistantPoiOutsideBoundingBox_IsLoadedAndScheduled()
     {
         await using var dbContext = TestDbContext.Create();
         var mandatoryPoi = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Mandatory museum");
@@ -906,10 +924,9 @@ public sealed class ItineraryVersionServiceTests
                 [mandatoryPoi.Id, distantPoi.Id],
                 CancellationToken.None);
 
-        result.IsFailure.Should().BeTrue();
-        result.ErrorCode.Should().Be(ItineraryErrorCodes.StopInfeasible);
-        result.ErrorMetadata["poiId"].Should().Be(distantPoi.Id);
-        result.ErrorMetadata["reason"].Should().Be(StopInfeasibilityReasons.OutsideRadius);
+        // The stub routing reaches every point in minutes, so only the distance filter could reject it.
+        result.IsSuccess.Should().BeTrue();
+        VisitIds(result.Value).Should().Equal(mandatoryPoi.Id, distantPoi.Id);
     }
 
     // UC-10 item 6 (spec .scratch/uc10-behavior-learning §3.5, D4): regenerate ranks like create.

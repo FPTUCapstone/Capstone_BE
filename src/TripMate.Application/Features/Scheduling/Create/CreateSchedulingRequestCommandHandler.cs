@@ -472,10 +472,11 @@ public sealed class CreateSchedulingRequestCommandHandler(
             return PreparedGeneration.Infeasible(snapshot.Hash, preferenceTokens, explanationMetadata,
                 "Cơ sở lưu trú chỉ có thể dùng làm điểm xuất phát.");
 
+        // The search radius only bounds what the system suggests; a place the traveler chose is never too far.
         var selectablePois = activePois
             .Where(PlanningPoiEligibility.IsPlanningReady)
             .Where(poi => PlanningPoiEligibility.IsAutoSchedulable(poi, accommodationPoiIds) || canonical.MandatoryPoiIds.Contains(poi.Id))
-            .Where(poi => GeoDistance.EquirectangularKilometers(
+            .Where(poi => canonical.MandatoryPoiIds.Contains(poi.Id) || GeoDistance.EquirectangularKilometers(
                 canonical.ExplorationLatitude,
                 canonical.ExplorationLongitude,
                 poi.Latitude,
@@ -488,7 +489,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 snapshot.Hash,
                 preferenceTokens,
                 explanationMetadata,
-                "A mandatory location is unavailable or outside the selected area.");
+                "A mandatory location is unavailable.");
         }
 
         if (selectablePois.Length == 0)

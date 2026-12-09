@@ -85,7 +85,8 @@ public sealed class ItineraryVersionService(
         var eligiblePois = pois
             .Where(PlanningPoiEligibility.IsPlanningReady)
             .Where(poi => PlanningPoiEligibility.IsAutoSchedulable(poi, accommodationPoiIds) || mandatoryIds.Contains(poi.Id))
-            .Where(poi => GeoDistance.EquirectangularKilometers(
+            // The search radius only bounds what the system suggests, as in create.
+            .Where(poi => mandatoryIds.Contains(poi.Id) || GeoDistance.EquirectangularKilometers(
                 request.ExplorationLatitude,
                 request.ExplorationLongitude,
                 poi.Latitude,
@@ -415,7 +416,7 @@ public sealed class ItineraryVersionService(
             .Distinct()
             .ToArray();
         var pois = anchor is null
-            ? await LoadRelevantActivePoisAsync(request, mandatoryIds, cancellationToken)
+            ? await LoadRelevantActivePoisAsync(request, keepIds, cancellationToken)
             : await LoadAnchoredActivePoisAsync(request, anchor, keepIds, cancellationToken);
         var endPoi = request.EndPointOfInterestId.HasValue
             ? pois.SingleOrDefault(poi => poi.Id == request.EndPointOfInterestId.Value)
@@ -430,19 +431,19 @@ public sealed class ItineraryVersionService(
         var candidates = LimitMatrixCandidates(pois
             .Where(PlanningPoiEligibility.IsPlanningReady)
             .Where(poi => keepIds.Contains(poi.Id) || !PoiCategoryNames.IsFoodAndDrink(poi.Category?.Name))
-            .Where(poi => anchor is null
+            // A chosen stop is never lost to a radius. Other places stay within the trip's search area or, when
+            // rerouting, within the Admin's rerouting radius around the affected stop.
+            .Where(poi => keepIds.Contains(poi.Id) || (anchor is null
                 ? GeoDistance.EquirectangularKilometers(
                     request.ExplorationLatitude,
                     request.ExplorationLongitude,
                     poi.Latitude,
                     poi.Longitude) <= request.SearchRadiusKm
-                // Rerouting: the Admin's rerouting radius around the affected stop bounds replacements; a stop
-                // the engine chose is never lost to the trip radius.
-                : keepIds.Contains(poi.Id) || GeoDistance.EquirectangularKilometers(
+                : GeoDistance.EquirectangularKilometers(
                     anchor.CandidateCenter.Latitude,
                     anchor.CandidateCenter.Longitude,
                     poi.Latitude,
-                    poi.Longitude) <= anchor.CandidateRadiusKm)
+                    poi.Longitude) <= anchor.CandidateRadiusKm))
             .Select(poi => new GenerationCandidate(
                 poi.Id,
                 poi.Name,
@@ -698,14 +699,14 @@ public sealed class ItineraryVersionService(
 
     private async Task<List<PointOfInterest>> LoadRelevantActivePoisAsync(
         SchedulingRequest request,
-        IReadOnlyCollection<long> mandatoryIds,
+        IReadOnlyCollection<long> chosenIds,
         CancellationToken cancellationToken)
         => await dbContext.PointsOfInterest
             .WithPlanningDetails(
                 request.ExplorationLatitude,
                 request.ExplorationLongitude,
                 request.SearchRadiusKm,
-                mandatoryIds,
+                chosenIds,
                 request.EndPointOfInterestId)
             .ToListAsync(cancellationToken);
 
@@ -736,8 +737,9 @@ public sealed class ItineraryVersionService(
         explanation.ToErrorMetadata());
 
     /// <summary>
-    /// A chosen stop that generation cannot use at all: unknown or inactive, without known opening hours or
-    /// planning data, or outside the trip's search area.
+    /// A chosen stop that generation cannot use at all: unknown or inactive, or without known opening hours or
+    /// planning data. Distance never rules out a chosen stop, so <c>OutsideRadius</c> is only the fallback for a
+    /// planning-ready place that is missing from the candidates.
     /// </summary>
     private async Task<StopInfeasibility?> FindUnavailableStopAsync(
         IReadOnlyList<long> orderedVisitPoiIds,
