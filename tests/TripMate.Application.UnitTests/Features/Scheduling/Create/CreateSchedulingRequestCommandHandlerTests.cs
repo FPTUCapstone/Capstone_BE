@@ -3171,6 +3171,137 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             .Which.Input.LunchBreak.Should().Be(lunchBreak);
     }
 
+    [Theory]
+    [InlineData(SchedulingSolverMode.Heuristic, ObjectiveMode.Lexicographic)]
+    // The production configuration (appsettings.json).
+    [InlineData(SchedulingSolverMode.Csp, ObjectiveMode.WeightedUtility)]
+    public async Task Handle_AllowShorterVisits_FitsAChosenPlaceThatWouldOverflow(
+        SchedulingSolverMode solverMode,
+        ObjectiveMode objectiveMode)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var poi = await SeedSelectablePoiAsync(dbContext, "Long museum", 16.0471m, 108.2068m, visitMinutes: 120);
+        var handler = CreateHandler(
+            dbContext,
+            generationOptions: new SchedulingGenerationOptions
+            {
+                SolverMode = solverMode,
+                Csp = new CspOptions { Mode = objectiveMode },
+            });
+        // 25 minutes out, 120 on site and 30 back need 175 minutes.
+        var command = CreateCommand(Guid.NewGuid()) with { AvailableMinutes = 160, MandatoryPoiIds = [poi.Id] };
+
+        var refused = await handler.Handle(command, CancellationToken.None);
+        var shortened = await handler.Handle(
+            command with { IdempotencyKey = Guid.NewGuid(), AllowShorterVisits = true },
+            CancellationToken.None);
+
+        refused.IsFailure.Should().BeTrue();
+        refused.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        shortened.IsSuccess.Should().BeTrue();
+        shortened.Value.Items.Single(item => item.PoiId == poi.Id).StayDurationMinutes.Should().Be(105);
+    }
+
+    [Theory]
+    [InlineData("too-long")]
+    [InlineData("over-budget")]
+    [InlineData("unknown-cost")]
+    [InlineData("closed-that-day")]
+    [InlineData("unreachable")]
+    [InlineData("transit-unsupported")]
+    public async Task Handle_AllowShorterVisits_WhenShorteningCannotHelp_KeepsTheSameError(string reason)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var poi = PointOfInterest.Create(
+            PoiCategory.Create("Culture", null), "Chosen museum", 16.0471m, 108.2068m, 1, _clock.UtcNow,
+            averageVisitDurationMinutes: 120);
+        poi.ConfigurePlanningMetadata(
+            reason == "unknown-cost" ? null : 60_000m,
+            "https://example.com/chosen",
+            _clock.UtcNow);
+        // The trip starts on a Tuesday (2).
+        poi.AddOpeningHour(PoiOpeningHour.Create(
+            (byte)(reason == "closed-that-day" ? 3 : 2), new TimeOnly(7, 0), new TimeOnly(20, 0), false));
+        dbContext.PointsOfInterest.Add(poi);
+        await dbContext.SaveChangesAsync();
+        IRouteDurationProvider routing = reason switch
+        {
+            "unreachable" => new UnreachableRouteDurationProvider(),
+            "transit-unsupported" => new FailingRouteDurationProvider(
+                RouteDurationProviderFailureKind.UnsupportedMode, supportsTransit: true),
+            _ => new FixedRouteDurationProvider(),
+        };
+        var handler = CreateHandler(dbContext, routeDurationProvider: routing);
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            MandatoryPoiIds = [poi.Id],
+            AvailableMinutes = reason == "too-long" ? 100 : 480,
+            BudgetVnd = reason == "over-budget" ? 50_000m : 800_000m,
+            TransportMode = reason == "transit-unsupported" ? TransportMode.PublicTransit : TransportMode.Motorbike,
+        };
+
+        var withoutShortening = await handler.Handle(command, CancellationToken.None);
+        var withShortening = await handler.Handle(
+            command with { IdempotencyKey = Guid.NewGuid(), AllowShorterVisits = true },
+            CancellationToken.None);
+
+        withoutShortening.IsFailure.Should().BeTrue();
+        withShortening.IsFailure.Should().BeTrue();
+        withShortening.ErrorCode.Should().Be(withoutShortening.ErrorCode);
+        withShortening.ErrorMessage.Should().Be(withoutShortening.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(false, true, 1)]
+    [InlineData(true, false, 1)]
+    // One extra matrix for the chosen places on their own.
+    [InlineData(true, true, 2)]
+    public async Task Handle_CallsRoutingAgainOnlyToFitChosenPlaces(
+        bool allowShorterVisits,
+        bool choosesAPlace,
+        int expectedCalls)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var chosen = await SeedSelectablePoiAsync(dbContext);
+        await SeedSelectablePoiAsync(dbContext, "Dragon Bridge", 16.0615m, 108.2277m);
+        var routing = new RecordingRouteDurationProvider();
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            AllowShorterVisits = allowShorterVisits,
+            MandatoryPoiIds = choosesAPlace ? [chosen.Id] : [],
+        };
+
+        var result = await CreateHandler(dbContext, routeDurationProvider: routing)
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        routing.CallCount.Should().Be(expectedCalls);
+    }
+
+    private sealed class UnreachableRouteDurationProvider : IRouteDurationProvider
+    {
+        public Task<RouteDurationMatrix> GetMatrixAsync(
+            IReadOnlyList<RoutePoint> points,
+            TransportMode transportMode,
+            CancellationToken cancellationToken)
+        {
+            var durations = new int[points.Count, points.Count];
+            var unreachable = new bool[points.Count, points.Count];
+            for (var row = 0; row < points.Count; row++)
+            {
+                for (var column = 0; column < points.Count; column++)
+                {
+                    // The start and end reach each other; no road reaches any place.
+                    var isPlace = points[row].PoiId.HasValue || points[column].PoiId.HasValue;
+                    unreachable[row, column] = row != column && isPlace;
+                    durations[row, column] = row == column ? 0 : 15;
+                }
+            }
+
+            return Task.FromResult(RouteDurationMatrix.Create(durations, unreachable));
+        }
+    }
+
     private sealed class RecordingShadowRunner : IShadowSchedulingRunner
     {
         public List<ShadowWorkItem> EnqueuedItems { get; } = [];
@@ -3291,7 +3422,8 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         TestDbContext dbContext,
         string name,
         decimal latitude,
-        decimal longitude)
+        decimal longitude,
+        int visitMinutes = 60)
     {
         var category = PoiCategory.Create("Culture", null);
         var poi = PointOfInterest.Create(
@@ -3301,7 +3433,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             longitude,
             1,
             new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
-            averageVisitDurationMinutes: 60);
+            averageVisitDurationMinutes: visitMinutes);
         poi.ConfigurePlanningMetadata(60_000m, "https://example.com/cham", DateTimeOffset.UtcNow);
         poi.AddOpeningHour(PoiOpeningHour.Create(2, new TimeOnly(7, 0), new TimeOnly(20, 0), false));
         dbContext.PointsOfInterest.Add(poi);

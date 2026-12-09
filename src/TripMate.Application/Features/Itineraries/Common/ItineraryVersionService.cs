@@ -156,6 +156,15 @@ public sealed class ItineraryVersionService(
                 ranking?.OutcomeCategory ?? PoiRankingOutcomeCategory.ProviderSkipped);
         }
 
+        if (request.AllowShorterVisits)
+        {
+            input = await ShorterVisitFitter.ShortenChosenAsync(
+                input,
+                routing,
+                effectiveGenerationOptions,
+                cancellationToken);
+        }
+
         var plan = await new ItineraryGenerationService(routing, effectiveGenerationOptions)
             .GenerateAsync(input, weightedInputs, cancellationToken);
         if (plan.IsFailure)

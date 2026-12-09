@@ -586,6 +586,15 @@ public sealed class CreateSchedulingRequestCommandHandler(
         Result<GeneratedItineraryPlan> plan;
         try
         {
+            if (canonical.AllowShorterVisits)
+            {
+                input = await ShorterVisitFitter.ShortenChosenAsync(
+                    input,
+                    measuredRouteProvider,
+                    _generationOptions,
+                    cancellationToken);
+            }
+
             plan = await new ItineraryGenerationService(measuredRouteProvider, _generationOptions)
                 .GenerateAsync(input, weightedInputs, cancellationToken);
         }

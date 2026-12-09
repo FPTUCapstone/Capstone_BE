@@ -394,6 +394,37 @@ public sealed class ItineraryVersionServiceTests
         result.Value.Items.Single(item => item.PointOfInterestId == restaurant.Id).IsMandatory.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateRegeneratedVersion_ShortensAChosenPlaceOnlyWhenTheTravelerAllowedIt(bool allowShorterVisits)
+    {
+        await using var dbContext = TestDbContext.Create();
+        // 20 minutes out, 480 on site and 25 back do not fit the 480-minute trip.
+        var chosen = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Chosen museum", visitMinutes: 480);
+        var current = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Current park");
+        var request = await AddRequestAsync(
+            dbContext,
+            travelerUserId: 42,
+            mandatoryPoiIdsJson: $"[{chosen.Id}]",
+            allowShorterVisits: allowShorterVisits);
+        var original = await AddItineraryAsync(dbContext, request, current.Id);
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider())
+            .CreateRegeneratedVersionAsync(original, request, CancellationToken.None);
+
+        result.IsSuccess.Should().Be(allowShorterVisits);
+        if (allowShorterVisits)
+        {
+            var item = result.Value.Items.Single(entry => entry.PointOfInterestId == chosen.Id);
+            (item.PlannedDepartureUtc!.Value - item.PlannedArrivalUtc!.Value).TotalMinutes.Should().Be(435);
+        }
+        else
+        {
+            result.ErrorCode.Should().Be(ItineraryErrorCodes.ConstraintsInfeasible);
+        }
+    }
+
     /// <summary>ADR-002 (G2): a version saved from the traveler's own order is not presented as a solver result.</summary>
     [Fact]
     public async Task CreateAdjustedVersion_RecordsTheTravelersOwnOrder()
@@ -1094,9 +1125,16 @@ public sealed class ItineraryVersionServiceTests
         long travelerUserId,
         string mandatoryPoiIdsJson = "[]",
         TransportMode transportMode = TransportMode.Motorbike,
-        RestPreference restPreference = RestPreference.None)
+        RestPreference restPreference = RestPreference.None,
+        bool allowShorterVisits = false)
     {
-        var request = CreateRequest(travelerUserId, Guid.NewGuid(), mandatoryPoiIdsJson, transportMode, restPreference: restPreference);
+        var request = CreateRequest(
+            travelerUserId,
+            Guid.NewGuid(),
+            mandatoryPoiIdsJson,
+            transportMode,
+            restPreference: restPreference,
+            allowShorterVisits: allowShorterVisits);
         var generationOwnerId = Guid.NewGuid();
         request.ClaimGeneration(generationOwnerId, Now.AddMinutes(1), Now);
         request.CompleteGeneration(generationOwnerId, Now);
@@ -1111,7 +1149,8 @@ public sealed class ItineraryVersionServiceTests
         string mandatoryPoiIdsJson = "[]",
         TransportMode transportMode = TransportMode.Motorbike,
         int availableMinutes = 480,
-        RestPreference restPreference = RestPreference.None) =>
+        RestPreference restPreference = RestPreference.None,
+        bool allowShorterVisits = false) =>
         SchedulingRequest.Create(
             travelerUserId,
             idempotencyKey,
@@ -1130,7 +1169,8 @@ public sealed class ItineraryVersionServiceTests
             800_000m,
             mandatoryPoiIdsJson,
             restPreference,
-            Now);
+            Now,
+            allowShorterVisits: allowShorterVisits);
 
     private static long[] VisitIds(Itinerary itinerary) => itinerary.Items
         .Where(item => item.Kind == ItineraryItemKind.Visit)
