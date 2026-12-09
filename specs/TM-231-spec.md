@@ -156,7 +156,7 @@ Background: the existing `ServiceRequestLifecycleProcessor` adds `AwaitingPaymen
 
 1. Vehicle/Restaurant with `PayAtVenue`: the existing tests stay green, with no behavior change.
 2. Hotel request → accept → `AwaitingPayment` → mock/webhook paid → `Confirmed` (`Paid`) → outcome `Completed` → commission statement uses `TotalPrice`.
-3. `Deposit 30%`: link amount = floor(30%); after payment, `PaymentStatus = DepositPaid` and the commission base is still `TotalPrice`.
+3. ~~`Deposit 30%`~~ **Retired 10/12/2026** (see §12.6): `Full` is the only online policy. A `Full` booking's link amount is `floor(TotalPrice)` and its commission base is `TotalPrice`. A `Deposit` booking made before the change still finishes with `PaymentStatus = DepositPaid` and the same commission base.
 4. Contact → Offer → Accept → pay → `Confirmed`, and the offer is `Accepted` with a link to the booking.
 5. Deadline passes → `PaymentExpired`; capacity is released; a late webhook → `Cancelled` + `RefundStatus Pending` 100%.
 6. Traveler cancels at 30h before start after paying 1,000,000 → refund 500,000 Pending → provider confirms → `Completed`.
