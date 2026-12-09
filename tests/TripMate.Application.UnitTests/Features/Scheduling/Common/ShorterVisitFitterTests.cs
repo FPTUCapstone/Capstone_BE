@@ -54,6 +54,41 @@ public sealed class ShorterVisitFitterTests
         fitted!.Candidates.Sum(candidate => candidate.VisitDurationMinutes).Should().Be(300 - 35);
     }
 
+    /// <summary>
+    /// Both places close at 12:25 and the second visit would end at 12:30. Whether or not they open again the next
+    /// day, five minutes are missing, not the whole 25%.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosingTime_ShortensOnlyWhatIsMissing(bool opensNextDay)
+    {
+        var tuesday = new GenerationOpeningHours(2, new TimeOnly(0, 0), new TimeOnly(12, 25));
+        GenerationOpeningHours[] hours = opensNextDay ? [tuesday, tuesday with { DayOfWeek = 3 }] : [tuesday];
+        var input = Scenario(availableMinutes: 480, visitMinutes: 120);
+        input = input with
+        {
+            Candidates = input.Candidates.Select(candidate => candidate with { OpeningHours = hours }).ToArray(),
+        };
+
+        var fitted = await Fit(input);
+
+        fitted.Should().NotBeNull();
+        fitted!.Candidates.Sum(candidate => 120 - candidate.VisitDurationMinutes).Should().Be(5);
+        var plan = await new ItineraryGenerationService(new FiveMinuteLegs()).GenerateAsync(fitted);
+        plan.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OnlyTheMaximumCutFits_ReturnsIt()
+    {
+        // 60 minutes short, exactly the 2 x 30 that can be taken.
+        var fitted = await Fit(Scenario(availableMinutes: 230, visitMinutes: 120));
+
+        fitted.Should().NotBeNull();
+        fitted!.Candidates.Select(candidate => candidate.VisitDurationMinutes).Should().Equal(90, 90);
+    }
+
     [Fact]
     public async Task BeyondTwentyFivePercent_ReturnsNull()
     {

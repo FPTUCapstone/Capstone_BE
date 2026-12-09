@@ -1,8 +1,6 @@
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Scheduling.Csp;
 using TripMate.Application.Features.Scheduling.Personalization;
-using TripMate.Domain.Entities;
-using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Scheduling.Common;
 
@@ -47,8 +45,8 @@ public static class ShorterVisitFitter
     }
 
     /// <summary>
-    /// <paramref name="chosenOnly"/> (mandatory places only) itself when it already fits, a shortened copy when
-    /// shortening makes it fit, and null otherwise.
+    /// <paramref name="chosenOnly"/> (mandatory places only) itself when it already fits, the copy with the smallest
+    /// cut that a run found to fit when shortening helps, and null otherwise.
     /// </summary>
     public static async Task<GenerationInput?> TryFitAsync(
         GenerationInput chosenOnly,
@@ -75,34 +73,32 @@ public static class ShorterVisitFitter
 
         var chosenIds = chosenOnly.Candidates.Select(candidate => candidate.Id).ToArray();
         var fullyShortened = ElasticVisitCompression.ApplyCompression(chosenOnly, chosenIds);
-        if (ReferenceEquals(fullyShortened, chosenOnly))
+        if (ReferenceEquals(fullyShortened, chosenOnly)
+            || !(await generation.GenerateAsync(fullyShortened, weighted, cancellationToken)).IsSuccess)
         {
             return null;
         }
 
-        // Measure the overflow in a window long enough for everything. A short window never gets an automatic rest,
-        // so the long one must not count it.
-        var relaxed = chosenOnly with
+        // Search for the smallest cut that fits. The overflow cannot be measured with a longer window: a visit that
+        // misses a closing time moves to another day, so the wait would count as missing time.
+        var smallestFitting = fullyShortened;
+        var tooFew = 0;
+        var enough = chosenOnly.Candidates.Sum(ElasticVisitCompression.MaxReductionMinutes);
+        while (enough - tooFew > 1)
         {
-            AvailableMinutes = SchedulingRequest.MaxAvailableMinutes,
-            RestPreference = ItineraryScheduleEvaluator.NeedsRest(chosenOnly, int.MaxValue, restCount: 0)
-                ? chosenOnly.RestPreference
-                : RestPreference.None,
-        };
-        var relaxedPlan = await generation.GenerateAsync(relaxed, weighted, cancellationToken);
-        var deadline = chosenOnly.StartAtUtc.AddMinutes(chosenOnly.AvailableMinutes);
-        if (relaxedPlan.IsSuccess && relaxedPlan.Value.EndAtUtc > deadline)
-        {
-            var overflowMinutes = (int)Math.Ceiling((relaxedPlan.Value.EndAtUtc - deadline).TotalMinutes);
-            var proportional = ElasticVisitCompression.ApplyCompression(chosenOnly, chosenIds, overflowMinutes);
-            if ((await generation.GenerateAsync(proportional, weighted, cancellationToken)).IsSuccess)
+            var minutes = tooFew + ((enough - tooFew) / 2);
+            var shortened = ElasticVisitCompression.ApplyCompression(chosenOnly, chosenIds, minutes);
+            if ((await generation.GenerateAsync(shortened, weighted, cancellationToken)).IsSuccess)
             {
-                return proportional;
+                smallestFitting = shortened;
+                enough = minutes;
+            }
+            else
+            {
+                tooFew = minutes;
             }
         }
 
-        return (await generation.GenerateAsync(fullyShortened, weighted, cancellationToken)).IsSuccess
-            ? fullyShortened
-            : null;
+        return smallestFitting;
     }
 }
