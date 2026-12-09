@@ -161,7 +161,7 @@ public sealed class PlanFeasibilityAnalyzerTests
         result.Feasible.Should().BeFalse();
         result.RequiredMinutes.Should().BeNull();
         result.BlockedPlaces.Should().Equal(
-            new BlockedPlace(2, "Museum 2", StopInfeasibilityReasons.ClosedAtArrival, null));
+            new BlockedPlace(2, "Museum 2", StopInfeasibilityReasons.ClosedThatDay, null));
         var drop = result.Options.Should().ContainSingle().Subject;
         drop.Kind.Should().Be(PlanOptionKind.DropPlaces);
         drop.DroppedPoiIds.Should().Equal(2);

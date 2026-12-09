@@ -41,11 +41,11 @@ public sealed class PreviewSchedulingRequestEndpointTests
         var root = json.RootElement;
         root.GetProperty("feasible").GetBoolean().Should().BeFalse();
         root.GetProperty("requiredMinutes").ValueKind.Should().Be(JsonValueKind.Null);
-        // A place that is closed all day is ClosedAtArrival, with no closing time to name.
+        // A place with no opening hours that day is ClosedThatDay, with no closing time to name.
         var blocked = root.GetProperty("blockedPlaces").EnumerateArray().Should().ContainSingle().Subject;
         blocked.GetProperty("poiId").GetInt64().Should().Be(wednesdayOnly);
         blocked.GetProperty("poiName").GetString().Should().Be("Wednesday only");
-        blocked.GetProperty("reason").GetString().Should().Be("ClosedAtArrival");
+        blocked.GetProperty("reason").GetString().Should().Be("ClosedThatDay");
         blocked.GetProperty("closesAt").ValueKind.Should().Be(JsonValueKind.Null);
         var option = root.GetProperty("options").EnumerateArray().Should().ContainSingle().Subject;
         option.GetProperty("kind").GetString().Should().Be("DropPlaces");

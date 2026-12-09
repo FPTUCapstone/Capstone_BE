@@ -265,11 +265,12 @@ public sealed class PlanFeasibilityAnalyzer(
             else
             {
                 var why = await diagnosis.ExplainAsync(alone, [place.Id], ct);
-                blocked.Add(new BlockedPlace(
-                    place.Id,
-                    place.Name,
-                    why?.Reason ?? StopInfeasibilityReasons.ExceedsEndTime,
-                    why?.ClosesAt));
+                // The diagnosis names no closing time when the place has no hours that day. Itinerary endpoints keep
+                // calling that ClosedAtArrival; the preview tells it apart.
+                var reason = why?.Reason == StopInfeasibilityReasons.ClosedAtArrival && why.ClosesAt is null
+                    ? StopInfeasibilityReasons.ClosedThatDay
+                    : why?.Reason ?? StopInfeasibilityReasons.ExceedsEndTime;
+                blocked.Add(new BlockedPlace(place.Id, place.Name, reason, why?.ClosesAt));
             }
         }
 

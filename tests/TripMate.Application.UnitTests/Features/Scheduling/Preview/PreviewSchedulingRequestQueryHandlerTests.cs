@@ -142,9 +142,9 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
             new BlockedPlace(9_999, string.Empty, StopInfeasibilityReasons.Inactive, null));
     }
 
-    /// <summary>A place that is closed all day has no closing time to name.</summary>
+    /// <summary>A place with no opening hours on the day of the trip has no closing time to name.</summary>
     [Fact]
-    public async Task Preview_PlaceClosedAllDay_IsClosedAtArrivalWithoutAClosingTime()
+    public async Task Preview_PlaceWithNoHoursThatDay_IsClosedThatDayWithoutAClosingTime()
     {
         await using var dbContext = TestDbContext.Create();
         var open = await SeedPlaceAsync(dbContext, "Museum 1", 60);
@@ -155,7 +155,7 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
 
         result.Value.Feasible.Should().BeFalse();
         result.Value.BlockedPlaces.Should().Equal(
-            new BlockedPlace(wednesdayOnly.Id, wednesdayOnly.Name, StopInfeasibilityReasons.ClosedAtArrival, null));
+            new BlockedPlace(wednesdayOnly.Id, wednesdayOnly.Name, StopInfeasibilityReasons.ClosedThatDay, null));
         result.Value.Options.Should().ContainSingle().Which.DroppedPoiIds.Should().Equal(wednesdayOnly.Id);
         await AssertEveryOfferCanBeCreatedAsync(dbContext, result.Value, command, new Roads(5), new SchedulingGenerationOptions());
     }
