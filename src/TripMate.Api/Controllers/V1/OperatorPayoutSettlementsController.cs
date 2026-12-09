@@ -26,4 +26,12 @@ public sealed class OperatorPayoutSettlementsController(ISender sender) : ApiCon
         var result = await Sender.Send(new GetOperatorPayoutSettlementHistoryQuery(page, pageSize), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
+
+    /// <summary>TM-246 (BR-189): the signed-in operator's unrecovered debt and automatic-lock date.</summary>
+    [HttpGet("outstanding-debt")]
+    public async Task<IActionResult> GetOutstandingDebt(CancellationToken cancellationToken = default)
+    {
+        var result = await Sender.Send(new GetOperatorOutstandingDebtQuery(), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
 }
