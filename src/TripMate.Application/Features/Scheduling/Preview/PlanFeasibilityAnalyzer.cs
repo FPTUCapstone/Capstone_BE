@@ -18,6 +18,12 @@ public sealed class PlanFeasibilityAnalyzer(
     private const int ReturnStepMinutes = 15;
     private const int StartStepMinutes = 30;
     private const int MaxDropOptions = 3;
+
+    /// <summary>
+    /// An earlier start must still lie this far ahead of now, so that it has not passed by the time the traveler taps it.
+    /// </summary>
+    private static readonly TimeSpan StartEarlierMargin = TimeSpan.FromMinutes(15);
+
     private static readonly TimeSpan EarliestStart = new(5, 0, 0);
     private static readonly TimeSpan LatestReturn = new(23, 59, 0);
 
@@ -138,7 +144,7 @@ public sealed class PlanFeasibilityAnalyzer(
         }
     }
 
-    /// <summary>The same return time with the latest earlier start that works, never before 05:00 or now.</summary>
+    /// <summary>The same return time with the latest earlier start that works, never before 05:00 or 15 minutes from now.</summary>
     private async Task<PlanOption?> TryStartEarlierAsync(
         ItineraryGenerationService generation,
         GenerationInput chosenOnly,
@@ -154,7 +160,7 @@ public sealed class PlanFeasibilityAnalyzer(
                 AvailableMinutes = chosenOnly.AvailableMinutes + shift,
             };
             if (trial.StartAtUtc < earliest
-                || trial.StartAtUtc < nowUtc
+                || trial.StartAtUtc < nowUtc + StartEarlierMargin
                 || trial.AvailableMinutes > SchedulingRequest.MaxNewTripMinutes)
             {
                 return null;

@@ -208,7 +208,9 @@ public sealed class PlanFeasibilityAnalyzerTests
     [Theory]
     [InlineData(7, 40, null)]
     [InlineData(5, 45, null)]
-    [InlineData(5, 30, 330)]
+    [InlineData(5, 30, null)]
+    [InlineData(5, 16, null)]
+    [InlineData(5, 15, 330)]
     public async Task TripToday_NeverStartsInThePast(int nowHour, int nowMinute, int? expectedStartMinuteOfDay)
     {
         var input = Trip(480, Poi(1, 120), Poi(2, 120), Poi(3, 120));
@@ -223,7 +225,8 @@ public sealed class PlanFeasibilityAnalyzerTests
         starts.Should().Equal(expectedStartMinuteOfDay is { } minute
             ? new[] { Local(0, 0).AddMinutes(minute) }
             : []);
-        result.Options.Should().OnlyContain(option => option.StartAtUtc >= now);
+        result.Options.Should().OnlyContain(option => option.StartAtUtc >= now.AddMinutes(15));
+        await AssertEveryOfferCanBeCreated(input, result, FarApart(), now.AddMinutes(15));
     }
 
     [Fact]
