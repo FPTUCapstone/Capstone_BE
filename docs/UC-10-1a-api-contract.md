@@ -124,15 +124,17 @@ Validation that matters here (`400` with `ValidationProblemDetails`):
 | `Inactive` | Not active, not verified, no source, or unknown id. | null |
 | `NoOpeningHours` | The place has no usable opening hours. | null |
 | `Accommodation` | Hotels and stays can only be the start point. | null |
-| `ClosedThatDay` | The place has no opening hours at all on the trip's weekday. **Preview only**: other endpoints never return it. | null |
+| `ClosedThatDay` | The place has no opening hours at all on the weekday of the planned arrival. **Preview only**: other endpoints never return it. | null |
 | `ClosedAtArrival` | The place closes before the traveler would be done there. | closing time of that day |
 | `ExceedsEndTime` | Does not fit the window even alone with the longest window. | null |
 | `ExceedsBudget` | Costs more than the budget. | null |
 | `UnknownCost` | A budget is set and the place has no cost. | null |
 | `Unreachable` | No road between the start, the place and the end. If the **end point** is unreachable, every place shows as `Unreachable`. | null |
 
-`OutsideRadius` is never returned here (chosen places ignore the radius). Places that fit together are not listed in
-`blockedPlaces`; it is filled only when the places cannot fit even with the longest window.
+`OutsideRadius` is never returned here (chosen places ignore the radius). `blockedPlaces` lists two kinds of places: places that
+cannot be planned at all (`Inactive`, `NoOpeningHours`, `Accommodation`, `ClosedThatDay`, `Unreachable`, ...), which are listed whenever
+any chosen place is like that, even when the remaining places fit (then `feasible = false` and a `DropPlaces` option removes them);
+and, when the places cannot fit together even with the longest window, the places that explain why. Places that fit are not listed.
 
 When every chosen place is unavailable: `feasible = false`, `options = []`, `blockedPlaces` lists them. With no chosen
 places: `feasible = true`.
