@@ -17,6 +17,7 @@ internal static class PaymentCallbackAudit
     internal const string OperatorLinkMismatch = "The payment notification does not match its saved payment link.";
     internal const string OperatorNonSuccessCode = "Only a successful payment notification can complete this payment.";
     internal const string OperatorPaymentOnPlatformWebhook = "This payment requires its operator channel webhook.";
+    internal const string ServicePaymentOnPlatformWebhook = "This service payment requires its provider channel webhook.";
     internal const string UnmatchedOrderCodeReason = "No local payment transaction matches the signed order code.";
 
     internal static async Task RecordRejectionAsync(

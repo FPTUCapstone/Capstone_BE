@@ -185,6 +185,19 @@ Constants live on the owning entity/query (AGENTS §4.1): `MinimumPaymentWindow 
 `MinimumOnlineAmountVnd = 2_000` (payOS minimum — **NOT_VERIFIED** against payOS docs, verify in task C0),
 `ServiceOrderNamespace = 7_000_000_000_000_000` (+1e12, stays below payOS max 2^53-1 = 9_007_199_254_740_991).
 
+C0 result (09/12/2026, from <https://payos.vn/docs/api/> and <https://payos.vn/docs/cau-hoi-thuong-gap>):
+- `GET /v2/payment-requests/{id}` exists; `{id}` is the merchant `orderCode` or the payOS `paymentLinkId`; headers
+  `x-client-id` / `x-api-key`; data has `amount`, `amountPaid`, `amountRemaining`, `status`, `transactions`. Only `PENDING`
+  and `CANCELLED` appear in the docs, so C3/C15 decide "paid" from `amountPaid >= amount`, not from the status text.
+  `OperatorDirectPayOsGateway` has no query method yet; slice C adds one.
+- Minimum amount: **not documented**. `MinimumOnlineAmountVnd = 2_000` stays **NOT_VERIFIED** until a link of 1,000 and
+  2,000 VND is tried on a test channel.
+- `orderCode` maximum: not documented; 2^53-1 stays an assumption (JSON number safety).
+- `expiredAt`: Unix timestamp, Int32 (the gateways already send seconds).
+- `description`: documented limit **9 characters for bank accounts not linked through payOS**; no limit is documented for
+  linked accounts (25 is not documented). The tour flow already sends `TM {bookingCode}` (> 9). **Decision 09/12/2026
+  (developer): keep C14 as written (≤ 25, `TM SB{id}`), the same as the tour flow.**
+
 ### 12.1 Nearby (slice A)
 - N1 `lat` ∉ [-90, 90], `lng` ∉ [-180, 180], only one of them given, or a non-finite value → 400 `Nearby.InvalidCoordinates`.
 - N2 `radiusKm` missing → 5; ≤ 0 or > 20 → 400. `category` outside `AllowedCategories` → 400. Page/pageSize use the existing Explore bounds.

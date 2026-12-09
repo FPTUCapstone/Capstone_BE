@@ -73,6 +73,14 @@ public sealed class ProcessPayOsWebhookCommandHandler(
             return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, PaymentCallbackAudit.InvalidSignature);
         }
 
+        // TM-231 C5: a service payment is paid into the provider's own channel and only its channel webhook settles it.
+        if (ServicePaymentAttempt.IsServiceOrderCode(payload.Data.OrderCode))
+        {
+            await PaymentCallbackAudit.RecordRejectionAsync(dbContext, transactionId: null,
+                clock?.UtcNow ?? DateTimeOffset.UtcNow, PaymentCallbackAudit.ServicePaymentOnPlatformWebhook, cancellationToken);
+            return Result.Failure<bool>(PaymentErrorCodes.PaymentCallbackInvalid, PaymentCallbackAudit.ServicePaymentOnPlatformWebhook);
+        }
+
         // The platform key cannot authorize a payment collected by a TO, even if reused by mistake.
         var operatorPayment = await dbContext.PaymentTransactions.AsNoTracking()
             .AnyAsync(t => t.OrderCode == payload.Data.OrderCode

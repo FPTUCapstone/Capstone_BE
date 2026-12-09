@@ -87,6 +87,23 @@ Slice B execution notes (08/12/2026):
 | C6 | Mock complete + sync endpoints; traveler detail endpoint with payment fields | `Payments/MockCompleteServicePaymentCommand.cs`, `SyncServicePaymentCommand.cs`, `CommercialServiceBookingController.cs` | UT: mock disabled when provider ≠ Mock → 404; sync uses gateway status only. IT: full happy path Hotel Full + Restaurant Deposit with Mock | C13, C15 |
 | C7 | Lifecycle job: `AwaitingPayment` → `PaymentExpired` (+ cancel attempt), keep 100-row batches | `ServiceRequestLifecycleProcessor.cs` | UT `ServiceBookingLifecycleTests.cs` (+): expiry exactly at deadline; webhook-vs-job race resolved by lock (IT SQL) | C12 |
 
+Slice C execution notes (09/12/2026):
+- C0: findings are in spec §12 (payOS docs: order query exists; minimum amount and orderCode maximum not documented;
+  `description` limit documented only for unlinked accounts). C14 stays at 25 characters (developer decision 09/12/2026).
+- C1: a closed attempt (Expired/Cancelled) can still `Complete`, because a remote order can be paid after we closed it
+  locally; the completion then decides confirm or refund (C9-C11). `Complete` returns false for a same-reference replay.
+- C2: `PaymentChannelOwner` widens the owner gate to Service Providers (active provider login, as provider requests);
+  the Tour Operator rules are unchanged. Routes: `/api/v1/provider/payment-channel` (GET/PUT, POST verify).
+- C3: three steps so payOS is never called under a database lock. A `Creating` attempt younger than 2 minutes answers
+  409 `PaymentLinkInProgress`; an older one is cancelled remotely (best effort) and closed before a new order. A closed
+  attempt is saved before the new one is inserted (filtered unique index). Amount = floor(AmountDueOnline).
+- C4: `ServicePaymentCompletion` is shared by webhook, mock-complete and sync; notices have their own Vietnamese text per
+  outcome (the B8 texts would say "Bạn đã hủy" for a system cancel).
+- C6: `IPaymentGateway.GetPaymentLinkStatusAsync` (default null) is implemented for the provider channel gateway only;
+  "paid" = amountPaid >= amount, and `transactions` may be `{}` as in the payOS docs. The traveler list category filter
+  now accepts Hotel (gap left by B6). `GET /api/v1/traveler/service-booking-requests/{id}` was added for C15.
+- C7: no remote cancel at expiry: links are created with `expiredAt = min(15 min, deadline)`.
+
 ### Slice D — Cancellation & refund (PR 4)
 
 | # | Task | Files | Tests | Edge |

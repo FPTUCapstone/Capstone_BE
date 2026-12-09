@@ -51,7 +51,16 @@ public sealed record TravelerServiceBooking(
     DateTimeOffset? ResponseDeadlineUtc = null,
     decimal? ActualAmount = null,
     string PriceUnit = "",
-    string? FulfilmentLocationLabel = null);
+    string? FulfilmentLocationLabel = null,
+    // TM-231 plan C6 (spec §7, C15): payment state; AwaitingPayment stays until a verified payment.
+    string PaymentPolicy = CommercialService.PaymentPolicyPayAtVenue,
+    int? DepositPercent = null,
+    decimal AmountDueOnline = 0,
+    decimal AmountPaid = 0,
+    string PaymentStatus = ServiceBooking.PaymentStatusUnpaid,
+    DateTimeOffset? PaymentDeadline = null,
+    string RefundStatus = ServiceBooking.RefundStatusNone,
+    decimal RefundAmount = 0);
 public sealed record SubmitServiceBookingBody(
     long ServiceId,
     DateTimeOffset StartsAt,
@@ -77,6 +86,7 @@ public sealed record ListTravelerServiceBookings(
     string? Status = null,
     long? ItineraryId = null)
     : IRequest<Result<IReadOnlyList<TravelerServiceBooking>>>;
+public sealed record GetTravelerServiceBooking(long BookingId) : IRequest<Result<TravelerServiceBooking>>;
 public sealed record CancelTravelerServiceBooking(long BookingId)
     : IRequest<Result<CommercialServiceSubmission>>;
 
@@ -87,6 +97,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
       IRequestHandler<PublishCommercialServiceSlot, Result<CommercialServiceSlot>>,
       IRequestHandler<SubmitCommercialServiceBooking, Result<CommercialServiceSubmission>>,
       IRequestHandler<ListTravelerServiceBookings, Result<IReadOnlyList<TravelerServiceBooking>>>,
+      IRequestHandler<GetTravelerServiceBooking, Result<TravelerServiceBooking>>,
       IRequestHandler<CancelTravelerServiceBooking, Result<CommercialServiceSubmission>>
 {
     public const string SlotUnavailable = "MSG70";
@@ -338,7 +349,9 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         if (!string.IsNullOrWhiteSpace(request.Category))
         {
             var category = request.Category.Trim();
-            if (category is not (CommercialService.CategoryVehicle or CommercialService.CategoryRestaurant))
+            // TM-231 B6: hotels are requested through the same flow, so the traveler can filter them too.
+            if (category is not (CommercialService.CategoryVehicle or CommercialService.CategoryRestaurant
+                or CommercialService.CategoryHotel))
                 return Invalid<IReadOnlyList<TravelerServiceBooking>>("Invalid service category filter.");
             query = query.Where(item => item.Service.ServiceCategory == category);
         }
@@ -359,7 +372,24 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 && (linked.Id == itinerary.Id || (itinerary.SchedulingRequestId != null
                     && linked.SchedulingRequestId == itinerary.SchedulingRequestId))));
         }
-        var raw = await query.OrderByDescending(item => item.Id).Take(20)
+        return Result.Success<IReadOnlyList<TravelerServiceBooking>>(
+            await ProjectTravelerAsync(query.OrderByDescending(item => item.Id).Take(20), token));
+    }
+
+    public async Task<Result<TravelerServiceBooking>> Handle(GetTravelerServiceBooking request, CancellationToken token)
+    {
+        if (current.UserId is not long travelerId || current.Role != nameof(UserRole.Traveler)
+            || !await IsActiveTravelerAsync(travelerId, token))
+            return Forbidden<TravelerServiceBooking>();
+        var found = await ProjectTravelerAsync(
+            TravelerRequests(travelerId).AsNoTracking().Where(item => item.Id == request.BookingId), token);
+        return found.Count == 1 ? Result.Success(found[0]) : NotFound<TravelerServiceBooking>();
+    }
+
+    private static async Task<List<TravelerServiceBooking>> ProjectTravelerAsync(IQueryable<ServiceBooking> query,
+        CancellationToken token)
+    {
+        var raw = await query
             .Select(item => new
             {
                 item.Id,
@@ -378,8 +408,16 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 item.ActualAmount,
                 item.Service.PriceUnit,
                 item.Service.FulfilmentLocationLabel,
+                item.PaymentPolicy,
+                item.DepositPercent,
+                item.AmountDueOnline,
+                item.AmountPaid,
+                item.PaymentStatus,
+                item.PaymentDeadlineUtc,
+                item.RefundStatus,
+                item.RefundAmount,
             }).ToListAsync(token);
-        var result = raw.Select(item => new TravelerServiceBooking(
+        return raw.Select(item => new TravelerServiceBooking(
             item.Id,
             "SR-" + item.Id,
             item.ServiceName,
@@ -396,8 +434,15 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             item.RequestSubmittedAtUtc?.AddHours(24),
             item.ActualAmount,
             item.PriceUnit,
-            item.FulfilmentLocationLabel)).ToList();
-        return Result.Success<IReadOnlyList<TravelerServiceBooking>>(result);
+            item.FulfilmentLocationLabel,
+            item.PaymentPolicy,
+            item.DepositPercent,
+            item.AmountDueOnline,
+            item.AmountPaid,
+            item.PaymentStatus,
+            item.PaymentDeadlineUtc,
+            item.RefundStatus,
+            item.RefundAmount)).ToList();
     }
 
     public async Task<Result<CommercialServiceSubmission>> Handle(CancelTravelerServiceBooking request, CancellationToken token)
@@ -472,14 +517,19 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
     internal static async Task<bool> HasReadyChannelAsync(IApplicationDbContext db, CommercialService service,
         CancellationToken token)
     {
-        var providerUserId = service.PoiId is long poiId
+        var providerUserId = await PaymentRecipientUserIdAsync(db, service, token);
+        return providerUserId is long userId && await db.OperatorPaymentChannels.AnyAsync(
+            channel => channel.TourOperatorUserId == userId && channel.Status == OperatorPaymentChannel.StatusReady, token);
+    }
+
+    /// <summary>The provider login that answers requests for the service and is paid for it (TM-231 P2).</summary>
+    internal static async Task<long?> PaymentRecipientUserIdAsync(IApplicationDbContext db, CommercialService service,
+        CancellationToken token) =>
+        service.PoiId is long poiId
             ? await db.ProviderPoiLinks.Where(link => link.PointOfInterestId == poiId)
                 .Select(link => link.Provider.UserId).FirstOrDefaultAsync(token)
             : await db.ServiceProviders.Where(provider => provider.Id == service.ProviderId)
                 .Select(provider => provider.UserId).FirstOrDefaultAsync(token);
-        return providerUserId is long userId && await db.OperatorPaymentChannels.AnyAsync(
-            channel => channel.TourOperatorUserId == userId && channel.Status == OperatorPaymentChannel.StatusReady, token);
-    }
 
     private static CommercialServiceSubmission Submitted(ServiceBooking item) =>
         Receipt(item, ServiceBooking.PendingConfirmation);

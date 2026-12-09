@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -114,6 +116,48 @@ public sealed class OperatorDirectPayOsGateway(
                 $"PayOS (operator) rejected cancel (code {json?.Code ?? "unknown"}): {json?.Desc ?? "No description."}");
     }
 
+    /// <summary>TM-231 C0/C15: GET /v2/payment-requests/{orderCode} with the channel's own credentials.</summary>
+    public async Task<PaymentLinkStatus?> GetPaymentLinkStatusAsync(long orderCode, CancellationToken cancellationToken)
+    {
+        using var requestMessage = new HttpRequestMessage(HttpMethod.Get, $"{PayOsApiBaseUrl}/{orderCode}");
+        requestMessage.Headers.Add("x-client-id", snapshot.ClientId);
+        requestMessage.Headers.Add("x-api-key", snapshot.ApiKey);
+
+        using var response = await httpClient.SendAsync(requestMessage, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            throw new HttpRequestException(
+                $"PayOS (operator) payment status query failed with status {response.StatusCode}: {errorBody}");
+        }
+
+        var json = await response.Content.ReadFromJsonAsync<PayOsStatusResponse>(cancellationToken: cancellationToken);
+        var data = json?.Data;
+        // Never trust a body about another order.
+        if (!string.Equals(json?.Code, "00", StringComparison.Ordinal) || data?.OrderCode != orderCode) return null;
+
+        // The payOS docs show "transactions" as {} when there is none, so only an array is read.
+        var transaction = data.Transactions is { ValueKind: JsonValueKind.Array } transactions
+            && transactions.GetArrayLength() > 0
+            ? transactions[0].Deserialize<PayOsStatusTransaction>()
+            : null;
+        var paid = data.Amount > 0 && data.AmountPaid >= data.Amount;
+        return new PaymentLinkStatus(orderCode, data.Amount, data.AmountPaid, data.Status, data.Id,
+            transaction?.Reference, paid ? ParsePayOsTime(transaction?.TransactionDateTime) : null);
+    }
+
+    /// <summary>payOS sends ISO 8601 with an offset, or "yyyy-MM-dd HH:mm:ss" in Vietnam time (webhook format).</summary>
+    private static DateTimeOffset? ParsePayOsTime(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+            return new DateTimeOffset(local, TimeSpan.FromHours(7)).ToUniversalTime();
+        return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed.ToUniversalTime()
+            : null;
+    }
+
     public Task<RefundSubmissionResult> SubmitRefundAsync(
         RefundSubmissionRequest request,
         CancellationToken cancellationToken) => Task.FromResult(new RefundSubmissionResult(
@@ -133,6 +177,23 @@ public sealed class OperatorDirectPayOsGateway(
         [property: JsonPropertyName("checkoutUrl")] string? CheckoutUrl,
         [property: JsonPropertyName("qrCode")] string? QrCode,
         [property: JsonPropertyName("expiredAt")] long? ExpiredAt);
+
+    private sealed record PayOsStatusResponse(
+        [property: JsonPropertyName("code")] string? Code,
+        [property: JsonPropertyName("desc")] string? Desc,
+        [property: JsonPropertyName("data")] PayOsStatusData? Data);
+
+    private sealed record PayOsStatusData(
+        [property: JsonPropertyName("id")] string? Id,
+        [property: JsonPropertyName("orderCode")] long OrderCode,
+        [property: JsonPropertyName("amount")] long Amount,
+        [property: JsonPropertyName("amountPaid")] long AmountPaid,
+        [property: JsonPropertyName("status")] string? Status,
+        [property: JsonPropertyName("transactions")] JsonElement? Transactions);
+
+    private sealed record PayOsStatusTransaction(
+        [property: JsonPropertyName("reference")] string? Reference,
+        [property: JsonPropertyName("transactionDateTime")] string? TransactionDateTime);
 
     private sealed record PayOsCancelResponse(
         [property: JsonPropertyName("code")] string? Code,
