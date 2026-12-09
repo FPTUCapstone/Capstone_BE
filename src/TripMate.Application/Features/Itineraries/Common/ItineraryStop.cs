@@ -17,6 +17,9 @@ public static class StopInfeasibilityReasons
     public const string ClosedAtArrival = "ClosedAtArrival";
     public const string ExceedsEndTime = "ExceedsEndTime";
     public const string ExceedsBudget = "ExceedsBudget";
+    public const string Unreachable = "Unreachable";
+    public const string UnknownCost = "UnknownCost";
+    public const string Accommodation = "Accommodation";
 }
 
 /// <summary>The first stop that breaks an ordered itinerary and by how much.</summary>
