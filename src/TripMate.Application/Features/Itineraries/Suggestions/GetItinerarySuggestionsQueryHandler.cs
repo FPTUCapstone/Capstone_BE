@@ -46,6 +46,14 @@ public sealed class GetItinerarySuggestionsQueryHandler(
                 "Only the itinerary owner can change its stops.");
         }
 
+        // Same rule as AdjustItems: without a scheduling request the stops can be neither evaluated nor swapped.
+        if (!access.Value.CurrentItinerary.SchedulingRequestId.HasValue)
+        {
+            return Result.Failure<ItinerarySuggestionsDto>(
+                ItineraryErrorCodes.InvalidState,
+                "Suggestions are not available for this itinerary.");
+        }
+
         var itinerary = await dbContext.Itineraries
             .AsNoTracking()
             .Include(item => item.Items)
@@ -80,7 +88,7 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         }
 
         var currentIds = currentStops.Select(stop => stop.PoiId).ToHashSet();
-        var places = await LoadPlacesAsync(request, category, currentIds, cancellationToken);
+        var places = await LoadPlacesAsync(request, category, currentIds, query.IndoorOnly, cancellationToken);
         var anchorPoint = anchor.PointOfInterest is { } anchorPoi
             ? (anchorPoi.Latitude, anchorPoi.Longitude)
             : (request.StartLatitude, request.StartLongitude);
@@ -218,6 +226,7 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         SchedulingRequest request,
         string? category,
         IReadOnlySet<long> currentIds,
+        bool indoorOnly,
         CancellationToken cancellationToken)
     {
         var bounds = LocationBounds.From(
@@ -247,7 +256,14 @@ public sealed class GetItinerarySuggestionsQueryHandler(
                     poi.Longitude) <= request.SearchRadiusKm)
                 .ToList();
 
-        if (isFood)
+        if (indoorOnly)
+        {
+            // TM-234 P9: same candidate rule as SevereWeatherStrategy; an indoor beach does not exist, so the
+            // category is not kept, and the attractions branch below already leaves out food and accommodation.
+            baseQuery = baseQuery.Where(poi => poi.IndoorOutdoor == IndoorOutdoorType.Indoor
+                && poi.IndoorOutdoorReviewedAtUtc != null);
+        }
+        else if (isFood)
         {
             var foodPlaces = await baseQuery
                 .Where(poi => foodAliases.Contains(poi.Category.Name.Trim().ToLower()))
@@ -255,7 +271,7 @@ public sealed class GetItinerarySuggestionsQueryHandler(
             return FilterReady(foodPlaces);
         }
 
-        if (!string.IsNullOrEmpty(category))
+        if (!indoorOnly && !string.IsNullOrEmpty(category))
         {
             var categoryAliases = PoiCategoryNames.GetAcceptedNames(category)
                 .Select(alias => alias.ToLowerInvariant()).ToArray();

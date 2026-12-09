@@ -1200,6 +1200,54 @@ public sealed class ItineraryVersionServiceTests
     }
 
     [Fact]
+    public async Task Suggestions_ReplaceIndoorOnly_OffersOnlyReviewedIndoorAttractionsOfAnyCategory()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var beach = await AddPlanningReadyPoiAsync(dbContext, "Nature", "My Khe Beach");
+        var museum = await AddPlanningReadyPoiAsync(dbContext, "Museum", "Cham Museum", 16.0480m, 108.2070m);
+        var unreviewedIndoor = await AddPlanningReadyPoiAsync(dbContext, "Museum", "Unreviewed Gallery", 16.0481m, 108.2071m);
+        var outdoorPark = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Apec Park", 16.0482m, 108.2072m);
+        var indoorCafe = await AddPlanningReadyPoiAsync(dbContext, PoiCategoryNames.FoodAndDrink, "Indoor Cafe", 16.0483m, 108.2073m);
+        museum.ReviewIndoorOutdoor(IndoorOutdoorType.Indoor, Now);
+        outdoorPark.ReviewIndoorOutdoor(IndoorOutdoorType.Outdoor, Now);
+        indoorCafe.ReviewIndoorOutdoor(IndoorOutdoorType.Indoor, Now);
+        dbContext.Entry(unreviewedIndoor).Property(poi => poi.IndoorOutdoor).CurrentValue = IndoorOutdoorType.Indoor;
+        await dbContext.SaveChangesAsync();
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42);
+        var itinerary = await AddItineraryAsync(dbContext, request, 1, beach.Id);
+
+        var result = await CreateSuggestionsHandler(dbContext).Handle(
+            new GetItinerarySuggestionsQuery(
+                itinerary.Id, 42, GetItinerarySuggestionsQuery.KindReplace, null, itinerary.Items.Single().Id,
+                IndoorOnly: true),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Items.Select(item => item.PoiId).Should().Equal(museum.Id);
+    }
+
+    [Fact]
+    public async Task Suggestions_ReplaceIndoorOnly_WhenNoReviewedIndoorPlace_OffersNothing()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var beach = await AddPlanningReadyPoiAsync(dbContext, "Nature", "My Khe Beach");
+        var park = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Apec Park", 16.0480m, 108.2070m);
+        park.ReviewIndoorOutdoor(IndoorOutdoorType.Mixed, Now);
+        await dbContext.SaveChangesAsync();
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42);
+        var itinerary = await AddItineraryAsync(dbContext, request, 1, beach.Id);
+
+        var result = await CreateSuggestionsHandler(dbContext).Handle(
+            new GetItinerarySuggestionsQuery(
+                itinerary.Id, 42, GetItinerarySuggestionsQuery.KindReplace, null, itinerary.Items.Single().Id,
+                IndoorOnly: true),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Items.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Suggestions_ByAnotherTraveler_AreDenied()
     {
         await using var dbContext = TestDbContext.Create();

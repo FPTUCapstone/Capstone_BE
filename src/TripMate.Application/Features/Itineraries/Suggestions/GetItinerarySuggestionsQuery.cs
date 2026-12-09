@@ -10,13 +10,16 @@ namespace TripMate.Application.Features.Itineraries.Suggestions;
 /// Places the traveler can add to or swap into the current itinerary. <c>Food</c> suggests restaurants to
 /// insert after <see cref="AfterItemId"/>; <c>Replace</c> suggests places of the same category as the stop
 /// <see cref="ReplaceItemId"/>. Each suggestion is scheduled first (nothing saved) to tell whether it fits.
+/// <see cref="IndoorOnly"/> (TM-234, <c>Replace</c> only) swaps the same-category rule for "Indoor and reviewed",
+/// the bad-weather alternative: any sightseeing category, never food or accommodation.
 /// </summary>
 public sealed record GetItinerarySuggestionsQuery(
     long ItineraryId,
     long TravelerUserId,
     string Kind,
     long? AfterItemId,
-    long? ReplaceItemId)
+    long? ReplaceItemId,
+    bool IndoorOnly = false)
     : IRequest<Result<ItinerarySuggestionsDto>>
 {
     public const string KindFood = "Food";

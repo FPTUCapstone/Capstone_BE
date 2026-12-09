@@ -179,6 +179,23 @@ public static class DependencyInjection
                 and <= WeatherTipsOptions.MaxTimeoutSeconds,
                 "WeatherTips timeout must be between 1 and 10 seconds.")
             .ValidateOnStart();
+        services.AddOptions<TripMate.Application.Features.Itineraries.PreTripCheck.PreTripCheckOptions>()
+            .Bind(configuration.GetSection(TripMate.Application.Features.Itineraries.PreTripCheck.PreTripCheckOptions.SectionName))
+            .Validate(options => options.ForecastTimeoutSeconds is
+                    >= TripMate.Application.Features.Itineraries.PreTripCheck.PreTripCheckOptions.MinForecastTimeoutSeconds
+                    and <= TripMate.Application.Features.Itineraries.PreTripCheck.PreTripCheckOptions.MaxForecastTimeoutSeconds,
+                "PreTripCheck forecast timeout must be between 1 and 30 seconds.")
+            .Validate(options => options.ScanInterval
+                    >= TripMate.Application.Features.Itineraries.PreTripCheck.PreTripCheckOptions.MinScanInterval
+                    && options.ScanInterval
+                    <= TripMate.Application.Features.Itineraries.PreTripCheck.PreTripCheckOptions.MaxScanInterval,
+                "PreTripCheck scan interval must be between 1 minute and 1 hour.")
+            .ValidateOnStart();
+        services.AddScoped<
+            TripMate.Application.Features.Itineraries.PreTripCheck.IPreTripCheckEvaluator,
+            TripMate.Application.Features.Itineraries.PreTripCheck.PreTripCheckEvaluator>();
+        services.AddScoped<TripMate.Application.Features.Itineraries.PreTripCheck.PreTripCheckScanner>();
+        services.AddHostedService<PreTripCheckBackgroundService>();
         services.AddHttpClient<IDayForecastProvider, TomorrowDayForecastProvider>((provider, client) =>
         {
             var weather = provider.GetRequiredService<IOptions<TomorrowWeatherOptions>>().Value;
