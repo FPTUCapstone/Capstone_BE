@@ -385,25 +385,25 @@ public sealed class LunchBreakTests
         var options = new SchedulingGenerationOptions { SolverMode = mode, EnableOptionalRouteOptimization = optimize };
         var lunches = 0;
         foreach (var start in new[] { "07:00", "08:00", "09:30", "10:45", "11:30" })
-        foreach (var rest in new[] { RestPreference.None, RestPreference.Auto, RestPreference.Frequent })
-        foreach (var chosen in new[] { 45, 100, 150, 210 })
-        {
-            var pois = new[]
-            {
-                Poi(1, "Chosen", chosen),
-                Poi(2, "Optional 1", 90),
-                Poi(3, "Optional 2", 120),
-                Poi(4, "Cafe", 30, "Cafe"),
-            };
-            var (input, matrix) = Scenario(rest, pois, start: At(start), minutes: 480);
-            input = input with { MandatoryPoiIds = [1] };
+            foreach (var rest in new[] { RestPreference.None, RestPreference.Auto, RestPreference.Frequent })
+                foreach (var chosen in new[] { 45, 100, 150, 210 })
+                {
+                    var pois = new[]
+                    {
+                        Poi(1, "Chosen", chosen),
+                        Poi(2, "Optional 1", 90),
+                        Poi(3, "Optional 2", 120),
+                        Poi(4, "Cafe", 30, "Cafe"),
+                    };
+                    var (input, matrix) = Scenario(rest, pois, start: At(start), minutes: 480);
+                    input = input with { MandatoryPoiIds = [1] };
 
-            var result = await new ItineraryGenerationService(new FixedRouting(matrix), options)
-                .GenerateAsync(input, CancellationToken.None);
+                    var result = await new ItineraryGenerationService(new FixedRouting(matrix), options)
+                        .GenerateAsync(input, CancellationToken.None);
 
-            result.IsSuccess.Should().BeTrue($"{mode}/{optimize} {start} {rest} {chosen}: {result.ErrorMessage}");
-            lunches += result.Value.Items.Count(item => item.RecommendationReason == RestStopReasons.LunchCode);
-        }
+                    result.IsSuccess.Should().BeTrue($"{mode}/{optimize} {start} {rest} {chosen}: {result.ErrorMessage}");
+                    lunches += result.Value.Items.Count(item => item.RecommendationReason == RestStopReasons.LunchCode);
+                }
 
         if (mode == SchedulingSolverMode.Heuristic)
         {
