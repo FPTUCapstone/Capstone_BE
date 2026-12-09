@@ -45,7 +45,9 @@ public sealed class PreviewSchedulingRequestQueryHandler(
                 .Where(poi => placeIds.Contains(poi.Id))
                 .ToDictionaryAsync(poi => poi.Id, cancellationToken);
 
-        // The failures of creation, in its order.
+        // The refusals of creation, checked in this order: the end place, then public transit, then the chosen places.
+        // Creation looks at the chosen places before public transit, so a request that breaks both gets the transit
+        // refusal here and the place refusal there.
         PointOfInterest? endPoi = null;
         if (canonical.EndPoiId.HasValue
             && (!places.TryGetValue(canonical.EndPoiId.Value, out endPoi) || endPoi.Status != PointOfInterestStatus.Active))
