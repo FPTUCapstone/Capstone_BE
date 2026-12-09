@@ -40,7 +40,7 @@ public static class LunchBreakPolicy
     /// <summary>
     /// Called after each visit: the time the lunch break starts if it must come now, otherwise null.
     /// <paramref name="readyAtUtc"/> is when the visit ends; <paramref name="nextVisitDepartureUtc"/> is when the next
-    /// visit would end if the traveler went straight to it, null when there is none.
+    /// visit would end if the traveler went straight to it; when there is none the result is always null.
     /// </summary>
     public static DateTimeOffset? StartAt(
         GenerationInput input,
@@ -59,8 +59,15 @@ public static class LunchBreakPolicy
             return null;
         }
 
+        // Lunch is only ever between visits: the day is over after the last one and the traveler eats freely, so a
+        // trailing break never turns a plan that fits into one that does not.
+        if (nextVisitDepartureUtc is not { } nextDeparture)
+        {
+            return null;
+        }
+
         if (ready.TimeOfDay < LatestStartOfPlan
-            && (nextVisitDepartureUtc is not { } nextDeparture || nextDeparture <= LocalToUtc(startDate + LatestStart, input.TimeZone)))
+            && nextDeparture <= LocalToUtc(startDate + LatestStart, input.TimeZone))
         {
             return null;
         }

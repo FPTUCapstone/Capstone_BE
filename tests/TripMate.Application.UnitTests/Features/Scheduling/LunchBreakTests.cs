@@ -42,12 +42,14 @@ public sealed class LunchBreakTests
     [InlineData("11:29", "13:00", null)]
     [InlineData("11:29", "13:01", "11:29")]
     [InlineData("11:29", null, null)]
-    [InlineData("11:30", null, "11:30")]
+    [InlineData("11:30", null, null)]
+    [InlineData("12:00", null, null)]
+    [InlineData("13:00", null, null)]
     [InlineData("11:45", "14:00", "11:45")]
     [InlineData("10:30", "14:00", "11:00")]
     [InlineData("10:29", "14:00", null)]
     [InlineData("09:00", "14:00", null)]
-    public void StartAt_FollowsTheThreeRules(string readyAt, string? nextDeparture, string? expected)
+    public void StartAt_FollowsTheRules(string readyAt, string? nextDeparture, string? expected)
     {
         var input = Input(Morning, 540, RestPreference.None, []);
 
@@ -259,7 +261,8 @@ public sealed class LunchBreakTests
     [Fact]
     public async Task LunchPushingPastTheWindow_IsInfeasible()
     {
-        // Without lunch the plan ends at 14:50 inside the 420-minute window (15:00); the 45 minutes of lunch do not fit.
+        // The lunch sits between the two visits (ready 11:15, the second would end 15:15): without it the plan ends
+        // 14:50 inside the 420-minute window (15:00), with it the second visit is pushed past the window.
         var pois = new[] { Poi(1, "Museum 1", 180), Poi(2, "Museum 2", 180) };
         var (withLunch, matrix) = Scenario(RestPreference.None, pois, minutes: 420);
         var (withoutLunch, _) = Scenario(RestPreference.None, pois, minutes: 420, lunchBreak: false);
@@ -322,15 +325,51 @@ public sealed class LunchBreakTests
             "Visit 2 12:30-14:00");
     }
 
-    [Fact]
-    public async Task LunchAfterTheLastVisit_WhenItEndsInTheLunchWindow()
+    /// <summary>R12: lunch is only ever between visits; the day is over after the last one.</summary>
+    [Theory]
+    [InlineData(SchedulingSolverMode.Heuristic)]
+    [InlineData(SchedulingSolverMode.Csp)]
+    public async Task LastVisitEndingInTheLunchWindow_GetsNoTrailingLunch_AndTheSamePlanAsWithLunchOff(SchedulingSolverMode mode)
     {
-        // Rule 2 only skips the break before 11:30; a plan whose last visit ends at noon still gets it.
+        // 08:00 to 13:30, the only visit ends 13:00 and the traveler is back at 13:20: a trailing lunch would not fit.
+        var pois = new[] { Poi(1, "Museum 1", 285) };
+        var (on, matrix) = Scenario(RestPreference.None, pois, minutes: 330);
+        var (off, _) = Scenario(RestPreference.None, pois, minutes: 330, lunchBreak: false);
+        var routing = new FixedRouting(matrix);
+        var options = new SchedulingGenerationOptions { SolverMode = mode };
+
+        var withLunch = await new ItineraryGenerationService(routing, options).GenerateAsync(on, CancellationToken.None);
+        var withoutLunch = await new ItineraryGenerationService(routing, options).GenerateAsync(off, CancellationToken.None);
+
+        withLunch.IsSuccess.Should().BeTrue(withLunch.ErrorMessage);
+        Timeline(withLunch.Value).Should().Equal("Visit 1 08:15-13:00");
+        withLunch.Value.Items.Should().Equal(withoutLunch.Value.Items);
+        withLunch.Value.EndAtUtc.Should().Be(withoutLunch.Value.EndAtUtc);
+    }
+
+    [Fact]
+    public async Task LastVisitEndingAtNoon_GetsNoTrailingLunch()
+    {
         var (input, matrix) = Scenario(RestPreference.None, [Poi(1, "Museum 1", 220)], minutes: 420);
 
         var plan = (await Fixed(input, matrix, 1)).Value;
 
-        Timeline(plan).Should().Equal("Visit 1 08:15-11:55", "Rest Lunch break 11:55-12:40");
+        Timeline(plan).Should().Equal("Visit 1 08:15-11:55");
+    }
+
+    [Fact]
+    public async Task LunchBetweenVisits_IsExactlyOneBreak_InALongerDay()
+    {
+        var (input, matrix) = Scenario(RestPreference.None,
+            [Poi(1, "Museum 1", 180), Poi(2, "Museum 2", 60), Poi(3, "Museum 3", 60)], minutes: 600);
+
+        var plan = (await Fixed(input, matrix, 1, 2, 3)).Value;
+
+        Timeline(plan).Should().Equal(
+            "Visit 1 08:15-11:15",
+            "Visit 2 11:30-12:30",
+            "Rest Lunch break 12:30-13:15",
+            "Visit 3 13:30-14:30");
     }
 
     /// <summary>
@@ -366,7 +405,11 @@ public sealed class LunchBreakTests
             lunches += result.Value.Items.Count(item => item.RecommendationReason == RestStopReasons.LunchCode);
         }
 
-        lunches.Should().BeGreaterThan(0);
+        if (mode == SchedulingSolverMode.Heuristic)
+        {
+            // The Csp may choose plans with no visit after the lunch hour; the heuristic's sweep must contain some.
+            lunches.Should().BeGreaterThan(0);
+        }
     }
 
     [Fact]
@@ -455,6 +498,35 @@ public sealed class LunchBreakTests
         var act = () => new GeneratedItineraryInvariantValidator().Validate(input, matrix, candidates, plan with { Items = items });
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*lunch*");
+    }
+
+    [Fact]
+    public void Validator_RejectsATrailingLunchItem_AndDoesNotDemandOne()
+    {
+        var candidates = new[] { Poi(1, "Museum 1", 220) };
+        var (input, matrix) = Scenario(RestPreference.None, candidates, minutes: 420);
+        var indices = new Dictionary<long, int> { [1] = 1 };
+        var plan = new ItineraryScheduleEvaluator().Evaluate(input, candidates, matrix, candidates, indices)!.Plan;
+        var visit = plan.Items.Single();
+        var trailing = plan with
+        {
+            Items =
+            [
+                visit,
+                new GeneratedItineraryItem(
+                    2, null, null, ItineraryItemKind.Rest, visit.PlannedDepartureUtc,
+                    visit.PlannedDepartureUtc.AddMinutes(45), false, null, RestStopReasons.LunchCode),
+            ],
+            EndAtUtc = plan.EndAtUtc.AddMinutes(45),
+            TotalDurationMinutes = plan.TotalDurationMinutes + 45,
+        };
+
+        var validator = new GeneratedItineraryInvariantValidator();
+        var reject = () => validator.Validate(input, matrix, candidates, trailing);
+        var accept = () => validator.Validate(input, matrix, candidates, plan);
+
+        reject.Should().Throw<InvalidOperationException>().WithMessage("*lunch*");
+        accept.Should().NotThrow();
     }
 
     [Fact]

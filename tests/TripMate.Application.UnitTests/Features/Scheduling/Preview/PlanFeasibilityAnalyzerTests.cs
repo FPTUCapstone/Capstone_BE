@@ -90,21 +90,22 @@ public sealed class PlanFeasibilityAnalyzerTests
 
     /// <summary>
     /// Lunch changes with the window, so the trial runs must carry what they were run with. At 300 minutes the window
-    /// ends 13:00 and lunch does not apply; the places need 14:05 with lunch, so the offered window applies it.
+    /// ends 13:00 and lunch does not apply; with lunch between the two visits the places need until 14:50, so the offered
+    /// window applies it.
     /// </summary>
     [Fact]
     public async Task EndLaterOffer_WhereLunchAppliesOnlyInTheOfferedWindow_IsRunWithLunch()
     {
-        var input = Trip(300, Poi(1, 210), Poi(2, 60)) with { LunchBreak = true };
+        var input = Trip(300, Poi(1, 150), Poi(2, 150)) with { LunchBreak = true };
         LunchBreakPolicy.Applies(input).Should().BeFalse();
 
         var result = await Analyze(input, new Roads(5));
 
         result.Feasible.Should().BeFalse();
         var endLater = result.Options.Single(option => option.Kind == PlanOptionKind.EndLater);
-        endLater.AvailableMinutes.Should().Be(375);
+        endLater.AvailableMinutes.Should().Be(420);
         LunchBreakPolicy.Applies(input with { AvailableMinutes = endLater.AvailableMinutes }).Should().BeTrue();
-        endLater.EndAtUtc.Should().Be(Local(14, 5));
+        endLater.EndAtUtc.Should().Be(Local(14, 50));
         var plan = await ItineraryGenerationService.ForTrialRuns(new Roads(5), new SchedulingGenerationOptions())
             .GenerateAsync(input with { AvailableMinutes = endLater.AvailableMinutes }, CancellationToken.None);
         plan.Value.Items.Should().ContainSingle(item => item.RecommendationReason == RestStopReasons.LunchCode);
