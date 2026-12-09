@@ -70,6 +70,9 @@ Slice B execution notes (08/12/2026):
 - B7: accept tests live in `ProviderRequestAcceptTests.cs`. The "publish below holds" case is a regression test that
   was already green from B6 (`CountHeldAsync`). `PaymentWindowTooShort` uses the §12 name (§8 listed `PaymentWindowClosed`).
 - B8: the notification fallback no longer says "completed" for an unknown status.
+- B5b (added 09/12/2026, it was missed in the first B6–B8 commit): the channel that decides `bookingMode` is the one of
+  the provider linked to the POI (`ProviderPoiLinks`, unique per POI), the same rule as submit (`HasReadyChannelAsync`).
+  It is evaluated only for the returned page. A service with an online policy and no POI link is `ContactOnly`.
 
 ### Slice C — Payment (PR 3)
 

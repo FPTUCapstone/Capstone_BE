@@ -12,10 +12,12 @@ using TripMate.Api.Common;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Admin.StatisticalReports.Common;
 using TripMate.Application.Features.Admin.StatisticalReports.Exports;
+using TripMate.Application.Features.Admin.StatisticalReports.GetAnalytics;
 using TripMate.Application.Features.Admin.StatisticalReports.GetDashboard;
 using TripMate.Application.Features.Admin.StatisticalReports.GetOperators;
 using TripMate.Application.Features.Admin.StatisticalReports.GetPeriods;
 using TripMate.Application.Features.Admin.StatisticalReports.GetReport;
+using TripMate.Application.Features.Admin.StatisticalReports.GetTrends;
 using TripMate.Domain.Entities;
 
 namespace TripMate.Api.Controllers.V1;
@@ -35,6 +37,24 @@ public sealed class AdminStatisticalReportsController(
     {
         Response.Headers.CacheControl = "no-store";
         var result = await Sender.Send(new GetAdminDashboardQuery(), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    [HttpGet("analytics")]
+    [ProducesResponseType(typeof(AdminAnalyticsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAnalytics(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var result = await Sender.Send(new GetAdminAnalyticsQuery(), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    [HttpGet("trends")]
+    [ProducesResponseType(typeof(StatisticalTrendsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetTrends(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var result = await Sender.Send(new GetStatisticalTrendsQuery(), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 
