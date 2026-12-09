@@ -166,6 +166,10 @@ Slice D + E execution notes (09/12/2026). Developer decision: D and E are delive
 - E5: `Tm231OfferAcceptanceSqlServerTests` runs Contact → Offer → Accept → Mock pay → Confirmed → Outcome → statement
   (`TotalActualAmount` 2,500,000, commission 250,000) on SQL Server through HTTP.
 
+Retiring the deposit (10/12/2026, developer decision, added to the slice D + E branch): `UpdateServicePaymentPolicy` accepts only
+`PayAtVenue` and `Full`; migration `20261210_tm231_retire_deposit_policy.sql` (forward-only, idempotent) moves services on `Deposit`
+to `PayAtVenue`. Domain, CHECK constraints and snapshots are kept on purpose, so existing Deposit bookings still work.
+
 ## 3. Verification per slice (Definition of Done)
 
 ```powershell

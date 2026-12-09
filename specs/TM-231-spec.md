@@ -289,5 +289,10 @@ C0 result (09/12/2026, from <https://payos.vn/docs/api/> and <https://payos.vn/d
   amount). Pay-at-venue is unchanged.
 - E1/B3: the offer table has no policy columns, so the payment policy is snapshotted into the booking at **accept**, after the
   same checks as at create (Ready channel, amount due ≥ 2,000 VND).
+- **P3 retired (developer decision 10/12/2026):** the percentage deposit is removed from the product. A provider can only choose
+  `PayAtVenue` or `Full` (`PUT …/payment-policy` answers 400 for `Deposit`); migration `20261210_tm231_retire_deposit_policy.sql`
+  moves services still on `Deposit` back to `PayAtVenue`. The domain, the CHECK constraints and `depositPercent` (always null now)
+  stay so a Deposit booking already made is still read and finished; nothing creates a new one. Sections of this spec that
+  describe `Deposit` (P3, B2, B4, §6, C8, D2 deposit base) apply only to those existing bookings.
 - E3: repeating the accept by the inquiry's traveler returns the booking created the first time (SB-13); only a withdrawn or
   expired offer answers 409. An arrival that has passed, or a prepaid payment window under 30 minutes, expires the offer.

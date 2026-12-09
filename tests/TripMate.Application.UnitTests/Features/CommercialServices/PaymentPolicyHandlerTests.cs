@@ -53,27 +53,39 @@ public sealed class PaymentPolicyHandlerTests
 
         var full = await fixture.Handler().Handle(
             new UpdateServicePaymentPolicy(fixture.ServiceId, CommercialService.PaymentPolicyFull, null), default);
-        var deposit = await fixture.Handler().Handle(
-            new UpdateServicePaymentPolicy(fixture.ServiceId, CommercialService.PaymentPolicyDeposit, 30), default);
 
         full.ErrorCode.Should().Be(CommercialServiceErrorCodes.ChannelNotReady);
-        deposit.ErrorCode.Should().Be(CommercialServiceErrorCodes.ChannelNotReady);
         (await fixture.StoredPolicyAsync()).Should().Be((CommercialService.PaymentPolicyPayAtVenue, (int?)null));
     }
 
     [Fact]
-    public async Task Ready_channel_allows_a_deposit_policy_and_the_read_reflects_it()
+    public async Task Ready_channel_allows_the_full_policy_and_the_read_reflects_it()
     {
         await using var fixture = await Fixture.Create(OperatorPaymentChannel.StatusReady);
 
         var update = await fixture.Handler().Handle(
-            new UpdateServicePaymentPolicy(fixture.ServiceId, CommercialService.PaymentPolicyDeposit, 30), default);
+            new UpdateServicePaymentPolicy(fixture.ServiceId, CommercialService.PaymentPolicyFull, null), default);
         var read = await fixture.Handler().Handle(new GetServicePaymentPolicy(fixture.ServiceId), default);
 
         update.IsSuccess.Should().BeTrue();
-        read.Value.Should().Be(new ServicePaymentPolicyDto(fixture.ServiceId, CommercialService.PaymentPolicyDeposit,
-            30, OperatorPaymentChannel.StatusReady, true));
-        (await fixture.StoredPolicyAsync()).Should().Be((CommercialService.PaymentPolicyDeposit, (int?)30));
+        read.Value.Should().Be(new ServicePaymentPolicyDto(fixture.ServiceId, CommercialService.PaymentPolicyFull,
+            null, OperatorPaymentChannel.StatusReady, true));
+        (await fixture.StoredPolicyAsync()).Should().Be((CommercialService.PaymentPolicyFull, (int?)null));
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(30)]
+    [InlineData(90)]
+    public async Task The_percentage_deposit_can_no_longer_be_chosen_even_with_a_ready_channel(int percent)
+    {
+        await using var fixture = await Fixture.Create(OperatorPaymentChannel.StatusReady);
+
+        var result = await fixture.Handler().Handle(
+            new UpdateServicePaymentPolicy(fixture.ServiceId, CommercialService.PaymentPolicyDeposit, percent), default);
+
+        result.ErrorCode.Should().Be(ProviderRequestErrors.InvalidInput);
+        (await fixture.StoredPolicyAsync()).Should().Be((CommercialService.PaymentPolicyPayAtVenue, (int?)null));
     }
 
     [Theory]
