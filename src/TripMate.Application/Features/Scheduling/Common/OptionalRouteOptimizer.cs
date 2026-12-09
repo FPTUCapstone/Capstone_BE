@@ -29,7 +29,9 @@ public sealed class OptionalRouteOptimizer(
 
         var comparator = new ScheduleGlobalComparator(sortedOptionals);
 
-        // 1. Generate legacy baselines for all mandatory permutations
+        // 1. Generate legacy baselines for all mandatory permutations. When lunch applies they run the evaluator, so
+        // the runs are counted here and taken from the same budget as the search below.
+        var legacyRuns = new LegacyBaselineRuns(_options.MaxRouteEvaluations / 2);
         var feasibleBaselines = new List<EvaluatedItinerarySchedule>();
         var mandatoryPermutations = Permute(mandatoryCandidates).ToArray();
 
@@ -42,7 +44,8 @@ public sealed class OptionalRouteOptimizer(
                 matrix,
                 matrixCandidates,
                 candidateMatrixIndices,
-                sortedOptionals);
+                sortedOptionals,
+                legacyRuns);
 
             if (legacyBaseline is not null)
             {
@@ -63,7 +66,7 @@ public sealed class OptionalRouteOptimizer(
             return new OptimizationResult(
                 bestLegacy,
                 bestLegacy,
-                EvaluationsCount: 0,
+                EvaluationsCount: legacyRuns.Count,
                 SeedCount: 0,
                 ReconsideredAdmissionsCount: 0,
                 TwoOptMovesCount: 0,
@@ -73,8 +76,8 @@ public sealed class OptionalRouteOptimizer(
         }
 
         var sw = Stopwatch.StartNew();
-        var evaluationsBudget = _options.MaxRouteEvaluations;
-        var evaluationsCount = 0;
+        var evaluationsBudget = _options.MaxRouteEvaluations - legacyRuns.Count;
+        var evaluationsCount = legacyRuns.Count;
         var twoOptMoves = 0;
         var relocateMoves = 0;
         var reconsideredAdmissions = 0;
@@ -532,12 +535,13 @@ public sealed class OptionalRouteOptimizer(
         RouteDurationMatrix matrix,
         IReadOnlyList<GenerationCandidate> matrixCandidates,
         IReadOnlyDictionary<long, int> candidateMatrixIndices,
-        IReadOnlyList<GenerationCandidate> optionalCandidates)
+        IReadOnlyList<GenerationCandidate> optionalCandidates,
+        LegacyBaselineRuns? runs = null)
     {
         if (LunchBreakPolicy.Applies(input))
         {
             return BuildLegacyBaselineWithLunch(
-                input, sequence, matrix, matrixCandidates, candidateMatrixIndices, optionalCandidates);
+                input, sequence, matrix, matrixCandidates, candidateMatrixIndices, optionalCandidates, runs);
         }
 
         var currentTime = input.StartAtUtc;
@@ -802,7 +806,10 @@ public sealed class OptionalRouteOptimizer(
     /// The baseline when the lunch break applies. Whether a break comes after a visit depends on the visit that follows
     /// it, and this simulation decides each rest before it knows which optional place is admitted next, so it cannot
     /// place the break itself: it appends the optional places in canonical order and keeps each one the evaluator, which
-    /// places the break, still fits. Without lunch the simulation above is unchanged.
+    /// places the break, still fits. Every run is counted in <paramref name="runs"/>; once optional places have used
+    /// their share of the budget no more are appended, and the last schedule the evaluator verified is returned.
+    /// The evaluation of the chosen places themselves always runs: without it the order cannot be judged.
+    /// Without lunch the simulation above is unchanged.
     /// </summary>
     private EvaluatedItinerarySchedule? BuildLegacyBaselineWithLunch(
         GenerationInput input,
@@ -810,9 +817,15 @@ public sealed class OptionalRouteOptimizer(
         RouteDurationMatrix matrix,
         IReadOnlyList<GenerationCandidate> matrixCandidates,
         IReadOnlyDictionary<long, int> candidateMatrixIndices,
-        IReadOnlyList<GenerationCandidate> optionalCandidates)
+        IReadOnlyList<GenerationCandidate> optionalCandidates,
+        LegacyBaselineRuns? runs)
     {
         var current = sequence.ToList();
+        if (current.Count > 0 && runs is not null)
+        {
+            runs.Count++;
+        }
+
         var schedule = current.Count == 0
             ? null
             : _evaluator.Evaluate(input, current, matrix, matrixCandidates, candidateMatrixIndices);
@@ -823,6 +836,16 @@ public sealed class OptionalRouteOptimizer(
 
         foreach (var candidate in optionalCandidates)
         {
+            if (runs is not null && runs.Count >= runs.OptionalLimit)
+            {
+                break;
+            }
+
+            if (runs is not null)
+            {
+                runs.Count++;
+            }
+
             current.Add(candidate);
             var extended = _evaluator.Evaluate(input, current, matrix, matrixCandidates, candidateMatrixIndices);
             if (extended is null)
@@ -836,6 +859,17 @@ public sealed class OptionalRouteOptimizer(
         }
 
         return schedule;
+    }
+
+    /// <summary>
+    /// Evaluator runs of the legacy baselines when lunch applies. Optional places are appended only while
+    /// <see cref="Count"/> is below <see cref="OptionalLimit"/>, so the baselines leave the rest of the budget to the search.
+    /// </summary>
+    public sealed class LegacyBaselineRuns(int optionalLimit)
+    {
+        public int Count { get; set; }
+
+        public int OptionalLimit { get; } = optionalLimit;
     }
 
     private static IEnumerable<IReadOnlyList<GenerationCandidate>> Permute(

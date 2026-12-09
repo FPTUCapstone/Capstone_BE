@@ -22,6 +22,10 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
     public const int MaxDiningRestApproachMinutes = 15;
     private const int OpeningLookaheadDays = 7;
     private readonly SchedulingGenerationOptions _options = options ?? new SchedulingGenerationOptions();
+    private int _evaluationCount;
+
+    /// <summary>How many times <see cref="Evaluate"/> has run on this instance; lets tests check an evaluation budget.</summary>
+    internal int EvaluationCount => Volatile.Read(ref _evaluationCount);
 
     public EvaluatedItinerarySchedule? Evaluate(
         GenerationInput input,
@@ -32,6 +36,7 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        Interlocked.Increment(ref _evaluationCount);
 
         if (sequence.Count == 0)
         {
