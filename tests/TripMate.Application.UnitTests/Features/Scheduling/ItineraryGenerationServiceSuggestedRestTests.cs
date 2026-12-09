@@ -179,6 +179,68 @@ public sealed class ItineraryGenerationServiceSuggestedRestTests
         outcomes.Should().Equal(SchedulingSolverOutcomes.CspTimeLimitWithoutPlan);
     }
 
+    /// <summary>
+    /// With no rest place in the pool there is nothing to retry: an ordinary no-fit request is the 422 it always was,
+    /// with one routing call, one solver run and one recorded outcome.
+    /// </summary>
+    [Theory]
+    [InlineData(SchedulingSolverMode.Heuristic)]
+    [InlineData(SchedulingSolverMode.Csp)]
+    public async Task ANoFitWithoutARestPlaceInThePool_IsNotRetried(SchedulingSolverMode mode)
+    {
+        await AssertSingleAttemptNoFit(Trip(600, includeRestPlace: false), mode);
+    }
+
+    /// <summary>
+    /// Without chosen places there is nothing to rescue and the solver always has a plan (an empty one at worst), so no
+    /// failure is reachable; the gate still must not run anything twice.
+    /// </summary>
+    [Theory]
+    [InlineData(SchedulingSolverMode.Heuristic)]
+    [InlineData(SchedulingSolverMode.Csp)]
+    public async Task WithoutChosenPlaces_TheSolverRunsOnce(SchedulingSolverMode mode)
+    {
+        var roads = new Roads();
+        var outcomes = new List<string?>();
+        using var parent = new Activity(nameof(WithoutChosenPlaces_TheSolverRunsOnce)).Start();
+        using var listener = Listen(parent.TraceId, outcomes);
+
+        var result = await new ItineraryGenerationService(roads, new SchedulingGenerationOptions { SolverMode = mode })
+            .GenerateAsync(Trip(600) with { MandatoryPoiIds = [] });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        roads.Requests.Should().Be(1);
+        outcomes.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// When the retry also fails, it reads the matrix the first attempt fetched: no new routing call, and the two attempts
+    /// together record one outcome.
+    /// </summary>
+    [Theory]
+    [InlineData(SchedulingSolverMode.Heuristic)]
+    [InlineData(SchedulingSolverMode.Csp)]
+    public async Task ARetryThatAlsoFails_MakesNoNewRoutingCall_AndRecordsOneOutcome(SchedulingSolverMode mode)
+    {
+        await AssertSingleAttemptNoFit(Trip(600), mode);
+    }
+
+    private static async Task AssertSingleAttemptNoFit(GenerationInput input, SchedulingSolverMode mode)
+    {
+        var roads = new Roads();
+        var outcomes = new List<string?>();
+        using var parent = new Activity(nameof(AssertSingleAttemptNoFit)).Start();
+        using var listener = Listen(parent.TraceId, outcomes);
+
+        var result = await new ItineraryGenerationService(roads, new SchedulingGenerationOptions { SolverMode = mode })
+            .GenerateAsync(input);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be("planning.constraints_infeasible");
+        roads.Requests.Should().Be(1);
+        outcomes.Should().Equal(SchedulingSolverOutcomes.Infeasible);
+    }
+
     private static async Task<(Result<GeneratedItineraryPlan> Result, int RoutingCalls)> Run(
         GenerationInput input, Func<GenerationInput, GenerationInput>? change = null)
     {

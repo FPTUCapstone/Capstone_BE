@@ -57,10 +57,11 @@ public sealed class ItineraryGenerationService(
         var attempt = new SolveAttempt { RetriesWhenNoFit = canRetry };
         var result = await SolveAsync(input, weighted, routing, attempt, cancellationToken);
 
-        // Only a solver that ran and found no fit is retried. Failures before the solver (invalid request, unknown cost,
-        // unroutable places) and a time-limit failure behave exactly as without the retry: same error, same routing calls.
-        // The first attempt already fetched the matrix, so reading it from the memo is not a new routing call.
-        if (result.IsSuccess || !attempt.SolverFoundNoFit)
+        // Only a solver that ran and found no fit is retried, and only when a rescue is possible (the memo exists).
+        // Failures before the solver (invalid request, unknown cost, unroutable places), a time-limit failure and a plain
+        // no-fit request behave exactly as without the retry: same error, same routing calls. The first attempt already
+        // fetched the matrix, so reading it from the memo is not a new routing call.
+        if (result.IsSuccess || !canRetry || !attempt.SolverFoundNoFit)
         {
             return result;
         }
