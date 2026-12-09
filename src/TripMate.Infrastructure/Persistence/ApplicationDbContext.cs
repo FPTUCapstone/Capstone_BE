@@ -125,6 +125,8 @@ public class ApplicationDbContext(
     public DbSet<OperatorDocument> OperatorDocuments => Set<OperatorDocument>();
 
     public DbSet<Tour> Tours => Set<Tour>();
+    public DbSet<TourContractVersion> TourContractVersions => Set<TourContractVersion>();
+    public DbSet<BookingContractAcceptance> BookingContractAcceptances => Set<BookingContractAcceptance>();
 
     public DbSet<TourCategory> TourCategories => Set<TourCategory>();
 
@@ -188,6 +190,9 @@ public class ApplicationDbContext(
     public DbSet<ServiceAvailability> ServiceAvailability => Set<ServiceAvailability>();
     public DbSet<ServiceBooking> ServiceBookings => Set<ServiceBooking>();
     public DbSet<ServiceCommissionStatement> ServiceCommissionStatements => Set<ServiceCommissionStatement>();
+
+    public DbSet<ServicePaymentAttempt> ServicePaymentAttempts => Set<ServicePaymentAttempt>();
+    public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
 
     public DbSet<ServiceProviderRequestOperation> ServiceProviderRequestOperations =>
         Set<ServiceProviderRequestOperation>();

@@ -15,6 +15,26 @@ public sealed class ServiceBooking : BaseEntity
     public const string Completed = "Completed";
     public const string NoShow = "NoShow";
     public const string Cancelled = "Cancelled";
+    // TM-231 spec §4: a prepaid request waits for payment after the provider accepts it.
+    public const string AwaitingPayment = "AwaitingPayment";
+    public const string PaymentExpired = "PaymentExpired";
+    public const string PaymentStatusUnpaid = "Unpaid";
+    public const string PaymentStatusDepositPaid = "DepositPaid";
+    public const string PaymentStatusPaid = "Paid";
+    public const string RefundStatusNone = "None";
+    public const string RefundStatusPending = "Pending";
+    public const string RefundStatusCompleted = "Completed";
+    public const string CancelledByTraveler = "Traveler";
+    public const string CancelledByProvider = "Provider";
+    public const string CancelledBySystem = "System";
+    /// <summary>payOS minimum order amount (spec §12, NOT_VERIFIED against payOS docs until task C0).</summary>
+    public const decimal MinimumOnlineAmountVnd = 2_000m;
+    public static readonly TimeSpan PaymentWindow = TimeSpan.FromHours(24);
+    public static readonly TimeSpan MinimumPaymentWindow = TimeSpan.FromMinutes(30);
+    // TM-231 SB-02: hotel stays use Vietnam calendar dates with fixed check-in/check-out times.
+    public static readonly TimeOnly HotelCheckInTime = new(14, 0);
+    public static readonly TimeOnly HotelCheckOutTime = new(12, 0);
+    public const int MaxHotelNights = 30;
     public const int RejectionReasonMaxLength = 1000;
     public const int ServiceOptionMaxLength = 200;
     public const int SpecialRequestMaxLength = 1000;
@@ -51,6 +71,26 @@ public sealed class ServiceBooking : BaseEntity
     public long? CommissionStatementId { get; private set; }
     public ServiceCommissionStatement? CommissionStatement { get; private set; }
 
+    // TM-231 snapshot (SB-04) and payment / cancellation / refund state.
+    public string PaymentPolicy { get; private set; } = CommercialService.PaymentPolicyPayAtVenue;
+    public int? DepositPercent { get; private set; }
+    public decimal AmountDueOnline { get; private set; }
+    public decimal AmountPaid { get; private set; }
+    public string PaymentStatus { get; private set; } = PaymentStatusUnpaid;
+    public DateTimeOffset? PaymentDeadlineUtc { get; private set; }
+    public DateTimeOffset? PaidAtUtc { get; private set; }
+    public string? CancelledBy { get; private set; }
+    public string? CancellationReason { get; private set; }
+    public DateTimeOffset? CancelledAtUtc { get; private set; }
+    public string RefundStatus { get; private set; } = RefundStatusNone;
+    public decimal RefundAmount { get; private set; }
+    public string? RefundReference { get; private set; }
+    public DateTimeOffset? RefundedAtUtc { get; private set; }
+    public long? OfferId { get; private set; }
+
+    /// <summary>True when something must be paid online before the booking is confirmed.</summary>
+    public bool RequiresOnlinePayment => AmountDueOnline > 0;
+
     public DateOnly RequestedDate => DateOnly.FromDateTime(StartAtUtc.ToOffset(VietnamOffset).DateTime);
     public DateTimeOffset? ResponseDeadlineUtc => RequestSubmittedAtUtc?.AddHours(24);
     public DateTimeOffset OutcomeAvailableAtUtc => VietnamMidnight(RequestedDate.AddDays(1));
@@ -59,7 +99,8 @@ public sealed class ServiceBooking : BaseEntity
     public static ServiceBooking CreatePendingRequest(long travelerUserId, long serviceId,
         DateTimeOffset startAtUtc, DateTimeOffset? endAtUtc, int quantity,
         decimal estimatedAmount, DateTimeOffset submittedAtUtc, long? itineraryId = null,
-        string? serviceOption = null, string? specialRequest = null)
+        string? serviceOption = null, string? specialRequest = null,
+        string paymentPolicy = CommercialService.PaymentPolicyPayAtVenue, int? depositPercent = null)
     {
         if (travelerUserId <= 0 || serviceId <= 0 || quantity <= 0
             || estimatedAmount < 0 || estimatedAmount > MaximumAmount
@@ -67,6 +108,12 @@ public sealed class ServiceBooking : BaseEntity
             || itineraryId <= 0 || serviceOption?.Length > ServiceOptionMaxLength
             || specialRequest?.Length > SpecialRequestMaxLength)
             throw new ArgumentException("The service booking request is invalid.");
+        if (!CommercialService.IsValidPaymentPolicy(paymentPolicy, depositPercent))
+            throw new ArgumentException("The payment policy snapshot is invalid.", nameof(paymentPolicy));
+
+        var amountDueOnline = AmountDueOnlineFor(paymentPolicy, depositPercent, estimatedAmount);
+        if (IsBelowOnlineMinimum(amountDueOnline))
+            throw new ArgumentException("The amount due online is below the gateway minimum.", nameof(estimatedAmount));
 
         return new ServiceBooking
         {
@@ -82,9 +129,68 @@ public sealed class ServiceBooking : BaseEntity
             RequestSubmittedAtUtc = submittedAtUtc.ToUniversalTime(),
             ItineraryId = itineraryId,
             ServiceOption = string.IsNullOrWhiteSpace(serviceOption) ? null : serviceOption.Trim(),
-            SpecialRequest = string.IsNullOrWhiteSpace(specialRequest) ? null : specialRequest.Trim()
+            SpecialRequest = string.IsNullOrWhiteSpace(specialRequest) ? null : specialRequest.Trim(),
+            PaymentPolicy = paymentPolicy,
+            DepositPercent = depositPercent,
+            AmountDueOnline = amountDueOnline,
         };
     }
+
+    /// <summary>Spec B4: Full = total, Deposit = floor(total·pct/100) in VND, PayAtVenue = 0.</summary>
+    public static decimal AmountDueOnlineFor(string paymentPolicy, int? depositPercent, decimal totalPrice) =>
+        paymentPolicy switch
+        {
+            CommercialService.PaymentPolicyFull => totalPrice,
+            CommercialService.PaymentPolicyDeposit when depositPercent is int percent =>
+                decimal.Floor(totalPrice * percent / 100m),
+            _ => 0m,
+        };
+
+    /// <summary>Spec B4: 0 &lt; due &lt; <see cref="MinimumOnlineAmountVnd"/> cannot be paid through the gateway.</summary>
+    public static bool IsBelowOnlineMinimum(decimal amountDueOnline) =>
+        amountDueOnline > 0 && amountDueOnline < MinimumOnlineAmountVnd;
+
+    /// <summary>Spec P4: the traveler pays before min(accept + 24h, start).</summary>
+    public DateTimeOffset PaymentDeadlineFor(DateTimeOffset acceptedAtUtc)
+    {
+        var dayLater = acceptedAtUtc.ToUniversalTime() + PaymentWindow;
+        return dayLater < StartAtUtc ? dayLater : StartAtUtc;
+    }
+
+    /// <summary>Spec B8: accepting a prepaid request needs at least <see cref="MinimumPaymentWindow"/> to pay.</summary>
+    public bool HasPaymentWindow(DateTimeOffset nowUtc) =>
+        PaymentDeadlineFor(nowUtc) - nowUtc.ToUniversalTime() >= MinimumPaymentWindow;
+
+    /// <summary>
+    /// UC-79 accept (spec §4). Nothing due online → <see cref="Confirmed"/> (legacy PayAtVenue path);
+    /// otherwise <see cref="AwaitingPayment"/> until <see cref="PaymentDeadlineUtc"/>.
+    /// Capacity and the provider channel are re-checked by the caller (SB-05).
+    /// </summary>
+    public bool TryAccept(long actorUserId, DateTimeOffset nowUtc)
+    {
+        if (!CanRespond(actorUserId, nowUtc)) return false;
+        if (!RequiresOnlinePayment) return TryDecide(Confirmed, null, actorUserId, nowUtc);
+        if (!HasPaymentWindow(nowUtc)) return false;
+
+        Status = AwaitingPayment;
+        PaymentDeadlineUtc = PaymentDeadlineFor(nowUtc);
+        RespondedByUserId = actorUserId;
+        RespondedAtUtc = nowUtc.ToUniversalTime();
+        CommissionAmount = 0;
+        return true;
+    }
+
+    public bool TryExpirePayment(DateTimeOffset nowUtc)
+    {
+        if (Status != AwaitingPayment || PaymentDeadlineUtc is null || nowUtc < PaymentDeadlineUtc) return false;
+        Status = PaymentExpired;
+        CommissionAmount = 0;
+        return true;
+    }
+
+    private bool CanRespond(long actorUserId, DateTimeOffset nowUtc) =>
+        RequestSubmittedAtUtc is not null && Status == PendingConfirmation && actorUserId > 0
+        && nowUtc >= RequestSubmittedAtUtc && nowUtc < ResponseDeadlineUtc;
 
     public void SetSubmission(Guid key, string hash, string contactName, string contactPhone, string contactEmail)
     {
@@ -103,9 +209,9 @@ public sealed class ServiceBooking : BaseEntity
 
     public bool TryDecide(string decision, string? reason, long actorUserId, DateTimeOffset nowUtc)
     {
-        if (RequestSubmittedAtUtc is null || Status != PendingConfirmation || actorUserId <= 0
-            || nowUtc < RequestSubmittedAtUtc || nowUtc >= ResponseDeadlineUtc
-            || decision is not (Confirmed or Rejected)) return false;
+        if (!CanRespond(actorUserId, nowUtc) || decision is not (Confirmed or Rejected)) return false;
+        // A prepaid request is confirmed by its payment, never directly (use TryAccept).
+        if (decision == Confirmed && RequiresOnlinePayment) return false;
         if (decision == Rejected && (string.IsNullOrWhiteSpace(reason)
             || reason.Trim().Length > RejectionReasonMaxLength)) return false;
 
@@ -180,6 +286,13 @@ public sealed class ServiceBooking : BaseEntity
         OutcomeAtUtc = nowUtc.ToUniversalTime();
         IsAutoCompleted = automatic;
     }
+
+    public static DateOnly VietnamDate(DateTimeOffset instant) =>
+        DateOnly.FromDateTime(instant.ToOffset(VietnamOffset).DateTime);
+
+    /// <summary>The instant at <paramref name="time"/> on the Vietnam date of <paramref name="instant"/>, in UTC.</summary>
+    public static DateTimeOffset VietnamDateAt(DateTimeOffset instant, TimeOnly time) =>
+        new DateTimeOffset(VietnamDate(instant).ToDateTime(time), VietnamOffset).ToUniversalTime();
 
     private static DateTimeOffset VietnamMidnight(DateOnly day) =>
         new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), VietnamOffset).ToUniversalTime();

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using TripMate.Api.Authorization;
 using TripMate.Api.Common;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.CommercialServices.Common;
 using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Enums;
 
@@ -58,7 +59,9 @@ public sealed class ServiceProviderRequestsController(ISender sender) : ApiContr
             ProviderRequestErrors.Forbidden => StatusCodes.Status403Forbidden,
             ProviderRequestErrors.NotFound => StatusCodes.Status404NotFound,
             ProviderRequestErrors.InvalidState or ProviderRequestErrors.VersionConflict
-                or ProviderRequestErrors.IdempotencyMismatch => StatusCodes.Status409Conflict,
+                or ProviderRequestErrors.IdempotencyMismatch
+                or CommercialServiceErrorCodes.ChannelNotReady => StatusCodes.Status409Conflict,
+            CommercialServiceErrorCodes.PaymentWindowTooShort => StatusCodes.Status422UnprocessableEntity,
             _ => StatusCodes.Status400BadRequest
         };
         return Problem(title: result.ErrorMessage, statusCode: status,

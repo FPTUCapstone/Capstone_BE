@@ -1,6 +1,7 @@
 using MediatR;
 
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Traveler.Bookings.Contracts;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Traveler.Bookings.Quote;
@@ -43,4 +44,5 @@ public sealed record QuoteTourBookingResponse(
     decimal AmountDueNow = 0m,
     decimal? DepositAmount = null,
     decimal BalanceAmount = 0m,
-    IReadOnlyList<QuoteAvailableVoucher>? AvailableVouchers = null);
+    IReadOnlyList<QuoteAvailableVoucher>? AvailableVouchers = null,
+    BookingContractPreview? Contract = null);

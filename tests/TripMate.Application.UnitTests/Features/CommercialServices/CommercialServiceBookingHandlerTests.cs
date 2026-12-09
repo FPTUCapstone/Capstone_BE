@@ -14,7 +14,7 @@ using TripMate.Infrastructure.Persistence;
 
 namespace TripMate.Application.UnitTests.Features.CommercialServices;
 
-public sealed class CommercialServiceBookingHandlerTests
+public sealed partial class CommercialServiceBookingHandlerTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-12-03T04:00:00Z");
 
@@ -235,6 +235,7 @@ public sealed class CommercialServiceBookingHandlerTests
             f.Port.SetupGet(p => p.ProviderPoiLinks).Returns(db.Set<ProviderPoiLink>());
             f.Port.SetupGet(p => p.PointsOfInterest).Returns(db.PointsOfInterest);
             f.Port.SetupGet(p => p.Itineraries).Returns(db.Itineraries);
+            f.Port.SetupGet(p => p.OperatorPaymentChannels).Returns(db.OperatorPaymentChannels);
             f.Port.Setup(p => p.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns((CancellationToken ct) => db.SaveChangesAsync(ct));
             f.Port.Setup(p => p.ExecuteInTransactionAsync(

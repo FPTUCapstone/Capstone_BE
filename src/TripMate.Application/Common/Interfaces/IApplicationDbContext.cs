@@ -100,6 +100,8 @@ public interface IApplicationDbContext
     DbSet<OperatorDocument> OperatorDocuments { get; }
 
     DbSet<Tour> Tours { get; }
+    DbSet<TourContractVersion> TourContractVersions { get; }
+    DbSet<BookingContractAcceptance> BookingContractAcceptances { get; }
 
     DbSet<TourCategory> TourCategories =>
         throw new NotSupportedException("Tour taxonomy is unavailable in this context.");
@@ -168,6 +170,13 @@ public interface IApplicationDbContext
     DbSet<ServiceBooking> ServiceBookings { get; }
 
     DbSet<ServiceCommissionStatement> ServiceCommissionStatements { get; }
+
+    // TM-231 (plan B4): payOS attempts and hotel-inquiry offers.
+    DbSet<ServicePaymentAttempt> ServicePaymentAttempts =>
+        throw new NotSupportedException("Service payment attempts are unavailable in this context.");
+
+    DbSet<ServiceOffer> ServiceOffers =>
+        throw new NotSupportedException("Service offers are unavailable in this context.");
 
     DbSet<ServiceProviderRequestOperation> ServiceProviderRequestOperations =>
         throw new NotSupportedException("Service request operations are unavailable in this context.");

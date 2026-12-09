@@ -547,6 +547,8 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
     public DbSet<OperatorProfile> OperatorProfiles => Set<OperatorProfile>();
     public DbSet<OperatorDocument> OperatorDocuments => Set<OperatorDocument>();
     public DbSet<Tour> Tours => Set<Tour>();
+    public DbSet<TourContractVersion> TourContractVersions => Set<TourContractVersion>();
+    public DbSet<BookingContractAcceptance> BookingContractAcceptances => Set<BookingContractAcceptance>();
     public DbSet<TourCategory> TourCategories => Set<TourCategory>();
     public DbSet<TourSchedule> TourSchedules => Set<TourSchedule>();
     public DbSet<TourItineraryItem> TourItineraryItems => Set<TourItineraryItem>();
@@ -580,6 +582,8 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
         Set<TripMate.Domain.Entities.ServiceProvider>();
     public DbSet<ProviderPoiLink> ProviderPoiLinks => Set<ProviderPoiLink>();
     public DbSet<ServiceProviderRequestOperation> ServiceProviderRequestOperations => Set<ServiceProviderRequestOperation>();
+    public DbSet<ServicePaymentAttempt> ServicePaymentAttempts => Set<ServicePaymentAttempt>();
+    public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
     public DbSet<CommercialService> CommercialServices => Set<CommercialService>();
     public DbSet<ServiceAvailability> ServiceAvailability => Set<ServiceAvailability>();
     public DbSet<Voucher> Vouchers => Set<Voucher>();

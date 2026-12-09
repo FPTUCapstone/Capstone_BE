@@ -43,6 +43,23 @@ public sealed class ServiceBookingConfiguration : IEntityTypeConfiguration<Servi
         builder.HasIndex(booking => new { booking.TravelerUserId, booking.SubmitKey })
             .IsUnique().HasFilter("[submit_key] IS NOT NULL").HasDatabaseName("UX_ServiceBookings_TravelerSubmitKey");
         builder.Property(booking => booking.CommissionStatementId).HasColumnName("commission_statement_id");
+        // TM-231 (migration 20261208_tm231_unified_service_booking.sql).
+        builder.Property(booking => booking.PaymentPolicy).HasColumnName("payment_policy").HasMaxLength(20).IsRequired();
+        builder.Property(booking => booking.DepositPercent).HasColumnName("deposit_percent").HasColumnType("tinyint").HasConversion<byte?>();
+        builder.Property(booking => booking.AmountDueOnline).HasColumnName("amount_due_online").HasPrecision(12, 2).IsRequired();
+        builder.Property(booking => booking.AmountPaid).HasColumnName("amount_paid").HasPrecision(12, 2).IsRequired();
+        builder.Property(booking => booking.PaymentStatus).HasColumnName("payment_status").HasMaxLength(20).IsRequired();
+        builder.Property(booking => booking.PaymentDeadlineUtc).HasColumnName("payment_deadline").AsUtcDateTime2();
+        builder.Property(booking => booking.PaidAtUtc).HasColumnName("paid_at").AsUtcDateTime2();
+        builder.Property(booking => booking.CancelledBy).HasColumnName("cancelled_by").HasMaxLength(20);
+        builder.Property(booking => booking.CancellationReason).HasColumnName("cancellation_reason").HasMaxLength(1000);
+        builder.Property(booking => booking.CancelledAtUtc).HasColumnName("cancelled_at").AsUtcDateTime2();
+        builder.Property(booking => booking.RefundStatus).HasColumnName("refund_status").HasMaxLength(20).IsRequired();
+        builder.Property(booking => booking.RefundAmount).HasColumnName("refund_amount").HasPrecision(12, 2).IsRequired();
+        builder.Property(booking => booking.RefundReference).HasColumnName("refund_reference").HasMaxLength(100);
+        builder.Property(booking => booking.RefundedAtUtc).HasColumnName("refunded_at").AsUtcDateTime2();
+        builder.Property(booking => booking.OfferId).HasColumnName("offer_id");
+        builder.Ignore(booking => booking.RequiresOnlinePayment);
         builder.Ignore(booking => booking.RequestedDate);
         builder.Ignore(booking => booking.ResponseDeadlineUtc);
         builder.Ignore(booking => booking.OutcomeAvailableAtUtc);

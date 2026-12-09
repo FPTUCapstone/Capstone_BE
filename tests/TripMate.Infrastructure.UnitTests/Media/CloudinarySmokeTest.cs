@@ -27,6 +27,8 @@ public sealed class CloudinarySmokeTest(ITestOutputHelper output)
             ApiKey = RequiredEnvironmentVariable("Cloudinary__ApiKey"),
             ApiSecret = RequiredEnvironmentVariable("Cloudinary__ApiSecret"),
             TourMediaFolderRoot = RequiredEnvironmentVariable("Cloudinary__TourMediaFolderRoot"),
+            OperatorDocumentsFolderRoot = "tripmate-smoke/operator-documents",
+            RevenueExportsFolderRoot = "tripmate-smoke/revenue-exports",
         };
         CloudinaryOptionsValidator validator = new();
         validator.Validate(CloudinaryOptions.SectionName, options).Succeeded.Should().BeTrue();
@@ -102,6 +104,7 @@ public sealed class CloudinarySmokeTest(ITestOutputHelper output)
             ApiKey = RequiredEnvironmentVariable("Cloudinary__ApiKey"),
             ApiSecret = RequiredEnvironmentVariable("Cloudinary__ApiSecret"),
             TourMediaFolderRoot = RequiredEnvironmentVariable("Cloudinary__TourMediaFolderRoot"),
+            RevenueExportsFolderRoot = "tripmate-smoke/revenue-exports",
             OperatorDocumentsFolderRoot = RequiredEnvironmentVariable("Cloudinary__OperatorDocumentsFolderRoot"),
         };
         new CloudinaryOptionsValidator().Validate(CloudinaryOptions.SectionName, options)
