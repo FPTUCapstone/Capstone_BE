@@ -895,6 +895,10 @@ CREATE TABLE planning.SchedulingRequests (
         CONSTRAINT DF_SchedulingRequests_RestPreference DEFAULT 'Auto'
         CONSTRAINT CK_SchedulingRequests_RestPreference
         CHECK (rest_preference IN ('Auto','None','Frequent')),
+    allow_shorter_visits           BIT NOT NULL
+        CONSTRAINT DF_SchedulingRequests_AllowShorterVisits DEFAULT 0,
+    lunch_break                    BIT NOT NULL
+        CONSTRAINT DF_SchedulingRequests_LunchBreak DEFAULT 0,
     status                            VARCHAR(12) NOT NULL DEFAULT 'Pending'
         CHECK (status IN ('Pending','Processing','Completed','Failed')),
     requested_at                       DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),

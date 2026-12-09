@@ -97,6 +97,12 @@ public sealed class SchedulingRequestConfiguration
             .HasMaxLength(10)
             .IsUnicode(false)
             .IsRequired();
+        builder.Property(request => request.AllowShorterVisits)
+            .HasColumnName("allow_shorter_visits")
+            .IsRequired();
+        builder.Property(request => request.LunchBreak)
+            .HasColumnName("lunch_break")
+            .IsRequired();
         builder.Property(request => request.Status)
             .HasColumnName("status")
             .HasConversion<string>()

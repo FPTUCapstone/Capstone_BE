@@ -64,6 +64,38 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         paddedNamedHash.Should().Be(namedHash);
     }
 
+    [Fact]
+    public void ComputeRequestHash_ChangesOnlyWhenAFlexibilityChoiceIsOn()
+    {
+        // Both literals were produced by the code as it was before the two choices existed.
+        const string pinnedLegacyHash = "e7ef04a843daaba759211053aa2aa797ca45742113fa19e9cbaf075c876990f8";
+        const string pinnedNamedHash = "74183dece24eb53cd11bda13863803f2331222a47c52f4d16cdc5fc907d5b731";
+
+        var legacy = CreateCommand(Guid.Parse("11111111-1111-1111-1111-111111111111")) with
+        {
+            BudgetVnd = 500_000m,
+            MandatoryPoiIds = [5L, 2L],
+            RestPreference = RestPreference.Auto,
+        };
+        var named = legacy with { StartLocationName = "Chợ Cồn" };
+
+        CreateSchedulingRequestCommandHandler.ComputeRequestHash(
+                legacy with { AllowShorterVisits = false, LunchBreak = false })
+            .Should().Be(pinnedLegacyHash);
+        CreateSchedulingRequestCommandHandler.ComputeRequestHash(
+                named with { AllowShorterVisits = false, LunchBreak = false })
+            .Should().Be(pinnedNamedHash);
+
+        string[] chosenHashes =
+        [
+            CreateSchedulingRequestCommandHandler.ComputeRequestHash(legacy with { AllowShorterVisits = true }),
+            CreateSchedulingRequestCommandHandler.ComputeRequestHash(legacy with { LunchBreak = true }),
+            CreateSchedulingRequestCommandHandler.ComputeRequestHash(
+                legacy with { AllowShorterVisits = true, LunchBreak = true }),
+        ];
+        chosenHashes.Should().OnlyHaveUniqueItems().And.NotContain(pinnedLegacyHash);
+    }
+
     [Theory]
     [InlineData(1, true)]
     [InlineData(2, true)]
@@ -1310,6 +1342,29 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             .And.OnlyContain(item => item.CostKind == CostKind.AdmissionTicket);
         replay.Value.Items.Select(item => item.CostKind)
             .Should().Equal(first.Value.Items.Select(item => item.CostKind));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Handle_PersistsFlexibilityChoicesOnTheRequest(bool allowShorterVisits, bool lunchBreak)
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SeedSelectablePoiAsync(dbContext);
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            AllowShorterVisits = allowShorterVisits,
+            LunchBreak = lunchBreak,
+        };
+
+        var result = await CreateHandler(dbContext).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var persisted = await dbContext.SchedulingRequests.SingleAsync();
+        persisted.AllowShorterVisits.Should().Be(allowShorterVisits);
+        persisted.LunchBreak.Should().Be(lunchBreak);
     }
 
     [Fact]
@@ -3093,6 +3148,27 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         shadowRunner.EnqueuedItems[0].RouteDurationMatrix.PointCount.Should().Be(routeProvider.LastPointCount);
         shadowRunner.EnqueuedItems[0].RouteDurationMatrix.GetMinutes(0, 1).Should().Be(15);
         routeProvider.CallCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_PassesTheLunchBreakChoiceToTheGenerationInput(bool lunchBreak)
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SeedSelectablePoiAsync(dbContext);
+        var shadowRunner = new RecordingShadowRunner();
+        var command = CreateCommand(Guid.NewGuid()) with { LunchBreak = lunchBreak };
+
+        var result = await CreateHandler(
+                dbContext,
+                shadowRunner: shadowRunner,
+                shadowOptions: new ShadowOptions { Enabled = true, SampleRate = 1.0, TimeoutMs = 5000 })
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        shadowRunner.EnqueuedItems.Should().ContainSingle()
+            .Which.Input.LunchBreak.Should().Be(lunchBreak);
     }
 
     private sealed class RecordingShadowRunner : IShadowSchedulingRunner

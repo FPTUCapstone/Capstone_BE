@@ -35,7 +35,8 @@ public sealed record GenerationInput(
     decimal? BudgetVnd,
     IReadOnlyCollection<GenerationCandidate> Candidates,
     IReadOnlyCollection<long> MandatoryPoiIds,
-    IReadOnlySet<string>? LovedCategories = null);
+    IReadOnlySet<string>? LovedCategories = null,
+    bool LunchBreak = false);
 
 public sealed record GeneratedItineraryItem(
     int SequenceNo,

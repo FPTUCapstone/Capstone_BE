@@ -55,7 +55,9 @@ public sealed class SchedulingRequestsController(
             request.BudgetVnd,
             request.MandatoryPoiIds,
             request.RestPreference,
-            request.StartLocationName);
+            request.StartLocationName,
+            request.AllowShorterVisits,
+            request.LunchBreak);
         var result = await Sender.Send(command, cancellationToken);
 
         return result.IsSuccess

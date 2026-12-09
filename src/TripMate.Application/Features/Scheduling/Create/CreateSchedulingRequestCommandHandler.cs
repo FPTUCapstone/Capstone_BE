@@ -379,7 +379,9 @@ public sealed class CreateSchedulingRequestCommandHandler(
                     JsonSerializer.Serialize(canonical.MandatoryPoiIds),
                     canonical.RestPreference,
                     now,
-                    canonical.StartLocationName);
+                    canonical.StartLocationName,
+                    canonical.AllowShorterVisits,
+                    canonical.LunchBreak);
                 dbContext.SchedulingRequests.Add(request);
             }
 
@@ -568,7 +570,8 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 preferenceTokens,
                 mandatoryIds.Contains(poi.Id) ? null : optionalRankingEntries[poi.Id])).ToArray(),
             canonical.MandatoryPoiIds,
-            lovedCategories);
+            lovedCategories,
+            canonical.LunchBreak);
         long generationStartedAt = Stopwatch.GetTimestamp();
         var measuredRouteProvider = new MemoizingRouteDurationProvider(new FunnelMeasuringRouteDurationProvider(
             routeDurationProvider,
@@ -1381,6 +1384,15 @@ public sealed class CreateSchedulingRequestCommandHandler(
         {
             payload = $"{payload}|startName={command.StartLocationName}";
         }
+        // Appended only when on, so a client that never sends them keeps the hash it had before.
+        if (command.AllowShorterVisits)
+        {
+            payload = $"{payload}|shorterVisits";
+        }
+        if (command.LunchBreak)
+        {
+            payload = $"{payload}|lunchBreak";
+        }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
     }
 
@@ -1401,7 +1413,9 @@ public sealed class CreateSchedulingRequestCommandHandler(
         decimal? BudgetVnd,
         IReadOnlyList<long> MandatoryPoiIds,
         RestPreference RestPreference,
-        string? StartLocationName)
+        string? StartLocationName,
+        bool AllowShorterVisits,
+        bool LunchBreak)
     {
         public static CanonicalSchedulingRequest From(CreateSchedulingRequestCommand command) =>
             new(
@@ -1421,7 +1435,9 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 command.BudgetVnd is decimal budget ? NormalizeDecimal(budget, 2) : null,
                 (command.MandatoryPoiIds ?? []).Order().ToArray(),
                 command.RestPreference,
-                NormalizeOptionalName(command.StartLocationName));
+                NormalizeOptionalName(command.StartLocationName),
+                command.AllowShorterVisits,
+                command.LunchBreak);
 
         private static string? NormalizeOptionalName(string? value)
         {
