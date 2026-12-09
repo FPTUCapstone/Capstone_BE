@@ -6,6 +6,9 @@ public sealed class ServiceProviderRequestOperation : BaseEntity
 {
     public const string Decision = "Decision";
     public const string Outcome = "Outcome";
+    // TM-231 D3/D4: operation_type is VARCHAR(10); there is no CHECK on it, so no migration is needed.
+    public const string Cancel = "Cancel";
+    public const string Refund = "Refund";
 
     private ServiceProviderRequestOperation() { }
 
@@ -23,7 +26,7 @@ public sealed class ServiceProviderRequestOperation : BaseEntity
     {
         ArgumentNullException.ThrowIfNull(booking);
         if (actorUserId <= 0 || key == Guid.Empty || requestHash.Length != 64
-            || operationType is not (Decision or Outcome) || string.IsNullOrWhiteSpace(responseJson))
+            || operationType is not (Decision or Outcome or Cancel or Refund) || string.IsNullOrWhiteSpace(responseJson))
             throw new ArgumentException("The request operation is invalid.");
         return new ServiceProviderRequestOperation
         {

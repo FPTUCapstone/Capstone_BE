@@ -77,6 +77,7 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
         Respond(await Sender.Send(new ListTravelerServiceBookings(beforeId, category, status, itineraryId), token));
 
     [Authorize(Roles = nameof(UserRole.Traveler))]
+    // TM-231 D1/D2: pending, awaiting payment or confirmed (before start); the receipt carries the refund owed.
     [HttpPost("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}/cancel")]
     public async Task<IActionResult> Cancel(long bookingId, CancellationToken token) =>
         Respond(await Sender.Send(new CancelTravelerServiceBooking(bookingId), token));
@@ -112,7 +113,8 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
         {
             ProviderRequestErrors.Forbidden => StatusCodes.Status403Forbidden,
             ProviderRequestErrors.NotFound => StatusCodes.Status404NotFound,
-            ProviderRequestErrors.InvalidState or CommercialServiceBookingHandler.SlotUnavailable
+            ProviderRequestErrors.InvalidState or ProviderRequestErrors.VersionConflict
+                or CommercialServiceBookingHandler.SlotUnavailable
                 or CommercialServiceBookingHandler.QuantityUnavailable
                 or CommercialServiceBookingHandler.ServiceUnavailable
                 or CommercialServiceErrorCodes.ChannelNotReady

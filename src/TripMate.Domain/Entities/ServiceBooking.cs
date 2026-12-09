@@ -36,6 +36,13 @@ public sealed class ServiceBooking : BaseEntity
     public static readonly TimeOnly HotelCheckOutTime = new(12, 0);
     public const int MaxHotelNights = 30;
     public const int RejectionReasonMaxLength = 1000;
+    public const int CancellationReasonMaxLength = 1000;
+    public const int RefundReferenceMaxLength = 100;
+    // TM-231 spec P5, §12.4 D2: refund tiers by notice before the start.
+    public static readonly TimeSpan FullRefundNotice = TimeSpan.FromHours(48);
+    public static readonly TimeSpan HalfRefundNotice = TimeSpan.FromHours(24);
+    public const int FullRefundPercent = 100;
+    public const int HalfRefundPercent = 50;
     public const int ServiceOptionMaxLength = 200;
     public const int SpecialRequestMaxLength = 1000;
     public const decimal MaximumAmount = 9999999999.99m;
@@ -158,8 +165,46 @@ public sealed class ServiceBooking : BaseEntity
     }
 
     /// <summary>Spec B8: accepting a prepaid request needs at least <see cref="MinimumPaymentWindow"/> to pay.</summary>
-    public bool HasPaymentWindow(DateTimeOffset nowUtc) =>
-        PaymentDeadlineFor(nowUtc) - nowUtc.ToUniversalTime() >= MinimumPaymentWindow;
+    public bool HasPaymentWindow(DateTimeOffset nowUtc) => PaymentWindowAvailable(StartAtUtc, nowUtc);
+
+    /// <summary>The same rule before the booking exists (an offer being accepted, spec §12.5 E3).</summary>
+    public static bool PaymentWindowAvailable(DateTimeOffset startAtUtc, DateTimeOffset nowUtc)
+    {
+        var now = nowUtc.ToUniversalTime();
+        var dayLater = now + PaymentWindow;
+        var deadline = dayLater < startAtUtc ? dayLater : startAtUtc;
+        return deadline - now >= MinimumPaymentWindow;
+    }
+
+    /// <summary>
+    /// TM-231 SB-13, §12.5 E3–E4: the booking an accepted offer becomes. It is created already accepted by the offer's
+    /// provider: <see cref="Confirmed"/> for pay-at-venue, otherwise <see cref="AwaitingPayment"/> for 24 hours (or until
+    /// the start). The traveler's contact comes from the inquiry: an email goes to <see cref="ContactEmail"/>, a phone to
+    /// <see cref="ContactPhone"/>. The offer price is frozen into <see cref="TotalPrice"/>. The caller checks the
+    /// provider channel and that the offer is open.
+    /// </summary>
+    public static ServiceBooking CreateFromOffer(ServiceOffer offer, long travelerUserId, long? itineraryId,
+        string? serviceOption, string? specialRequest, string contactName, string? contactPhone, string? contactEmail,
+        string paymentPolicy, int? depositPercent, DateTimeOffset nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(offer);
+        if (offer.Id <= 0) throw new ArgumentException("The offer must be saved before it becomes a booking.", nameof(offer));
+        if (string.IsNullOrWhiteSpace(contactName) || contactName.Trim().Length > 150
+            || contactPhone?.Length > 20 || contactEmail?.Length > 256
+            || (string.IsNullOrWhiteSpace(contactPhone) && string.IsNullOrWhiteSpace(contactEmail)))
+            throw new ArgumentException("The booking needs a contact name and a phone or email.");
+
+        var booking = CreatePendingRequest(travelerUserId, offer.ServiceId, offer.StartAtUtc, offer.EndAtUtc,
+            offer.Quantity, offer.TotalPrice, nowUtc, itineraryId, serviceOption, specialRequest, paymentPolicy,
+            depositPercent);
+        booking.OfferId = offer.Id;
+        booking.ContactName = contactName.Trim();
+        booking.ContactPhone = string.IsNullOrWhiteSpace(contactPhone) ? null : contactPhone.Trim();
+        booking.ContactEmail = string.IsNullOrWhiteSpace(contactEmail) ? null : contactEmail.Trim();
+        if (!booking.TryAccept(offer.ProviderUserId, nowUtc))
+            throw new InvalidOperationException("The offer cannot become a booking: the payment window is too short.");
+        return booking;
+    }
 
     /// <summary>
     /// UC-79 accept (spec §4). Nothing due online → <see cref="Confirmed"/> (legacy PayAtVenue path);
@@ -294,6 +339,101 @@ public sealed class ServiceBooking : BaseEntity
         return true;
     }
 
+    /// <summary>
+    /// TM-231 §12.4 D1–D2. Cancels on the traveler's behalf: a pending request (existing window rule), an accepted
+    /// request still awaiting payment (nothing to refund) or a confirmed booking before its start. Money already paid
+    /// is refunded by notice tier (<see cref="RefundPercentFor"/>); the provider pays it back (P6).
+    /// </summary>
+    public bool TryCancelByTraveler(DateTimeOffset nowUtc)
+    {
+        if (RequestSubmittedAtUtc is null) return false;
+        var now = nowUtc.ToUniversalTime();
+        switch (Status)
+        {
+            case PendingConfirmation:
+                if (!TryCancel(now)) return false;
+                StampCancellation(CancelledByTraveler, null, now);
+                return true;
+            case AwaitingPayment or Confirmed when now < StartAtUtc:
+                StampCancellation(CancelledByTraveler, null, now);
+                ScheduleRefundOfBookingPayment(RefundPercentFor(now));
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// TM-231 §12.4 D3. A provider can cancel an accepted request (awaiting payment) or a confirmed booking that has
+    /// no outcome yet; it needs a reason and refunds everything paid for the booking.
+    /// </summary>
+    public bool TryCancelByProvider(string? reason, DateTimeOffset nowUtc)
+    {
+        var text = reason?.Trim();
+        if (RequestSubmittedAtUtc is null || Status is not (AwaitingPayment or Confirmed)
+            || string.IsNullOrEmpty(text) || text.Length > CancellationReasonMaxLength)
+            return false;
+
+        var now = nowUtc.ToUniversalTime();
+        StampCancellation(CancelledByProvider, text, now);
+        ScheduleRefundOfBookingPayment(FullRefundPercent);
+        return true;
+    }
+
+    /// <summary>
+    /// TM-231 §12.4 D4. The provider confirms it transferred the pending refund. Repeating the recorded reference is
+    /// accepted (idempotent); another reference after completion, or no pending refund, is rejected.
+    /// </summary>
+    public bool TryConfirmRefund(string? reference, DateTimeOffset nowUtc)
+    {
+        var text = reference?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > RefundReferenceMaxLength) return false;
+        if (RefundStatus == RefundStatusCompleted) return RefundReference == text;
+        if (RefundStatus != RefundStatusPending) return false;
+
+        RefundStatus = RefundStatusCompleted;
+        RefundReference = text;
+        RefundedAtUtc = nowUtc.ToUniversalTime();
+        return true;
+    }
+
+    /// <summary>
+    /// Spec D2: server time against the start, with inclusive lower bounds: ≥ 48h → 100, ≥ 24h → 50, else 0.
+    /// </summary>
+    public int RefundPercentFor(DateTimeOffset nowUtc)
+    {
+        var notice = StartAtUtc - nowUtc.ToUniversalTime();
+        return notice >= FullRefundNotice ? FullRefundPercent : notice >= HalfRefundNotice ? HalfRefundPercent : 0;
+    }
+
+    private void StampCancellation(string cancelledBy, string? reason, DateTimeOffset nowUtc)
+    {
+        Status = Cancelled;
+        CancelledBy = cancelledBy;
+        CancellationReason = reason;
+        CancelledAtUtc = nowUtc;
+        CommissionAmount = 0;
+    }
+
+    /// <summary>
+    /// Refunds <paramref name="percent"/> of what was paid for the booking itself, i.e. not counting duplicate payments
+    /// already scheduled for refund (C11), whose amount is kept. A zero refund leaves <see cref="RefundStatus"/> alone.
+    /// </summary>
+    private void ScheduleRefundOfBookingPayment(int percent)
+    {
+        var refund = decimal.Floor((AmountPaid - RefundAmount) * percent / 100m);
+        if (refund <= 0) return;
+
+        RefundAmount += refund;
+        if (RefundStatus == RefundStatusCompleted)
+        {
+            // A refund already paid out (a duplicate payment) is reopened for the new total owed.
+            RefundReference = null;
+            RefundedAtUtc = null;
+        }
+        RefundStatus = RefundStatusPending;
+    }
+
     public bool TryExpire(DateTimeOffset nowUtc)
     {
         if (RequestSubmittedAtUtc is null || Status != PendingConfirmation || nowUtc < ResponseDeadlineUtc)
@@ -309,9 +449,16 @@ public sealed class ServiceBooking : BaseEntity
             || CommissionStatementId is not null
             || nowUtc < OutcomeAvailableAtUtc || nowUtc >= AutoCompleteAtUtc
             || outcome is not (Completed or NoShow)) return false;
+        if (outcome == NoShow && actualAmount is not (null or 0)) return false;
+        if (outcome == Completed && RequiresOnlinePayment)
+        {
+            // TM-231 SB-11 / P7: a prepaid booking is billed on its frozen price; the provider only picks the outcome.
+            if (actualAmount is not null && actualAmount != TotalPrice) return false;
+            SetOutcome(Completed, TotalPrice, actorUserId, nowUtc, false);
+            return true;
+        }
         if (outcome == Completed && (actualAmount is null || actualAmount <= 0
             || actualAmount > MaximumAmount || decimal.Round(actualAmount.Value, 2) != actualAmount)) return false;
-        if (outcome == NoShow && actualAmount is not (null or 0)) return false;
 
         SetOutcome(outcome, outcome == NoShow ? 0 : actualAmount!.Value, actorUserId, nowUtc, false);
         return true;
@@ -353,6 +500,10 @@ public sealed class ServiceBooking : BaseEntity
     /// <summary>The instant at <paramref name="time"/> on the Vietnam date of <paramref name="instant"/>, in UTC.</summary>
     public static DateTimeOffset VietnamDateAt(DateTimeOffset instant, TimeOnly time) =>
         new DateTimeOffset(VietnamDate(instant).ToDateTime(time), VietnamOffset).ToUniversalTime();
+
+    /// <summary>The instant at <paramref name="time"/> on the Vietnam calendar <paramref name="day"/>, in UTC.</summary>
+    public static DateTimeOffset VietnamDateAt(DateOnly day, TimeOnly time) =>
+        new DateTimeOffset(day.ToDateTime(time), VietnamOffset).ToUniversalTime();
 
     private static DateTimeOffset VietnamMidnight(DateOnly day) =>
         new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), VietnamOffset).ToUniversalTime();

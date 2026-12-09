@@ -276,3 +276,18 @@ C0 result (09/12/2026, from <https://payos.vn/docs/api/> and <https://payos.vn/d
   Replaying the same key → same booking. Accepting a `Withdrawn`/`Accepted`/`Expired` offer → 409 `ServiceOffer.NotOpen`.
 - E4 The booking contact is copied from the inquiry: an email contact → `ContactEmail`, a phone contact → `ContactPhone`.
 - E5 The offer expiry job moves `Open` → `Expired` after `ExpiresAt`, idempotently.
+
+### 12.6 Refinements made while building slices D and E (09/12/2026, see plan "Slice D + E execution notes")
+- D (schema): provider cancellation and refund confirmation are stored in `commercial.ServiceProviderRequestOperations`, whose
+  `operation_type` has a CHECK; migration `20261209_tm231_service_operation_types.sql` widens it to `Decision`, `Outcome`,
+  `Cancel`, `Refund` (rollback refuses with 51233 while such rows exist). No other schema change.
+- D2: the refund base is the money paid **for the booking**: `AmountPaid − RefundAmount` (a duplicate payment already owed back
+  by C11 is not refunded twice). The remote payOS link is not cancelled; a payment that still arrives becomes a full refund (C10).
+- D5 "pending since": the later of `CancelledAt` and the last successful payment attempt (fallback `PaidAt`, `CreatedAt`).
+- D3/D4 endpoints take `rowVersion` + `Idempotency-Key`, like decision and outcome.
+- SB-11/P7: a prepaid booking's `Completed` outcome is billed on `TotalPrice`; the provider sends no amount (or the same
+  amount). Pay-at-venue is unchanged.
+- E1/B3: the offer table has no policy columns, so the payment policy is snapshotted into the booking at **accept**, after the
+  same checks as at create (Ready channel, amount due ≥ 2,000 VND).
+- E3: repeating the accept by the inquiry's traveler returns the booking created the first time (SB-13); only a withdrawn or
+  expired offer answers 409. An arrival that has passed, or a prepaid payment window under 30 minutes, expires the offer.
