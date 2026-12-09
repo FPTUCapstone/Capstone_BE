@@ -12,6 +12,7 @@ using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.GetDetail;
 using TripMate.Application.Features.Itineraries.List;
+using TripMate.Application.Features.Itineraries.PreTripCheck;
 using TripMate.Application.Features.Itineraries.Regenerate;
 using TripMate.Application.Features.Itineraries.Suggestions;
 using TripMate.Application.Features.Itineraries.WeatherTips;
@@ -89,6 +90,32 @@ public sealed class ItinerariesController(
 
         var result = await Sender.Send(
             new GetItineraryWeatherTipsQuery(itineraryId, currentUserService.UserId.Value),
+            cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    /// <summary>
+    /// TM-234: weather and closure risks of the current version, computed now. <c>stops</c> lists only flagged
+    /// stops; <c>weatherAvailable</c> is <c>false</c> when the forecast could not be used (closures are still
+    /// checked). A finished, non-Active or booked-tour itinerary answers <c>date: null</c> with empty lists.
+    /// </summary>
+    [HttpGet("{itineraryId:long}/pre-trip-check")]
+    [ProducesResponseType(typeof(ItineraryPreTripCheckDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPreTripCheck(
+        long itineraryId,
+        CancellationToken cancellationToken)
+    {
+        if (!currentUserService.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await Sender.Send(
+            new GetItineraryPreTripCheckQuery(itineraryId, currentUserService.UserId.Value),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
@@ -178,6 +205,7 @@ public sealed class ItinerariesController(
     /// <summary>
     /// Restaurants to add (<c>kind=Food&amp;afterItemId=</c>) or same-category places to swap in
     /// (<c>kind=Replace&amp;replaceItemId=</c>), each checked against the itinerary before it is shown.
+    /// With <c>kind=Replace&amp;indoorOnly=true</c> (TM-234) the places are reviewed Indoor attractions of any category.
     /// </summary>
     [HttpGet("{itineraryId:long}/suggestions")]
     [ProducesResponseType(typeof(ItinerarySuggestionsDto), StatusCodes.Status200OK)]
@@ -191,7 +219,8 @@ public sealed class ItinerariesController(
         [FromQuery] string kind,
         [FromQuery] long? afterItemId,
         [FromQuery] long? replaceItemId,
-        CancellationToken cancellationToken)
+        [FromQuery] bool indoorOnly = false,
+        CancellationToken cancellationToken = default)
     {
         if (!currentUserService.UserId.HasValue)
         {
@@ -204,7 +233,8 @@ public sealed class ItinerariesController(
                 currentUserService.UserId.Value,
                 kind,
                 afterItemId,
-                replaceItemId),
+                replaceItemId,
+                indoorOnly),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
