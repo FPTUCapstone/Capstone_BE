@@ -1,4 +1,5 @@
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Scheduling.Csp;
 using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.Routing;
@@ -44,6 +45,39 @@ public sealed class ItineraryGenerationService(
         WeightedRequestInputs? weighted,
         CancellationToken cancellationToken = default)
     {
+        // A place the system suggests as a rest stop costs more time than a free rest (a detour and a transition
+        // buffer). The places the traveler chose come first: when they only fail to fit because of such a place, they are
+        // planned with a free rest instead, which is what the preview checked.
+        var withoutSuggestedRestPlaces = input.Candidates
+            .Where(candidate => input.MandatoryPoiIds.Contains(candidate.Id)
+                || !ItineraryScheduleEvaluator.IsRestOnlyCandidate(candidate))
+            .ToArray();
+        var canRetry = input.MandatoryPoiIds.Count > 0 && withoutSuggestedRestPlaces.Length < input.Candidates.Count;
+        var routing = canRetry ? new MemoizingRouteDurationProvider(routeDurationProvider) : routeDurationProvider;
+        var result = await SolveAsync(input, weighted, routing, recordFailure: !canRetry, cancellationToken);
+        if (result.IsSuccess || !canRetry)
+        {
+            return result;
+        }
+
+        RoutePoint[] points = [input.Start, .. input.Candidates.Select(candidate => candidate.Location), input.End];
+        var matrix = await routing.GetMatrixAsync(points, input.TransportMode, cancellationToken);
+        var retryInput = input with { Candidates = withoutSuggestedRestPlaces };
+        return await SolveAsync(
+            retryInput,
+            weighted,
+            new SubsetRouteDurationProvider(points, matrix),
+            recordFailure: true,
+            cancellationToken);
+    }
+
+    private async Task<Result<GeneratedItineraryPlan>> SolveAsync(
+        GenerationInput input,
+        WeightedRequestInputs? weighted,
+        IRouteDurationProvider routing,
+        bool recordFailure,
+        CancellationToken cancellationToken)
+    {
         if (HasInvalidRequestConstraints(input))
         {
             return Infeasible("The itinerary request is invalid.");
@@ -67,7 +101,7 @@ public sealed class ItineraryGenerationService(
         var routePoints = new List<RoutePoint> { input.Start };
         routePoints.AddRange(input.Candidates.Select(candidate => candidate.Location));
         routePoints.Add(input.End);
-        var matrix = await routeDurationProvider.GetMatrixAsync(
+        var matrix = await routing.GetMatrixAsync(
             routePoints,
             input.TransportMode,
             cancellationToken);
@@ -122,7 +156,7 @@ public sealed class ItineraryGenerationService(
                 if (fallback is null)
                 {
                     // The discarded CSP result may have held a plan, so this is not proof of infeasibility (ADR-002, G2).
-                    RecordOutcome(solverMode, SchedulingSolverOutcomes.CspTimeLimitWithoutPlan, cspStatistics, objectiveMode);
+                    RecordOutcome(solverMode, SchedulingSolverOutcomes.CspTimeLimitWithoutPlan, cspStatistics, objectiveMode, recordFailure);
                     return Result.Failure<GeneratedItineraryPlan>(
                         SchedulingErrorCodes.GenerationTimedOut,
                         "The itinerary could not be generated in time. Please try again.");
@@ -164,7 +198,7 @@ public sealed class ItineraryGenerationService(
             }
             else
             {
-                RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode);
+                RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, recordFailure);
                 return Infeasible(csp.ProvedInfeasible
                     ? DescribeCspInfeasibility(csp, candidatesById)
                     : "The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
@@ -194,7 +228,7 @@ public sealed class ItineraryGenerationService(
 
         if (optimizationResult is null)
         {
-            RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode);
+            RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, recordFailure);
             return Infeasible("The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
         }
 
@@ -327,9 +361,15 @@ public sealed class ItineraryGenerationService(
         return Result.Success(schedule.Plan);
     }
 
-    private void RecordOutcome(SchedulingSolverMode mode, string outcome, CspStatistics? csp, string? objectiveMode)
+    /// <param name="recorded">False for a failure that another attempt will follow, so one run records one outcome.</param>
+    private void RecordOutcome(
+        SchedulingSolverMode mode,
+        string outcome,
+        CspStatistics? csp,
+        string? objectiveMode,
+        bool recorded = true)
     {
-        if (RecordsDiagnostics)
+        if (RecordsDiagnostics && recorded)
         {
             SchedulingSolverDiagnostics.RecordOutcome(mode, outcome, csp, objectiveMode);
         }
