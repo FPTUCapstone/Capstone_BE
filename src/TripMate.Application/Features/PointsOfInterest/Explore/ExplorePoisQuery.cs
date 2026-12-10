@@ -13,8 +13,14 @@ public sealed record ExplorePoisQuery : IRequest<Result<PagedPoiResponseDto>>
     public const string SortName = "name";
     public const string SortDistance = "distance";
     public const string SortRating = "rating";
+    public const string SortPopular = "popular";
     public const string DefaultSort = SortName;
-    public static readonly string[] AllowedSorts = [SortName, SortDistance, SortRating];
+    public static readonly string[] AllowedSorts = [SortName, SortDistance, SortRating, SortPopular];
+
+    // TM-248: weight of the system-wide mean rating in the popular sort. A POI needs about this
+    // many reviews before its own average counts as much as the mean.
+    public const int WeightedRatingPriorCount = 5;
+    public const int CityMaxLength = 100;
 
     public const decimal MinLatitude = -90m;
     public const decimal MaxLatitude = 90m;
@@ -28,6 +34,8 @@ public sealed record ExplorePoisQuery : IRequest<Result<PagedPoiResponseDto>>
     public string? Search { get; init; }
 
     public int? CategoryId { get; init; }
+
+    public string? City { get; init; }
 
     public decimal? OriginLatitude { get; init; }
 

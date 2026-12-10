@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 
 using TripMate.Application.Common.Serialization;
+using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.PointsOfInterest.Explore;
@@ -21,4 +22,6 @@ public sealed record PoiListItemDto(
     int ReviewCount,
     string? ThumbnailUrl,
     decimal? DistanceKm,
-    bool IsOpenNow);
+    bool IsOpenNow,
+    string? City = null,
+    PoiOpeningHourDto? TodayOpeningHours = null);

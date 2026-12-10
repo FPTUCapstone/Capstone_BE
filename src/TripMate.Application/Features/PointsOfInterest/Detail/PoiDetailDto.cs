@@ -33,4 +33,5 @@ public sealed record PoiDetailDto(
     IReadOnlyCollection<PoiPhotoDto> Photos,
     IReadOnlyCollection<PoiTagDto> Tags,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    bool IsVerified = false);
