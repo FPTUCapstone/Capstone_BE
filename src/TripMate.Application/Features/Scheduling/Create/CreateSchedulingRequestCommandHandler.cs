@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using TripMate.Application.Common.Geo;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Admin.SystemConfigs.Common;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.RecommendationFeedback.Derived;
 using TripMate.Application.Features.Scheduling.Common;
@@ -569,12 +570,24 @@ public sealed class CreateSchedulingRequestCommandHandler(
             canonical.MandatoryPoiIds,
             lovedCategories);
         long generationStartedAt = Stopwatch.GetTimestamp();
+        var (effectiveGenerationOptions, configuredMotorbikeSpeedKmh) =
+            await ResolveAlgorithmConfigAsync(cancellationToken);
+
+        IRouteDurationProvider effectiveRouteProvider = routeDurationProvider;
+        if (canonical.TransportMode == TransportMode.Motorbike
+            && configuredMotorbikeSpeedKmh.HasValue
+            && Math.Abs(configuredMotorbikeSpeedKmh.Value - AlgorithmParameterDefinitions.DefaultTravelSpeedKmhDefault) > 0.001)
+        {
+            var scaleFactor = AlgorithmParameterDefinitions.DefaultTravelSpeedKmhDefault / configuredMotorbikeSpeedKmh.Value;
+            effectiveRouteProvider = new SpeedAdjustedRouteDurationProvider(routeDurationProvider, scaleFactor);
+        }
+
         var measuredRouteProvider = new MemoizingRouteDurationProvider(new FunnelMeasuringRouteDurationProvider(
-            routeDurationProvider,
+            effectiveRouteProvider,
             funnel));
 
         WeightedRequestInputs? weightedInputs = null;
-        if (_generationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
+        if (effectiveGenerationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
         {
             weightedInputs = inputsFactory.Create(input.Candidates, travelerProfile, input, ranking.OutcomeCategory);
         }
@@ -582,7 +595,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
         Result<GeneratedItineraryPlan> plan;
         try
         {
-            plan = await new ItineraryGenerationService(measuredRouteProvider, _generationOptions)
+            plan = await new ItineraryGenerationService(measuredRouteProvider, effectiveGenerationOptions)
                 .GenerateAsync(input, weightedInputs, cancellationToken);
         }
         catch (RouteDurationProviderException ex) when (
@@ -601,11 +614,11 @@ public sealed class CreateSchedulingRequestCommandHandler(
             // REVIEW2 D10 option A: reorder for the time of day when the trip stays at most a few minutes longer.
             plan = Result.Success(await new TimeOfDayRefiner(
                     measuredRouteProvider,
-                    _generationOptions,
+                    effectiveGenerationOptions,
                     timeOfDayOptions ?? new TimeOfDayOptions())
                 .RefineAsync(input, plan.Value, TimeOfDayTraitsFactory.From(matrixCandidates), cancellationToken));
 
-            if (_generationOptions.Csp.Mode == ObjectiveMode.Lexicographic
+            if (effectiveGenerationOptions.Csp.Mode == ObjectiveMode.Lexicographic
                 && _shadowOptions.Enabled
                 && ShouldSampleShadow(requestId, _shadowOptions.SampleRate)
                 && _shadowRunner is not null)
@@ -621,7 +634,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                     requestId,
                     input,
                     routeMatrix,
-                    _generationOptions,
+                    effectiveGenerationOptions,
                     travelerProfile,
                     ranking.OutcomeCategory,
                     plan.Value));
@@ -1588,6 +1601,106 @@ public sealed class CreateSchedulingRequestCommandHandler(
 
         public static FinalizeDecision LostOwnership(string outcome) =>
             new(FinalizeDecisionKind.LostOwnership, null, outcome, null);
+    }
+
+    private async Task<(SchedulingGenerationOptions Options, double? MotorbikeSpeedKmh)> ResolveAlgorithmConfigAsync(
+        CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.SystemConfigs
+            .AsNoTracking()
+            .Where(c => c.ConfigKey == AlgorithmParameterDefinitions.BufferTimeMinutesKey
+                || c.ConfigKey == AlgorithmParameterDefinitions.DefaultTravelSpeedKmhKey)
+            .Select(c => new { c.ConfigKey, c.ConfigValue })
+            .ToListAsync(cancellationToken);
+
+        if (rows.Count == 0)
+        {
+            return (_generationOptions, null);
+        }
+
+        var bufferRow = rows.FirstOrDefault(r => r.ConfigKey == AlgorithmParameterDefinitions.BufferTimeMinutesKey);
+        var speedRow = rows.FirstOrDefault(r => r.ConfigKey == AlgorithmParameterDefinitions.DefaultTravelSpeedKmhKey);
+
+        SchedulingGenerationOptions effectiveOptions = _generationOptions;
+        if (bufferRow is not null)
+        {
+            var configuredBuffer = AlgorithmParameterDefinitions.ParseBufferTimeMinutes(bufferRow.ConfigValue);
+            if (configuredBuffer != _generationOptions.TransitionBufferMinutes)
+            {
+                effectiveOptions = new SchedulingGenerationOptions
+                {
+                    TransitionBufferMinutes = configuredBuffer,
+                    FinalReturnBufferMinutes = _generationOptions.FinalReturnBufferMinutes,
+                    MaxMatrixCandidates = _generationOptions.MaxMatrixCandidates,
+                    EnableOptionalRouteOptimization = _generationOptions.EnableOptionalRouteOptimization,
+                    MaxRouteOptimizationSeeds = _generationOptions.MaxRouteOptimizationSeeds,
+                    MaxRouteEvaluations = _generationOptions.MaxRouteEvaluations,
+                    SolverMode = _generationOptions.SolverMode,
+                    MiniRouting = _generationOptions.MiniRouting,
+                    Csp = _generationOptions.Csp,
+                    DiversityCaps = _generationOptions.DiversityCaps,
+                };
+            }
+        }
+
+        double? configuredSpeed = speedRow is not null
+            ? AlgorithmParameterDefinitions.ParseTravelSpeed(speedRow.ConfigValue)
+            : null;
+
+        return (effectiveOptions, configuredSpeed);
+    }
+
+    internal static RouteDurationMatrix ScaleDurations(RouteDurationMatrix matrix, double factor)
+    {
+        ArgumentNullException.ThrowIfNull(matrix);
+        if (!double.IsFinite(factor) || factor <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(factor), "Duration scale factor must be positive.");
+        }
+
+        var size = matrix.PointCount;
+        var minutes = new int[size, size];
+        var unreachable = matrix.HasUnreachablePairs ? new bool[size, size] : null;
+        int[,]? meters = null;
+        for (var row = 0; row < size; row++)
+        {
+            for (var column = 0; column < size; column++)
+            {
+                if (!matrix.IsReachable(row, column))
+                {
+                    unreachable![row, column] = true;
+                    continue;
+                }
+
+                var raw = matrix.GetMinutes(row, column);
+                minutes[row, column] = row == column || raw <= 0
+                    ? raw
+                    : Math.Max(1, (int)Math.Round(raw * factor, MidpointRounding.AwayFromZero));
+
+                var rawMeters = matrix.GetMeters(row, column);
+                if (rawMeters.HasValue)
+                {
+                    meters ??= new int[size, size];
+                    meters[row, column] = rawMeters.Value;
+                }
+            }
+        }
+
+        return RouteDurationMatrix.Create(minutes, unreachable, meters);
+    }
+
+    private sealed class SpeedAdjustedRouteDurationProvider(
+        IRouteDurationProvider inner,
+        double scaleFactor) : IRouteDurationProvider
+    {
+        public async Task<RouteDurationMatrix> GetMatrixAsync(
+            IReadOnlyList<RoutePoint> points,
+            TransportMode transportMode,
+            CancellationToken cancellationToken)
+        {
+            var matrix = await inner.GetMatrixAsync(points, transportMode, cancellationToken);
+            return ScaleDurations(matrix, scaleFactor);
+        }
     }
 
 }

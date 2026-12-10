@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Admin.AuditLogs.Common;
+using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Admin.AuditLogs.GetList;
 
@@ -14,6 +16,59 @@ public class GetAuditLogsQueryHandler(
     : IRequestHandler<GetAuditLogsQuery, Result<PaginatedList<AuditLogSummaryDto>>>
 {
     private static readonly TimeSpan VietnamUtcOffset = TimeSpan.FromHours(7);
+
+    internal static IQueryable<AuditLog> ApplyFilters(
+        IQueryable<AuditLog> query,
+        string? actionType,
+        UserRole? actorRole,
+        string? affectedEntity,
+        DateTimeOffset? fromDateUtc,
+        DateTimeOffset? toDateUtc,
+        string? keyword)
+    {
+        if (!string.IsNullOrWhiteSpace(actionType))
+        {
+            query = query.Where(a => a.ActionType == actionType);
+        }
+
+        if (actorRole.HasValue)
+        {
+            query = query.Where(a => a.ActorUser != null && a.ActorUser.Role == actorRole.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(affectedEntity))
+        {
+            query = query.Where(a => a.AffectedEntity == affectedEntity);
+        }
+
+        if (fromDateUtc.HasValue)
+        {
+            query = query.Where(a => a.CreatedAtUtc >= fromDateUtc.Value);
+        }
+
+        if (toDateUtc.HasValue)
+        {
+            query = query.Where(a => a.CreatedAtUtc <= toDateUtc.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var kw = keyword.Trim();
+            var isNumericKeyword = long.TryParse(kw, out var keywordEntityId);
+
+            query = query.Where(a =>
+                (a.ActorUser != null && (
+                    EF.Functions.Like(a.ActorUser.Email, $"%{kw}%") ||
+                    EF.Functions.Like(a.ActorUser.FullName, $"%{kw}%"))) ||
+                EF.Functions.Like(a.ActionType, $"%{kw}%") ||
+                EF.Functions.Like(a.AffectedEntity, $"%{kw}%") ||
+                (isNumericKeyword && a.AffectedEntityId == keywordEntityId));
+        }
+
+        return query
+            .OrderByDescending(a => a.CreatedAtUtc)
+            .ThenByDescending(a => a.Id);
+    }
 
     public async Task<Result<PaginatedList<AuditLogSummaryDto>>> Handle(
         GetAuditLogsQuery request,
@@ -28,62 +83,17 @@ public class GetAuditLogsQueryHandler(
         }
 
         // 3. Base Query with LEFT JOIN to Users (handles system actions & missing users safely)
-        var query = dbContext.AuditLogs
-            .AsNoTracking()
-            .Include(a => a.ActorUser)
-            .AsQueryable();
-
-        // 4. Apply ActionType filter
-        if (!string.IsNullOrWhiteSpace(request.ActionType))
-        {
-            query = query.Where(a => a.ActionType == request.ActionType);
-        }
-
-        // 5. Apply ActorRole filter
-        if (request.ActorRole.HasValue)
-        {
-            query = query.Where(a => a.ActorUser != null && a.ActorUser.Role == request.ActorRole.Value);
-        }
-
-        // 6. Apply AffectedEntity filter
-        if (!string.IsNullOrWhiteSpace(request.AffectedEntity))
-        {
-            query = query.Where(a => a.AffectedEntity == request.AffectedEntity);
-        }
-
-        // 7. Apply Date Range filters
-        if (request.FromDateUtc.HasValue)
-        {
-            query = query.Where(a => a.CreatedAtUtc >= request.FromDateUtc.Value);
-        }
-
-        if (request.ToDateUtc.HasValue)
-        {
-            query = query.Where(a => a.CreatedAtUtc <= request.ToDateUtc.Value);
-        }
-
-        // 8. Keyword search across Actor (Email, FullName), ActionType, AffectedEntity, and
-        //    AffectedEntityId. Numeric keywords match the entity id exactly (sargable — the
-        //    approved long.TryParse approach; never converts the column for LIKE).
-        if (!string.IsNullOrWhiteSpace(request.Keyword))
-        {
-            var kw = request.Keyword.Trim();
-            var isNumericKeyword = long.TryParse(kw, out var keywordEntityId);
-
-            query = query.Where(a =>
-                (a.ActorUser != null && (
-                    EF.Functions.Like(a.ActorUser.Email, $"%{kw}%") ||
-                    EF.Functions.Like(a.ActorUser.FullName, $"%{kw}%"))) ||
-                EF.Functions.Like(a.ActionType, $"%{kw}%") ||
-                EF.Functions.Like(a.AffectedEntity, $"%{kw}%") ||
-                (isNumericKeyword && a.AffectedEntityId == keywordEntityId));
-        }
-
-        // 9. Order descending by timestamp (BR-52 / PC-01), id as tie-breaker so pagination
-        //    is deterministic when entries share the same CreatedAtUtc.
-        query = query
-            .OrderByDescending(a => a.CreatedAtUtc)
-            .ThenByDescending(a => a.Id);
+        var query = ApplyFilters(
+            dbContext.AuditLogs
+                .AsNoTracking()
+                .Include(a => a.ActorUser)
+                .AsQueryable(),
+            request.ActionType,
+            request.ActorRole,
+            request.AffectedEntity,
+            request.FromDateUtc,
+            request.ToDateUtc,
+            request.Keyword);
 
         // 10. Execute count & paginated fetch
         var totalCount = await query.CountAsync(cancellationToken);

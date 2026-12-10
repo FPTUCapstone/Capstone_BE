@@ -354,7 +354,9 @@ public sealed class SubmitOfflineSyncCommandHandler(
             record.CapturedAtUtc?.ToUniversalTime() ?? fallbackCapturedAtUtc,
             record.LocalVersion,
             record.ItemId,
-            effectiveAtUtc);
+            effectiveAtUtc,
+            record.NoteText,
+            record.PhotoRef);
 
     private static OfflineSyncRecordResult ToResult(int index, OfflineSyncRecordInput record, Slot slot)
     {
