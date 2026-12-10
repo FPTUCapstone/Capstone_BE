@@ -157,11 +157,11 @@ public sealed class SubmitOfflineSyncCommandHandlerTests
     {
         await using var db = CreateDbContext();
         var seed = await SeedAsync(db);
-        var photo = Record("p1", "Photo", At(10));
+        var checkIn = Record("p1", "CheckIn", At(10));
 
-        var first = await Submit(db, seed.SessionId, photo);
-        var sameBatch = await Submit(db, seed.SessionId, photo);
-        var otherBatch = await Submit(db, seed.SessionId, BatchB, photo);
+        var first = await Submit(db, seed.SessionId, checkIn);
+        var sameBatch = await Submit(db, seed.SessionId, checkIn);
+        var otherBatch = await Submit(db, seed.SessionId, BatchB, checkIn);
 
         foreach (var response in new[] { first.Value, sameBatch.Value, otherBatch.Value })
         {
@@ -259,8 +259,6 @@ public sealed class SubmitOfflineSyncCommandHandlerTests
 
     [Theory]
     [InlineData("CheckIn")]
-    [InlineData("Note")]
-    [InlineData("Photo")]
     public async Task DeferredKinds_AreStoredAsRejectedOtherRowsWithTheReasonCodeOnly(string type)
     {
         await using var db = CreateDbContext();
@@ -275,6 +273,32 @@ public sealed class SubmitOfflineSyncCommandHandlerTests
         row.SyncStatus.Should().Be(OfflineSyncItem.FailedSyncStatus);
         row.ErrorMessage.Should().Be(OfflineSyncReasonCodes.UnsupportedRecordType);
         (await db.TripLocationLogs.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task NoteAndPhotoRecords_WithPayload_AreAppliedAndPersistedWithVersionAndTimestamp()
+    {
+        await using var db = CreateDbContext();
+        var seed = await SeedAsync(db);
+
+        var note = Record("note-1", OfflineSyncRecordTypes.Note, At(10)) with { LocalVersion = 2, NoteText = "Great ocean view" };
+        var photo = Record("photo-1", OfflineSyncRecordTypes.Photo, At(12)) with { LocalVersion = 3, PhotoRef = "file:///trips/photo_01.jpg" };
+        var emptyNote = Record("note-bad", OfflineSyncRecordTypes.Note, At(13));
+
+        var result = await Submit(db, seed.SessionId, note, photo, emptyNote);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Results[0].Outcome.Should().Be(OfflineSyncOutcomes.Applied);
+        result.Value.Results[1].Outcome.Should().Be(OfflineSyncOutcomes.Applied);
+        result.Value.Results[2].ReasonCode.Should().Be(OfflineSyncReasonCodes.IncompleteRecord);
+
+        var persistedNote = await db.OfflineSyncItems.SingleAsync(i => i.ClientRecordId == "note-1");
+        persistedNote.LocalVersion.Should().Be(2);
+        persistedNote.Payload.Should().Contain("Great ocean view");
+
+        var persistedPhoto = await db.OfflineSyncItems.SingleAsync(i => i.ClientRecordId == "photo-1");
+        persistedPhoto.LocalVersion.Should().Be(3);
+        persistedPhoto.Payload.Should().Contain("file:///trips/photo_01.jpg");
     }
 
     [Fact]

@@ -13,8 +13,8 @@ public sealed record OfflineSyncRequest(
     IReadOnlyList<OfflineSyncRecordRequest>? Records);
 
 /// <summary>
-/// One offline record. <c>type</c> is GpsPoint, ItemReached, ItemSkipped, Departed or Finished; every field is
-/// optional at the wire level because a missing field rejects that record, not the whole request.
+/// One offline record. <c>type</c> is GpsPoint, ItemReached, ItemSkipped, Departed, Finished, Note or Photo;
+/// every field is optional at the wire level because a missing field rejects that record, not the whole request.
 /// </summary>
 public sealed record OfflineSyncRecordRequest(
     string? ClientRecordId,
@@ -23,7 +23,9 @@ public sealed record OfflineSyncRecordRequest(
     int? LocalVersion,
     long? ItemId,
     decimal? Latitude,
-    decimal? Longitude);
+    decimal? Longitude,
+    string? NoteText = null,
+    string? PhotoRef = null);
 
 public sealed record ReportDeviationRequest(
     Guid EventId,

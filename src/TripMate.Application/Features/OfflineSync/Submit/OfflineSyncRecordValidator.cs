@@ -64,6 +64,8 @@ public static class OfflineSyncRecordValidator
         {
             OfflineSyncRecordTypes.ItemReached or OfflineSyncRecordTypes.ItemSkipped => record.ItemId is > 0,
             OfflineSyncRecordTypes.GpsPoint => record.Latitude is not null && record.Longitude is not null,
+            OfflineSyncRecordTypes.Note => !string.IsNullOrWhiteSpace(record.NoteText) && record.NoteText.Trim().Length <= 2000,
+            OfflineSyncRecordTypes.Photo => !string.IsNullOrWhiteSpace(record.PhotoRef) && record.PhotoRef.Trim().Length <= 1000,
             _ => true,
         };
     }
