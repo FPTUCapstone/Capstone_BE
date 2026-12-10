@@ -15,6 +15,12 @@ public sealed record DecideServiceProviderRequest(long Id, string Decision, stri
     string RowVersion, Guid IdempotencyKey) : IRequest<Result<ProviderRequestDetail>>;
 public sealed record RecordServiceProviderOutcome(long Id, string Outcome, decimal? ActualAmount,
     string RowVersion, Guid IdempotencyKey) : IRequest<Result<ProviderRequestDetail>>;
+/// <summary>TM-231 §12.4 D3: the provider cancels an accepted or confirmed booking; a paid one is refunded in full.</summary>
+public sealed record CancelServiceProviderRequest(long Id, string? Reason, string RowVersion, Guid IdempotencyKey)
+    : IRequest<Result<ProviderRequestDetail>>;
+/// <summary>TM-231 §12.4 D4: the provider confirms it transferred the pending refund.</summary>
+public sealed record ConfirmServiceRefund(long Id, string? Reference, string RowVersion, Guid IdempotencyKey)
+    : IRequest<Result<ProviderRequestDetail>>;
 
 public sealed record ProviderRequestPage(IReadOnlyList<ProviderRequestSummary> Items,
     int TotalCount, int PageNumber, int PageSize);
@@ -30,7 +36,12 @@ public sealed record ProviderRequestDetail(long Id, string RequestCode, long Ser
     string? TravelerPhone, string? SpecialRequest, string Status, DateTimeOffset? SubmittedAtUtc,
     DateTimeOffset? ResponseDeadlineUtc, DateTimeOffset OutcomeAvailableAtUtc,
     DateTimeOffset AutoCompleteAtUtc, string? RejectionReason, DateTimeOffset? RespondedAtUtc,
-    DateTimeOffset? OutcomeAtUtc, bool IsAutoCompleted, long? ItineraryId, string RowVersion)
+    DateTimeOffset? OutcomeAtUtc, bool IsAutoCompleted, long? ItineraryId, string RowVersion,
+    // TM-231: payment, cancellation and refund state (appended with defaults so stored idempotent responses still load).
+    string PaymentPolicy = CommercialService.PaymentPolicyPayAtVenue, decimal AmountDueOnline = 0, decimal AmountPaid = 0,
+    string PaymentStatus = ServiceBooking.PaymentStatusUnpaid, DateTimeOffset? PaymentDeadlineUtc = null,
+    string? CancelledBy = null, string? CancellationReason = null, DateTimeOffset? CancelledAtUtc = null,
+    string RefundStatus = ServiceBooking.RefundStatusNone, decimal RefundAmount = 0, string? RefundReference = null)
 {
     public static ProviderRequestDetail From(ServiceBooking booking, User traveler) => new(
         booking.Id, $"SR-{booking.Id}", booking.ServiceId, booking.Service.Name, booking.ServiceOption, booking.Service.PoiId,
@@ -42,7 +53,10 @@ public sealed record ProviderRequestDetail(long Id, string RequestCode, long Ser
         booking.Status, booking.RequestSubmittedAtUtc, booking.ResponseDeadlineUtc,
         booking.OutcomeAvailableAtUtc, booking.AutoCompleteAtUtc, booking.RejectionReason,
         booking.RespondedAtUtc, booking.OutcomeAtUtc, booking.IsAutoCompleted, booking.ItineraryId,
-        Convert.ToBase64String(booking.RowVersion));
+        Convert.ToBase64String(booking.RowVersion),
+        booking.PaymentPolicy, booking.AmountDueOnline, booking.AmountPaid, booking.PaymentStatus,
+        booking.PaymentDeadlineUtc, booking.CancelledBy, booking.CancellationReason, booking.CancelledAtUtc,
+        booking.RefundStatus, booking.RefundAmount, booking.RefundReference);
 
     public ProviderRequestSummary ToSummary() => new(Id, RequestCode, ServiceId, ServiceName,
         Option, RequestedDate, RequestedTime, Quantity, TravelerName, Status, SubmittedAtUtc, RowVersion);

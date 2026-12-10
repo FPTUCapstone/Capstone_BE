@@ -35,3 +35,37 @@ public sealed class RecordServiceProviderOutcomeHandler(IApplicationDbContext db
             ServiceProviderRequestOperation.Outcome, request.Outcome, null, request.ActualAmount, request.RowVersion, token);
     }
 }
+
+public sealed class CancelServiceProviderRequestHandler(IApplicationDbContext db, ICurrentUserService current,
+    ProviderRequestMutationService mutations) : IRequestHandler<CancelServiceProviderRequest, Result<ProviderRequestDetail>>
+{
+    public async Task<Result<ProviderRequestDetail>> Handle(CancelServiceProviderRequest request, CancellationToken token)
+    {
+        var actor = await ProviderRequestAccess.ActorAsync(db, current, token);
+        if (actor is null) return Result.Failure<ProviderRequestDetail>(ProviderRequestErrors.Forbidden,
+            "An active Service Provider account is required.");
+        if (!(await new CancelServiceProviderRequestValidator().ValidateAsync(request, token)).IsValid)
+            return Result.Failure<ProviderRequestDetail>(ProviderRequestErrors.InvalidInput,
+                $"A cancellation needs a reason of at most {ServiceBooking.CancellationReasonMaxLength} characters.");
+        return await mutations.ExecuteAsync(actor.Value, request.Id, request.IdempotencyKey,
+            ServiceProviderRequestOperation.Cancel, ServiceBooking.Cancelled, request.Reason!.Trim(), null,
+            request.RowVersion, token);
+    }
+}
+
+public sealed class ConfirmServiceRefundHandler(IApplicationDbContext db, ICurrentUserService current,
+    ProviderRequestMutationService mutations) : IRequestHandler<ConfirmServiceRefund, Result<ProviderRequestDetail>>
+{
+    public async Task<Result<ProviderRequestDetail>> Handle(ConfirmServiceRefund request, CancellationToken token)
+    {
+        var actor = await ProviderRequestAccess.ActorAsync(db, current, token);
+        if (actor is null) return Result.Failure<ProviderRequestDetail>(ProviderRequestErrors.Forbidden,
+            "An active Service Provider account is required.");
+        if (!(await new ConfirmServiceRefundValidator().ValidateAsync(request, token)).IsValid)
+            return Result.Failure<ProviderRequestDetail>(ProviderRequestErrors.InvalidInput,
+                $"A refund confirmation needs a transfer reference of at most {ServiceBooking.RefundReferenceMaxLength} characters.");
+        return await mutations.ExecuteAsync(actor.Value, request.Id, request.IdempotencyKey,
+            ServiceProviderRequestOperation.Refund, ServiceBooking.RefundStatusCompleted, request.Reference!.Trim(), null,
+            request.RowVersion, token);
+    }
+}

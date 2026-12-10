@@ -12,6 +12,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.CommercialServices.Common;
 using TripMate.Application.Features.CommercialServices.Explore;
+using TripMate.Application.Features.CommercialServices.Payments;
 using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -33,7 +34,9 @@ public sealed record CommercialServiceOption(
     string? CancellationPolicySummary = null,
     IReadOnlyDictionary<string, object?>? Attributes = null);
 public sealed record CommercialServiceSlot(DateTimeOffset StartsAt, int Quantity, int RemainingQuantity);
-public sealed record CommercialServiceSubmission(long Id, string RequestCode, string Status, decimal EstimatedAmount);
+public sealed record CommercialServiceSubmission(long Id, string RequestCode, string Status, decimal EstimatedAmount,
+    // TM-231 §12.4 D2: a cancellation reports what the provider owes back and where that refund stands.
+    decimal RefundAmount = 0, string RefundStatus = ServiceBooking.RefundStatusNone);
 public sealed record TravelerServiceBooking(
     long Id,
     string RequestCode,
@@ -450,30 +453,53 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         if (current.UserId is not long travelerId || current.Role != nameof(UserRole.Traveler))
             return Forbidden<CommercialServiceSubmission>();
 
-        return await db.ExecuteInTransactionAsync(async ct =>
+        try
         {
-            db.ClearTrackedEntities();
-            await requestLock.AcquireBookingAsync(request.BookingId, ct);
-            if (!await IsActiveTravelerAsync(travelerId, ct))
-                return Forbidden<CommercialServiceSubmission>();
-            var booking = await TravelerRequests(travelerId).SingleOrDefaultAsync(item => item.Id == request.BookingId, ct);
-            if (booking is null) return NotFound<CommercialServiceSubmission>();
-            if (booking.Status == ServiceBooking.Cancelled) return Result.Success(Receipt(booking, booking.Status));
+            return await db.ExecuteInTransactionAsync(async ct =>
+            {
+                db.ClearTrackedEntities();
+                await requestLock.AcquireBookingAsync(request.BookingId, ct);
+                if (!await IsActiveTravelerAsync(travelerId, ct))
+                    return Forbidden<CommercialServiceSubmission>();
+                var booking = await TravelerRequests(travelerId).Include(item => item.Service)
+                    .SingleOrDefaultAsync(item => item.Id == request.BookingId, ct);
+                if (booking is null) return NotFound<CommercialServiceSubmission>();
+                if (booking.Status == ServiceBooking.Cancelled) return Result.Success(Receipt(booking, booking.Status));
 
-            var now = clock.UtcNow;
-            if (booking.TryCancel(now))
-            {
-                ProviderRequestEvents.Record(db, booking, travelerId, ServiceBooking.PendingConfirmation, now);
-                await db.SaveChangesAsync(ct);
-                return Result.Success(Receipt(booking, booking.Status));
-            }
-            if (booking.TryExpire(now))
-            {
-                ProviderRequestEvents.Record(db, booking, null, ServiceBooking.PendingConfirmation, now);
-                await db.SaveChangesAsync(ct);
-            }
-            return Conflict<CommercialServiceSubmission>("The request is no longer awaiting confirmation.");
-        }, token);
+                var now = clock.UtcNow;
+                var before = booking.Status;
+                // TM-231 D1: pending (existing rule), awaiting payment and confirmed-before-start can be cancelled.
+                if (booking.TryCancelByTraveler(now))
+                {
+                    if (before == ServiceBooking.PendingConfirmation)
+                    {
+                        ProviderRequestEvents.Record(db, booking, travelerId, before, now);
+                    }
+                    else
+                    {
+                        // The link may still be open at payOS; money arriving later ends in a refund (C10).
+                        await ServicePaymentAttemptCloser.CloseOpenAsync(db, booking.Id, now, ct);
+                        var providerUserId = await PaymentRecipientUserIdAsync(db, booking.Service, ct);
+                        ProviderRequestEvents.RecordCancellation(db, booking, travelerId, before, providerUserId, now);
+                    }
+                    await db.SaveChangesAsync(ct);
+                    return Result.Success(Receipt(booking, booking.Status));
+                }
+                if (booking.TryExpire(now))
+                {
+                    ProviderRequestEvents.Record(db, booking, null, ServiceBooking.PendingConfirmation, now);
+                    await db.SaveChangesAsync(ct);
+                }
+                return Conflict<CommercialServiceSubmission>("The request can no longer be cancelled.");
+            }, token);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // B10: another writer (payment, provider, expiry job) committed first.
+            db.ClearTrackedEntities();
+            return Result.Failure<CommercialServiceSubmission>(ProviderRequestErrors.VersionConflict,
+                "The request changed. Reload its details.");
+        }
     }
 
     private IQueryable<ServiceBooking> TravelerRequests(long travelerId) =>
@@ -535,7 +561,8 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         Receipt(item, ServiceBooking.PendingConfirmation);
 
     private static CommercialServiceSubmission Receipt(ServiceBooking item, string status) =>
-        new(item.Id, $"SR-{item.Id}", status, item.TotalPrice);
+        // "+ 0.00m" fixes the scale at 2, so a replay read back from SQL (0.00) serializes like the first answer.
+        new(item.Id, $"SR-{item.Id}", status, item.TotalPrice, item.RefundAmount + 0.00m, item.RefundStatus);
 
     /// <summary>
     /// The slot days a request holds, in ascending order: every day of a multi-day Vehicle/PerDay rental

@@ -240,8 +240,9 @@ BEGIN TRY
             THROW 51004, 'CK_ServiceProviderRequestOperations_Type has an incompatible owner.', 1;
         ALTER TABLE commercial.ServiceProviderRequestOperations DROP CONSTRAINT CK_ServiceProviderRequestOperations_Type;
     END;
+    -- TM-231 slice D: a rerun keeps accepting provider cancellation/refund operations (20261209_tm231_service_operation_types.sql).
     ALTER TABLE commercial.ServiceProviderRequestOperations WITH CHECK ADD CONSTRAINT CK_ServiceProviderRequestOperations_Type
-        CHECK (operation_type IN ('Decision','Outcome'));
+        CHECK (operation_type IN ('Decision','Outcome','Cancel','Refund'));
 
     IF OBJECT_ID(N'commercial.CK_ServiceProviderRequestOperations_Response') IS NOT NULL
     BEGIN
