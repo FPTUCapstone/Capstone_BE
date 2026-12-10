@@ -261,4 +261,51 @@ public sealed class ServiceBookingLifecycleTests
         booking.TryDefaultComplete(booking.AutoCompleteAtUtc).Should().BeFalse();
         booking.TryExpire(Submitted.AddDays(2)).Should().BeFalse();
     }
+
+    // ---- TM-231 SB-11 / P7: a prepaid booking is billed on its full price ----
+
+    private static ServiceBooking PaidConfirmed(string policy, int? percent, decimal total)
+    {
+        var booking = Prepaid(policy, percent, total);
+        booking.TryAccept(30, Submitted).Should().BeTrue();
+        booking.ApplyVerifiedPayment(booking.AmountDueOnline, Submitted.AddHours(1), false, Submitted.AddHours(1))
+            .Should().Be(ServicePaymentOutcome.Confirmed);
+        return booking;
+    }
+
+    [Theory]
+    [InlineData(CommercialService.PaymentPolicyFull, null, 1_000_000)]
+    [InlineData(CommercialService.PaymentPolicyDeposit, 30, 1_000_000)]
+    public void Prepaid_completed_outcome_without_an_amount_uses_the_total_price_as_the_commission_base(
+        string policy, int? percent, decimal total)
+    {
+        var booking = PaidConfirmed(policy, percent, total);
+
+        booking.TryRecordOutcome(ServiceBooking.Completed, null, 30, booking.OutcomeAvailableAtUtc).Should().BeTrue();
+
+        booking.Status.Should().Be(ServiceBooking.Completed);
+        booking.ActualAmount.Should().Be(total);
+        booking.CommissionAmount.Should().Be(100_000m);
+    }
+
+    [Fact]
+    public void Prepaid_completed_outcome_accepts_the_total_price_but_no_other_amount()
+    {
+        var same = PaidConfirmed(CommercialService.PaymentPolicyFull, null, 1_000_000);
+        var different = PaidConfirmed(CommercialService.PaymentPolicyFull, null, 1_000_000);
+
+        same.TryRecordOutcome(ServiceBooking.Completed, 1_000_000m, 30, same.OutcomeAvailableAtUtc).Should().BeTrue();
+        different.TryRecordOutcome(ServiceBooking.Completed, 900_000m, 30, different.OutcomeAvailableAtUtc).Should().BeFalse();
+
+        different.Status.Should().Be(ServiceBooking.Confirmed);
+    }
+
+    [Fact]
+    public void Pay_at_venue_completed_outcome_still_needs_the_actual_amount()
+    {
+        var booking = Request();
+        booking.TryDecide(ServiceBooking.Confirmed, null, 30, Submitted).Should().BeTrue();
+
+        booking.TryRecordOutcome(ServiceBooking.Completed, null, 30, booking.OutcomeAvailableAtUtc).Should().BeFalse();
+    }
 }

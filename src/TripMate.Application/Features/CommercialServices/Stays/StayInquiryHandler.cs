@@ -23,7 +23,7 @@ public sealed record StayFacility(long PoiId, string Name, string? Address, deci
     string? Description, bool Published, bool AcceptingRequests, string? ImageUrl = null);
 public sealed record StayInquiryView(long Id, long PoiId, string FacilityName, long? ItineraryId, DateOnly Arrival,
     DateOnly Departure, int Guests, string ContactName, string Contact, string? Note, string Status, string? Reply,
-    bool CanUseStartPoint = false);
+    bool CanUseStartPoint = false, ServiceOfferView? Offer = null);
 public sealed record StayInquiryBody(long PoiId, DateOnly Arrival, DateOnly Departure, int Guests,
     string? ContactName, string? Contact, string? Note, long? ItineraryId);
 public sealed record ListStayFacilities(long? ItineraryId, string? Query, long? BeforeId, bool Provider, long? PoiId = null)
@@ -378,8 +378,8 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
 
         if (request.Status is string status) inquiries = inquiries.Where(item => item.Status == status);
         if (request.BeforeId is long beforeId) inquiries = inquiries.Where(item => item.Id < beforeId);
-        return Result.Success<IReadOnlyList<StayInquiryView>>(await Views(inquiries.OrderByDescending(item => item.Id)
-            .Take(PageSize)).ToListAsync(token));
+        return Result.Success<IReadOnlyList<StayInquiryView>>(await AttachOffersAsync(
+            await Views(inquiries.OrderByDescending(item => item.Id).Take(PageSize)).ToListAsync(token), token));
     }
 
     public async Task<Result<StayInquiryView>> Handle(ReplyToStayInquiry request, CancellationToken token)
@@ -413,7 +413,9 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
         inquiries = request.Provider ? inquiries.Where(item => OwnedPoiIds(actorId).Contains(item.PoiId))
             : inquiries.Where(item => item.TravelerId == actorId);
         var result = await Views(inquiries).SingleOrDefaultAsync(token);
-        return result is null ? NotFound<StayInquiryView>() : Result.Success(result);
+        return result is null
+            ? NotFound<StayInquiryView>()
+            : Result.Success((await AttachOffersAsync([result], token))[0]);
     }
 
     private IQueryable<StayInquiryView> Views(IQueryable<StayInquiry> inquiries)
@@ -427,8 +429,9 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
                        && (poi.Latitude != 0m || poi.Longitude != 0m) && publicPoiIds.Contains(poi.Id));
     }
 
-    private Task<StayInquiryView> FindView(long id, CancellationToken ct) =>
-        Views(db.StayInquiries.AsNoTracking().Where(item => item.Id == id)).SingleAsync(ct);
+    private async Task<StayInquiryView> FindView(long id, CancellationToken ct) =>
+        (await AttachOffersAsync(
+            [await Views(db.StayInquiries.AsNoTracking().Where(item => item.Id == id)).SingleAsync(ct)], ct))[0];
 
     private static bool IsValidContact(string contact) =>
         EmailContactPattern().IsMatch(contact) ||
