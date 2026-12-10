@@ -11,6 +11,8 @@ using TripMate.Domain.Entities;
 namespace TripMate.Application.Features.Operator.Tours.Contracts;
 
 public sealed record UploadTourContractCommand(byte[] Bytes, string FileName) : IRequest<Result<long>>;
+public sealed record ActivateTourContractCommand(long VersionId) : IRequest<Result<long>>;
+public sealed record DeleteTourContractCommand(long VersionId) : IRequest<Result>;
 public sealed record GetTourContractPdfQuery(long? VersionId = null) : IRequest<Result<byte[]>>;
 public sealed record ListTourContractsQuery() : IRequest<Result<IReadOnlyList<TourContractVersionItem>>>;
 public sealed record TourContractVersionItem(string VersionId, string FileName, DateTimeOffset PublishedAt, bool IsCurrent);
@@ -20,6 +22,8 @@ public sealed class TourContractRequests(
     ICurrentUserService currentUser,
     IContractTemplateArtifactStorage storage)
     : IRequestHandler<UploadTourContractCommand, Result<long>>,
+      IRequestHandler<ActivateTourContractCommand, Result<long>>,
+      IRequestHandler<DeleteTourContractCommand, Result>,
       IRequestHandler<GetTourContractPdfQuery, Result<byte[]>>,
       IRequestHandler<ListTourContractsQuery, Result<IReadOnlyList<TourContractVersionItem>>>
 {
@@ -67,6 +71,49 @@ public sealed class TourContractRequests(
         var name = Path.GetFileName(value.Replace('\\', '/')).Trim();
         return name.Length is > 0 and <= 255 && name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
             && !name.Any(char.IsControl) ? name : FileName;
+    }
+
+    public async Task<Result<long>> Handle(ActivateTourContractCommand request, CancellationToken cancellationToken)
+    {
+        if (currentUser.UserId is not long operatorId)
+            return Result.Failure<long>(OperatorTourErrorCodes.TourNotFound, "Operator not found.");
+
+        var existing = await dbContext.TourContractVersions
+            .Where(v => v.Id == request.VersionId && v.OperatorUserId == operatorId)
+            .Select(v => new { v.FileName, v.StorageKey, v.Sha256 })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (existing is null)
+            return Result.Failure<long>(ContractTemplateDocumentErrors.DocumentNotFound, "Contract version not found.");
+
+        var clone = TourContractVersion.Create(
+            operatorId, operatorId, existing.FileName, existing.StorageKey, existing.Sha256, DateTimeOffset.UtcNow);
+        dbContext.TourContractVersions.Add(clone);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(clone.Id);
+    }
+
+    public async Task<Result> Handle(DeleteTourContractCommand request, CancellationToken cancellationToken)
+    {
+        if (currentUser.UserId is not long operatorId)
+            return Result.Failure(OperatorTourErrorCodes.TourNotFound, "Operator not found.");
+
+        var latestId = await dbContext.TourContractVersions
+            .Where(v => v.OperatorUserId == operatorId)
+            .OrderByDescending(v => v.Id)
+            .Select(v => v.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (request.VersionId == latestId)
+            return Result.Failure("CANNOT_DELETE_CURRENT", "Không thể xóa hợp đồng đang áp dụng.");
+
+        var version = await dbContext.TourContractVersions
+            .FirstOrDefaultAsync(v => v.Id == request.VersionId && v.OperatorUserId == operatorId, cancellationToken);
+        if (version is null)
+            return Result.Failure(ContractTemplateDocumentErrors.DocumentNotFound, "Contract version not found.");
+
+        dbContext.TourContractVersions.Remove(version);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success();
     }
 
     public async Task<Result<byte[]>> Handle(GetTourContractPdfQuery request, CancellationToken cancellationToken)

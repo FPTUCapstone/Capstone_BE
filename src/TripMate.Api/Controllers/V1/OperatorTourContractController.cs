@@ -33,6 +33,20 @@ public sealed class OperatorTourContractController(ISender sender) : ApiControll
         return result.IsSuccess ? Ok(new { versionId = result.Value }) : HandleFailure(result);
     }
 
+    [HttpPost("versions/{versionId:long}/activate")]
+    public async Task<IActionResult> Activate(long versionId, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new ActivateTourContractCommand(versionId), cancellationToken);
+        return result.IsSuccess ? Ok(new { versionId = result.Value }) : HandleFailure(result);
+    }
+
+    [HttpDelete("versions/{versionId:long}")]
+    public async Task<IActionResult> Delete(long versionId, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new DeleteTourContractCommand(versionId), cancellationToken);
+        return result.IsSuccess ? NoContent() : HandleFailure(result);
+    }
+
     [HttpGet("versions")]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
