@@ -85,3 +85,13 @@ state changes. A proposal can be answered for 15 minutes, so run it right before
 rolls everything back after printing what would be created. It was written offline and has not been executed: dry-run
 it on Azure UAT first, never on a local database. `ReroutingDemoSeedContractTests` checks that it still writes every
 field of the snapshot schema.
+
+## Google Maps clean Da Nang & Hoi An / Quang Nam POIs (2026-12-09)
+
+`20261209_seed_google_maps_danang_hoian_pois.sql` is an idempotent seed adding 174 verified, deduplicated Google Maps POIs across Da Nang, Hoi An, and Quang Nam (covering `Ẩm thực`, `Văn hóa`, `Bãi biển`, `Thiên nhiên`, `Điểm tham quan thiên nhiên`, `Công viên chủ đề`, `Bảo tàng`, and `Công viên nước`). Each POI includes its canonical Google Maps CID `source_url`, 7-day `catalog.POIOpeningHours`, relevant `catalog.POITagMap` entries, and 6 verified `.jpg` photos hosted on Cloudinary (`1,044` photos total). Apply with `sqlcmd -I -f 65001` after `TripMateDB` schema setup; rerunning matches existing rows without creating duplicates.
+
+`20261209_seed_google_maps_other_places.sql` is a companion idempotent seed adding 138 verified, deduplicated Google Maps places across non-sightseeing and civic categories (`Giáo dục`, `Lưu trú`, `Y tế`, `Mua sắm`, `Thể thao`, `Giao thông`, `Giải trí`, `Dịch vụ công cộng`, plus 2 book cafés in `Ẩm thực`) with 827 Cloudinary-hosted photos (>= 5 per POI), 7-day opening hours, and tags. Civic/utility/stay categories keep `verified_at = NULL` so they are searchable/visible on Map & Explore while AI itinerary generation never auto-schedules schools or hospitals as sightseeing stops.
+
+`20261209_seed_google_maps_hotels_with_stars.sql` (requires migration `20261209_add_poi_star_rating.sql`) backfills verified Google Maps `star_rating` (`1..5`) and star tags onto existing real `Lưu trú` POIs and seeds 66 additional 2★–5★ hotels/resorts across Da Nang and Hoi An with `star_rating`, 396 Cloudinary-hosted photos (`6` per hotel), 24/7 opening hours, and star tags.
+
+`20261209_seed_google_maps_other_stays.sql` seeds 67 non-hotel accommodation POIs across Da Nang and Hoi An/Quang Nam (`Homestay`, `Farmstay / Glamping`, `Hostel`, `Villa`, `Căn hộ dịch vụ`) under `category_id = 59` (`Lưu trú`) with `star_rating = NULL`, 402 Cloudinary-hosted photos (`6` per POI), 24/7 opening hours, and stay-type tags.
