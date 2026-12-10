@@ -262,7 +262,10 @@ public sealed class WeatherAlertInboxProcessor(
             foreach (var signal in signals.Where(candidate => !candidate.Normalized.IsWithdrawn))
             {
                 var evt = signal.Normalized;
-                if (minSeverityRank.HasValue && SeverityRank(evt.ProviderSeverity) < minSeverityRank.Value)
+                // Custom Insights may omit severity and still require an operator review.
+                if (minSeverityRank.HasValue
+                    && evt.ProviderSeverity is not null
+                    && SeverityRank(evt.ProviderSeverity) < minSeverityRank.Value)
                 {
                     continue;
                 }

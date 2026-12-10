@@ -64,7 +64,7 @@ public sealed class OfflineSyncSqlServerTests
         {
             Gps("g1", At(10)),
             Reach("r1", At(20), seed.ItemIds[0]),
-            Record("n1", "Note", At(30)),
+            Record("n1", "CheckIn", At(30)),
         };
 
         for (var attempt = 0; attempt < 5; attempt++)
