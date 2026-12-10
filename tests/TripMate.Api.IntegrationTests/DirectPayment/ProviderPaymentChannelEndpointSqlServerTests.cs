@@ -55,6 +55,25 @@ public sealed class ProviderPaymentChannelEndpointSqlServerTests
         (await traveler.GetAsync(ProviderRoute)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Administrator_SeesWhichProviderOwnsEachChannel()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var providerUserId = await SeedActiveProviderAsync(database);
+        using var factory = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        using var provider = factory.CreateAuthenticatedClient(providerUserId, UserRole.ServiceProvider);
+        using var administrator = factory.CreateAuthenticatedClient(providerUserId + 3000, UserRole.Administrator);
+        (await provider.PutAsJsonAsync(ProviderRoute, ValidCredentials())).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var list = await administrator.GetAsync("/api/v1/admin/operator-payment-channels");
+
+        list.StatusCode.Should().Be(HttpStatusCode.OK, await list.Content.ReadAsStringAsync());
+        var item = (await list.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items")[0];
+        item.GetProperty("tourOperatorUserId").GetInt64().Should().Be(providerUserId);
+        item.GetProperty("operatorName").GetString().Should().Be("Song Han Co");
+    }
+
     private static object ValidCredentials() => new
     {
         clientId = "provider-client-id",
