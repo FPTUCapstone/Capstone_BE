@@ -65,13 +65,19 @@ public sealed class ServicePaymentCompletion(
                 || payment.PaymentLinkId != attempt.PaymentLinkId)
                 return Mismatch(serviceBookingId);
 
+            // UX_ServicePaymentAttempts_Reference: a bank reference belongs to one order. Refuse a reused one cleanly
+            // instead of failing the save (a replay of this same order carries its own reference and is not affected).
+            if (await db.ServicePaymentAttempts.AsNoTracking().AnyAsync(item => item.Gateway == attempt.Gateway
+                    && item.GatewayReference == payment.GatewayReference && item.OrderCode != payment.OrderCode, token))
+                return Mismatch(serviceBookingId);
+
             var now = clock.UtcNow;
             bool recorded;
             try
             {
                 recorded = attempt.Complete(payment.GatewayReference, now);
             }
-            catch (InvalidOperationException)
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
             {
                 return Mismatch(serviceBookingId);
             }

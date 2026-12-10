@@ -151,6 +151,8 @@ public sealed class CreateServicePaymentLinkHandler(
             await db.SaveChangesAsync(token);
         }
 
+        var returnUrls = ServicePaymentReturnUrls.For(
+            paymentOptions.PayOs.ReturnUrl, paymentOptions.PayOs.CancelUrl, booking.Id);
         OperatorChannelSnapshot snapshot;
         try
         {
@@ -158,8 +160,8 @@ public sealed class CreateServicePaymentLinkHandler(
                 credentialProtector.Unprotect(channel.ClientIdRef),
                 credentialProtector.Unprotect(channel.ApiKeyRef),
                 credentialProtector.Unprotect(channel.ChecksumKeyRef),
-                paymentOptions.PayOs.ReturnUrl,
-                paymentOptions.PayOs.CancelUrl);
+                returnUrls.Return,
+                returnUrls.Cancel);
         }
         catch (Exception exception) when (exception is CryptographicException or FormatException)
         {

@@ -33,18 +33,40 @@ public sealed class ListOperatorPaymentChannelsQueryHandler(
         var pageSize = Math.Clamp(request.PageSize, 1, 100);
         var page = Math.Max(1, request.Page);
 
-        var items = await query
+        var rows = await query
             .OrderByDescending(c => c.UpdatedAtUtc)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(c => new AdminChannelDto(
+            .ToListAsync(cancellationToken);
+
+        // The owner is a Tour Operator or a Service Provider: resolve a readable name per owner id in separate small
+        // queries (a single COALESCE would mix the columns' different collations).
+        var ownerIds = rows.Select(c => c.TourOperatorUserId).Distinct().ToList();
+        var providerNames = await db.ServiceProviders.AsNoTracking()
+            .Where(p => p.UserId != null && ownerIds.Contains(p.UserId.Value))
+            .Select(p => new { UserId = p.UserId!.Value, p.Name })
+            .ToListAsync(cancellationToken);
+        var companyNames = await db.OperatorProfiles.AsNoTracking()
+            .Where(o => ownerIds.Contains(o.UserId))
+            .Select(o => new { o.UserId, o.CompanyName })
+            .ToListAsync(cancellationToken);
+        var userNames = await db.Users.AsNoTracking()
+            .Where(u => ownerIds.Contains(u.Id))
+            .Select(u => new { UserId = u.Id, u.FullName })
+            .ToListAsync(cancellationToken);
+        string? OwnerName(long userId) =>
+            providerNames.FirstOrDefault(p => p.UserId == userId)?.Name
+            ?? companyNames.FirstOrDefault(o => o.UserId == userId)?.CompanyName
+            ?? userNames.FirstOrDefault(u => u.UserId == userId)?.FullName;
+
+        var items = rows.Select(c => new AdminChannelDto(
                 c.Id,
                 c.OpaqueId,
                 c.TourOperatorUserId,
-                null,
+                OwnerName(c.TourOperatorUserId),
                 c.Status,
                 c.ChannelVersion,
-                c.BeneficiaryAccountNumber == null ? null : "••••" + c.BeneficiaryAccountNumber.Substring(c.BeneficiaryAccountNumber.Length - 4),
+                c.BeneficiaryAccountNumber == null ? null : "••••" + (c.BeneficiaryAccountNumber.Length <= 4 ? c.BeneficiaryAccountNumber : c.BeneficiaryAccountNumber[^4..]),
                 c.BeneficiaryAccountName,
                 c.BeneficiaryBankCode,
                 c.WebhookRegisteredAtUtc,
@@ -52,7 +74,7 @@ public sealed class ListOperatorPaymentChannelsQueryHandler(
                 c.LastVerifiedAtUtc,
                 c.CreatedAtUtc,
                 c.UpdatedAtUtc))
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         return Result.Success(new AdminChannelListDto(items, total, page, pageSize));
     }

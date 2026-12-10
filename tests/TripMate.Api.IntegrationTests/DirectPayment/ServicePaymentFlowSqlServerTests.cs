@@ -140,6 +140,93 @@ public sealed class ServicePaymentFlowSqlServerTests
             .Should().Be(1);
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task AWebhookWithoutABankReference_FallsBackToThePaymentLink_AndStillConfirms()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await ServiceProviderRequestSqlServerTests.SeedAsync(database, includeBooking: false,
+            categoryName: CommercialService.CategoryRestaurant);
+        await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        var start = await PrepareAsync(api, database, seed, policy: "Full", percent: null);
+        using var traveler = api.CreateAuthenticatedClient(seed.TravelerId, UserRole.Traveler);
+        using var provider = api.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
+        using var payOs = api.CreateClient();
+        var bookingId = await SubmitAndAcceptAsync(traveler, provider, seed.ServiceId, start);
+        var attempt = await LinkAsync(traveler, database, bookingId);
+
+        var response = await payOs.PostAsJsonAsync($"/api/v1/payments/payos/channel/{attempt.ChannelId}/webhook",
+            Signed(attempt.OrderCode, attempt.AmountVnd, attempt.PaymentLinkId!, reference: ""));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await traveler.GetFromJsonAsync<TravelerServiceBooking>($"{Requests}/{bookingId}"))!.PaymentStatus
+            .Should().Be(ServiceBooking.PaymentStatusPaid);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task AWebhookWithAnOverlongBankReference_IsRejectedNotAServerError_AndNothingChanges()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await ServiceProviderRequestSqlServerTests.SeedAsync(database, includeBooking: false,
+            categoryName: CommercialService.CategoryRestaurant);
+        await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        var start = await PrepareAsync(api, database, seed, policy: "Full", percent: null);
+        using var traveler = api.CreateAuthenticatedClient(seed.TravelerId, UserRole.Traveler);
+        using var provider = api.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
+        using var payOs = api.CreateClient();
+        var bookingId = await SubmitAndAcceptAsync(traveler, provider, seed.ServiceId, start);
+        var attempt = await LinkAsync(traveler, database, bookingId);
+
+        var response = await payOs.PostAsJsonAsync($"/api/v1/payments/payos/channel/{attempt.ChannelId}/webhook",
+            Signed(attempt.OrderCode, attempt.AmountVnd, attempt.PaymentLinkId!, reference: new string('R', 200)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        (await traveler.GetFromJsonAsync<TravelerServiceBooking>($"{Requests}/{bookingId}"))!.PaymentStatus
+            .Should().Be(ServiceBooking.PaymentStatusUnpaid);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task ABankReferenceAlreadyUsedByAnotherOrder_IsRejectedNotAServerError()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await ServiceProviderRequestSqlServerTests.SeedAsync(database, includeBooking: false,
+            categoryName: CommercialService.CategoryRestaurant);
+        await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        var start = await PrepareAsync(api, database, seed, policy: "Full", percent: null);
+        var second = start.AddDays(1);
+        await database.ExecuteNonQueryAsync($"""
+            INSERT INTO commercial.ServiceAvailability (service_id, starts_at, quantity)
+                VALUES ({seed.ServiceId}, '{second.UtcDateTime:yyyy-MM-ddTHH:mm:ss}', 2);
+            """);
+        using var traveler = api.CreateAuthenticatedClient(seed.TravelerId, UserRole.Traveler);
+        using var provider = api.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
+        using var payOs = api.CreateClient();
+        var firstBooking = await SubmitAndAcceptAsync(traveler, provider, seed.ServiceId, start);
+        var secondBooking = await SubmitAndAcceptAsync(traveler, provider, seed.ServiceId, second);
+        var firstAttempt = await LinkAsync(traveler, database, firstBooking);
+        var secondAttempt = await LinkAsync(traveler, database, secondBooking);
+        (await payOs.PostAsJsonAsync($"/api/v1/payments/payos/channel/{firstAttempt.ChannelId}/webhook",
+            Signed(firstAttempt.OrderCode, firstAttempt.AmountVnd, firstAttempt.PaymentLinkId!, reference: "FT-SHARED"))).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+
+        var response = await payOs.PostAsJsonAsync($"/api/v1/payments/payos/channel/{secondAttempt.ChannelId}/webhook",
+            Signed(secondAttempt.OrderCode, secondAttempt.AmountVnd, secondAttempt.PaymentLinkId!, reference: "FT-SHARED"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        (await traveler.GetFromJsonAsync<TravelerServiceBooking>($"{Requests}/{secondBooking}"))!.PaymentStatus
+            .Should().Be(ServiceBooking.PaymentStatusUnpaid);
+    }
+
+    private static async Task<ServicePaymentAttempt> LinkAsync(HttpClient traveler, SqlServerTestDatabase database, long bookingId)
+    {
+        var link = (await (await traveler.PostAsync($"{Requests}/{bookingId}/payments", null))
+            .Content.ReadFromJsonAsync<ServicePaymentLinkDto>())!;
+        await using var db = database.CreateDbContext();
+        return await db.ServicePaymentAttempts.AsNoTracking().SingleAsync(item => item.OrderCode == link.OrderCode);
+    }
+
     /// <summary>Online policy, a Ready channel with real encrypted credentials, and one slot three days ahead.</summary>
     private static Task<DateTimeOffset> PrepareAsync(TripMateApiFactory api, SqlServerTestDatabase database,
         ServiceProviderRequestSqlServerTests.Seed seed, string policy, int? percent) =>
@@ -148,9 +235,9 @@ public sealed class ServicePaymentFlowSqlServerTests
     private static Task<long> SubmitAndAcceptAsync(HttpClient traveler, HttpClient provider, long serviceId,
         DateTimeOffset startsAt) => ServicePaymentFlowHelpers.SubmitAndAcceptAsync(traveler, provider, serviceId, startsAt);
 
-    private static PayOsWebhookPayload Signed(long orderCode, long amount, string paymentLinkId)
+    private static PayOsWebhookPayload Signed(long orderCode, long amount, string paymentLinkId, string reference = "FT26120900001")
     {
-        var data = new PayOsWebhookData(orderCode, amount, "TM SB", "0123456789", "FT26120900001",
+        var data = new PayOsWebhookData(orderCode, amount, "TM SB", "0123456789", reference,
             DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss"),
             "VND", paymentLinkId, "00", "success");
         var properties = JsonSerializer.SerializeToElement(data).EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal);
