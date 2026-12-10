@@ -13,7 +13,6 @@ using Microsoft.Extensions.Logging;
 using TripMate.Application.Common.Geo;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
-using TripMate.Application.Features.Admin.SystemConfigs.Common;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.RecommendationFeedback.Derived;
 using TripMate.Application.Features.Scheduling.Common;
@@ -556,13 +555,22 @@ public sealed class CreateSchedulingRequestCommandHandler(
         var optionalRankingEntries = poolBoundSelectablePois
             .Where(poi => !mandatoryIds.Contains(poi.Id))
             .ToDictionary(poi => poi.Id, poi => GetRequiredRankingEntry(ranking, poi.Id));
+        // The admin's algorithm parameters apply to the whole run; the preview resolves them the same way.
+        var effective = await EffectiveSchedulingSettings.ResolveAsync(
+            dbContext,
+            _generationOptions,
+            routeDurationProvider,
+            canonical.TransportMode,
+            cancellationToken);
+        var effectiveGenerationOptions = effective.Options;
         long selectionStartedAt = Stopwatch.GetTimestamp();
         var matrixCandidates = SelectMatrixCandidates(
             poolBoundSelectablePois,
             canonical.MandatoryPoiIds,
             optionalRankingEntries,
             funnel,
-            canonical.TransportMode.ToString().ToLowerInvariant());
+            canonical.TransportMode.ToString().ToLowerInvariant(),
+            effectiveGenerationOptions.EffectiveMaxMatrixCandidates);
         funnel.RecordStageDuration(
             CandidatePoolFunnelDimensions.StageSelection,
             Stopwatch.GetElapsedTime(selectionStartedAt));
@@ -578,20 +586,9 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 mandatoryIds.Contains(poi.Id) ? null : optionalRankingEntries[poi.Id])).ToArray(),
             lovedCategories);
         long generationStartedAt = Stopwatch.GetTimestamp();
-        var (effectiveGenerationOptions, configuredMotorbikeSpeedKmh) =
-            await ResolveAlgorithmConfigAsync(cancellationToken);
-
-        IRouteDurationProvider effectiveRouteProvider = routeDurationProvider;
-        if (canonical.TransportMode == TransportMode.Motorbike
-            && configuredMotorbikeSpeedKmh.HasValue
-            && Math.Abs(configuredMotorbikeSpeedKmh.Value - AlgorithmParameterDefinitions.DefaultTravelSpeedKmhDefault) > 0.001)
-        {
-            var scaleFactor = AlgorithmParameterDefinitions.DefaultTravelSpeedKmhDefault / configuredMotorbikeSpeedKmh.Value;
-            effectiveRouteProvider = new SpeedAdjustedRouteDurationProvider(routeDurationProvider, scaleFactor);
-        }
-
+        // One speed-adjusted, memoized routing serves the shortening, generation and the time-of-day refinement.
         var measuredRouteProvider = new MemoizingRouteDurationProvider(new FunnelMeasuringRouteDurationProvider(
-            effectiveRouteProvider,
+            effective.RouteDurationProvider,
             funnel));
 
         WeightedRequestInputs? weightedInputs = null;
@@ -1246,12 +1243,13 @@ public sealed class CreateSchedulingRequestCommandHandler(
     private static Result<SchedulingResponseDto> Infeasible(string message) =>
         Result.Failure<SchedulingResponseDto>(SchedulingErrorCodes.ConstraintsInfeasible, message);
 
-    private IReadOnlyList<PointOfInterest> SelectMatrixCandidates(
+    private static IReadOnlyList<PointOfInterest> SelectMatrixCandidates(
         IReadOnlyCollection<PointOfInterest> selectablePois,
         IReadOnlyCollection<long> mandatoryPoiIds,
         IReadOnlyDictionary<long, PoiRankingSnapshotEntry> optionalRankingEntries,
         CandidatePoolFunnelDiagnostics funnel,
-        string transportMode)
+        string transportMode,
+        int maxMatrixCandidates)
     {
         var mandatoryIds = mandatoryPoiIds.ToHashSet();
         PointOfInterest[] mandatoryPois = selectablePois
@@ -1264,7 +1262,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
         MatrixCandidateSelection selection = MatrixCandidateSelector.Select(
             mandatoryPois.Select(poi => poi.Id).ToArray(),
             optionalCandidates,
-            _generationOptions.EffectiveMaxMatrixCandidates);
+            maxMatrixCandidates);
         funnel.SetMatrixSelection(
             selection.OptionalCapacity,
             selection.SelectedOptionalCount,
@@ -1659,104 +1657,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
             new(FinalizeDecisionKind.LostOwnership, null, outcome, null);
     }
 
-    private async Task<(SchedulingGenerationOptions Options, double? MotorbikeSpeedKmh)> ResolveAlgorithmConfigAsync(
-        CancellationToken cancellationToken)
-    {
-        var rows = await dbContext.SystemConfigs
-            .AsNoTracking()
-            .Where(c => c.ConfigKey == AlgorithmParameterDefinitions.BufferTimeMinutesKey
-                || c.ConfigKey == AlgorithmParameterDefinitions.DefaultTravelSpeedKmhKey)
-            .Select(c => new { c.ConfigKey, c.ConfigValue })
-            .ToListAsync(cancellationToken);
-
-        if (rows.Count == 0)
-        {
-            return (_generationOptions, null);
-        }
-
-        var bufferRow = rows.FirstOrDefault(r => r.ConfigKey == AlgorithmParameterDefinitions.BufferTimeMinutesKey);
-        var speedRow = rows.FirstOrDefault(r => r.ConfigKey == AlgorithmParameterDefinitions.DefaultTravelSpeedKmhKey);
-
-        SchedulingGenerationOptions effectiveOptions = _generationOptions;
-        if (bufferRow is not null)
-        {
-            var configuredBuffer = AlgorithmParameterDefinitions.ParseBufferTimeMinutes(bufferRow.ConfigValue);
-            if (configuredBuffer != _generationOptions.TransitionBufferMinutes)
-            {
-                effectiveOptions = new SchedulingGenerationOptions
-                {
-                    TransitionBufferMinutes = configuredBuffer,
-                    FinalReturnBufferMinutes = _generationOptions.FinalReturnBufferMinutes,
-                    MaxMatrixCandidates = _generationOptions.MaxMatrixCandidates,
-                    EnableOptionalRouteOptimization = _generationOptions.EnableOptionalRouteOptimization,
-                    MaxRouteOptimizationSeeds = _generationOptions.MaxRouteOptimizationSeeds,
-                    MaxRouteEvaluations = _generationOptions.MaxRouteEvaluations,
-                    SolverMode = _generationOptions.SolverMode,
-                    MiniRouting = _generationOptions.MiniRouting,
-                    Csp = _generationOptions.Csp,
-                    DiversityCaps = _generationOptions.DiversityCaps,
-                };
-            }
-        }
-
-        double? configuredSpeed = speedRow is not null
-            ? AlgorithmParameterDefinitions.ParseTravelSpeed(speedRow.ConfigValue)
-            : null;
-
-        return (effectiveOptions, configuredSpeed);
-    }
-
-    internal static RouteDurationMatrix ScaleDurations(RouteDurationMatrix matrix, double factor)
-    {
-        ArgumentNullException.ThrowIfNull(matrix);
-        if (!double.IsFinite(factor) || factor <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(factor), "Duration scale factor must be positive.");
-        }
-
-        var size = matrix.PointCount;
-        var minutes = new int[size, size];
-        var unreachable = matrix.HasUnreachablePairs ? new bool[size, size] : null;
-        int[,]? meters = null;
-        for (var row = 0; row < size; row++)
-        {
-            for (var column = 0; column < size; column++)
-            {
-                if (!matrix.IsReachable(row, column))
-                {
-                    unreachable![row, column] = true;
-                    continue;
-                }
-
-                var raw = matrix.GetMinutes(row, column);
-                minutes[row, column] = row == column || raw <= 0
-                    ? raw
-                    : Math.Max(1, (int)Math.Round(raw * factor, MidpointRounding.AwayFromZero));
-
-                var rawMeters = matrix.GetMeters(row, column);
-                if (rawMeters.HasValue)
-                {
-                    meters ??= new int[size, size];
-                    meters[row, column] = rawMeters.Value;
-                }
-            }
-        }
-
-        return RouteDurationMatrix.Create(minutes, unreachable, meters);
-    }
-
-    private sealed class SpeedAdjustedRouteDurationProvider(
-        IRouteDurationProvider inner,
-        double scaleFactor) : IRouteDurationProvider
-    {
-        public async Task<RouteDurationMatrix> GetMatrixAsync(
-            IReadOnlyList<RoutePoint> points,
-            TransportMode transportMode,
-            CancellationToken cancellationToken)
-        {
-            var matrix = await inner.GetMatrixAsync(points, transportMode, cancellationToken);
-            return ScaleDurations(matrix, scaleFactor);
-        }
-    }
-
+    /// <summary>Kept for callers of the scaling; it lives in <see cref="EffectiveSchedulingSettings"/>.</summary>
+    internal static RouteDurationMatrix ScaleDurations(RouteDurationMatrix matrix, double factor) =>
+        EffectiveSchedulingSettings.ScaleDurations(matrix, factor);
 }

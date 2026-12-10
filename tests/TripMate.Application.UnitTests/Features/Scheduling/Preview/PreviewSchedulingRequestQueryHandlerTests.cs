@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Admin.SystemConfigs.Common;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Create;
@@ -257,6 +258,46 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
             options,
             (_, created) => lunches.Add(created.Items.Count(item => item.RecommendationReason == RestStopReasons.Lunch)));
         lunches.Should().OnlyContain(count => count <= 1).And.Contain(1);
+    }
+
+    /// <summary>
+    /// An admin slowed the motorbike to 20 km/h (the roads take 1.5 times as long) and set 20 minutes between stops.
+    /// The preview judges with both, as creation does: it answers what a preview over roads already slowed, with that
+    /// buffer configured, answers, and every offer it makes is created.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EveryOffer_WithTheAdminsAlgorithmParameters_CanBeCreated(bool shorterVisits)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var far = await SeedFarPlacesAsync(dbContext);
+        var command = Command(far, shorterVisits: shorterVisits);
+        static Roads SlowedFarApart() => new((from, to) => from.PoiId is null || to.PoiId is null ? 8 : 135);
+        var withoutParameters = await PreviewAsync(dbContext, command, FarApart());
+        var asConfigured = await PreviewAsync(
+            dbContext,
+            command,
+            SlowedFarApart(),
+            new SchedulingGenerationOptions { TransitionBufferMinutes = 20 });
+
+        var updatedAt = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
+        dbContext.SystemConfigs.AddRange(
+            new SystemConfig(AlgorithmParameterDefinitions.DefaultTravelSpeedKmhKey, "20", null, null, updatedAt),
+            new SystemConfig(AlgorithmParameterDefinitions.BufferTimeMinutesKey, "20", null, null, updatedAt));
+        await dbContext.SaveChangesAsync();
+
+        var result = await PreviewAsync(dbContext, command, FarApart());
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Feasible.Should().BeFalse();
+        result.Value.Should().BeEquivalentTo(asConfigured.Value, config => config.WithStrictOrdering());
+        result.Value.Should().NotBeEquivalentTo(withoutParameters.Value);
+        // Slower roads and longer buffers need a longer day.
+        result.Value.Options.Single(option => option.Kind == PlanOptionKind.EndLater).AvailableMinutes
+            .Should().BeGreaterThan(withoutParameters.Value.Options
+                .Single(option => option.Kind == PlanOptionKind.EndLater).AvailableMinutes);
+        await AssertEveryOfferCanBeCreatedAsync(dbContext, result.Value, command, FarApart(), new SchedulingGenerationOptions());
     }
 
     /// <summary>R1: with shorter visits allowed they are tried first, and every offer keeps the flag.</summary>

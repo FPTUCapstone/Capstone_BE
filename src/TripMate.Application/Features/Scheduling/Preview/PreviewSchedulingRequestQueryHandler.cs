@@ -110,11 +110,25 @@ public sealed class PreviewSchedulingRequestQueryHandler(
             MandatoryPoiIds = chosenIds,
         };
 
+        // The options and the (speed-adjusted) roads of creation, so every offer is judged as creation will run it.
+        var effective = await EffectiveSchedulingSettings.ResolveAsync(
+            dbContext,
+            _options,
+            routeDurationProvider,
+            canonical.TransportMode,
+            cancellationToken);
+
         // One matrix serves the shortening and every trial run.
-        var routing = new MemoizingRouteDurationProvider(routeDurationProvider);
+        var routing = new MemoizingRouteDurationProvider(effective.RouteDurationProvider);
         try
         {
-            return Result.Success(await AnalyzeAsync(chosenOnly, query.Request.AllowShorterVisits, unavailable, routing, cancellationToken));
+            return Result.Success(await AnalyzeAsync(
+                chosenOnly,
+                query.Request.AllowShorterVisits,
+                unavailable,
+                routing,
+                effective.Options,
+                cancellationToken));
         }
         catch (RouteDurationProviderException ex) when (
             canonical.TransportMode == TransportMode.PublicTransit
@@ -142,16 +156,17 @@ public sealed class PreviewSchedulingRequestQueryHandler(
         bool allowShorterVisits,
         IReadOnlyList<BlockedPlace> unavailable,
         IRouteDurationProvider routing,
+        SchedulingGenerationOptions options,
         CancellationToken cancellationToken)
     {
         // R1: a traveler who allows shorter visits is offered them first, silently: if they make the places fit,
         // creation does the same and there is nothing to offer.
         var fitted = allowShorterVisits
-            ? await ShorterVisitFitter.TryFitAsync(chosenOnly, routing, _options, cancellationToken)
+            ? await ShorterVisitFitter.TryFitAsync(chosenOnly, routing, options, cancellationToken)
             : null;
         var analysis = fitted is not null
             ? new PlanFeasibility(true, null, [], [])
-            : await new PlanFeasibilityAnalyzer(routing, _options, dateTimeProvider.UtcNow)
+            : await new PlanFeasibilityAnalyzer(routing, options, dateTimeProvider.UtcNow)
                 .AnalyzeAsync(chosenOnly, cancellationToken);
         if (allowShorterVisits && !analysis.Feasible)
         {
@@ -178,7 +193,7 @@ public sealed class PreviewSchedulingRequestQueryHandler(
         }
 
         var asCreated = fitted ?? chosenOnly;
-        var plan = await ItineraryGenerationService.ForTrialRuns(routing, _options).GenerateAsync(asCreated, cancellationToken);
+        var plan = await ItineraryGenerationService.ForTrialRuns(routing, options).GenerateAsync(asCreated, cancellationToken);
         var drop = plan.IsFailure
             ? []
             : new[]
