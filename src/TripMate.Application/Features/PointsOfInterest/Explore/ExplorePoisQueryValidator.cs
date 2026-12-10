@@ -15,6 +15,11 @@ public sealed class ExplorePoisQueryValidator : AbstractValidator<ExplorePoisQue
             .GreaterThanOrEqualTo(ExplorePoisQuery.MinCategoryId)
             .When(q => q.CategoryId.HasValue);
 
+        RuleFor(q => q.City)
+            .Must(city => city is null || city.Trim().Length <= ExplorePoisQuery.CityMaxLength)
+            .WithMessage(
+                $"'{{PropertyName}}' must be {ExplorePoisQuery.CityMaxLength} characters or fewer after trimming.");
+
         RuleFor(q => q.OriginLatitude)
             .InclusiveBetween(ExplorePoisQuery.MinLatitude, ExplorePoisQuery.MaxLatitude)
             .When(q => q.OriginLatitude.HasValue);

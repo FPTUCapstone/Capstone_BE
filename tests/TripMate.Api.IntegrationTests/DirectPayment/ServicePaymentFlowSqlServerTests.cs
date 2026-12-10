@@ -141,8 +141,33 @@ public sealed class ServicePaymentFlowSqlServerTests
     }
 
     /// <summary>Online policy, a Ready channel with real encrypted credentials, and one slot three days ahead.</summary>
-    private static async Task<DateTimeOffset> PrepareAsync(TripMateApiFactory api, SqlServerTestDatabase database,
-        ServiceProviderRequestSqlServerTests.Seed seed, string policy, int? percent)
+    private static Task<DateTimeOffset> PrepareAsync(TripMateApiFactory api, SqlServerTestDatabase database,
+        ServiceProviderRequestSqlServerTests.Seed seed, string policy, int? percent) =>
+        ServicePaymentFlowHelpers.PrepareAsync(api, database, seed, policy, percent);
+
+    private static Task<long> SubmitAndAcceptAsync(HttpClient traveler, HttpClient provider, long serviceId,
+        DateTimeOffset startsAt) => ServicePaymentFlowHelpers.SubmitAndAcceptAsync(traveler, provider, serviceId, startsAt);
+
+    private static PayOsWebhookPayload Signed(long orderCode, long amount, string paymentLinkId)
+    {
+        var data = new PayOsWebhookData(orderCode, amount, "TM SB", "0123456789", "FT26120900001",
+            DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss"),
+            "VND", paymentLinkId, "00", "success");
+        var properties = JsonSerializer.SerializeToElement(data).EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal);
+        var serialized = string.Join('&', properties.Select(item => $"{item.Name}={item.Value}"));
+        var signature = HMACSHA256.HashData(Encoding.UTF8.GetBytes(ChecksumKey), Encoding.UTF8.GetBytes(serialized));
+        return new("00", "success", data, Convert.ToHexStringLower(signature));
+    }
+}
+
+/// <summary>Shared set-up for the TM-231 service payment, cancellation and refund integration tests.</summary>
+internal static class ServicePaymentFlowHelpers
+{
+    private const string Requests = "/api/v1/traveler/service-booking-requests";
+    private const string ChecksumKey = "provider-checksum-key";
+
+    public static async Task<DateTimeOffset> PrepareAsync(TripMateApiFactory api, SqlServerTestDatabase database,
+        ServiceProviderRequestSqlServerTests.Seed seed, string policy, int? percent, int slotQuantity = 2)
     {
         var start = DateTimeOffset.UtcNow.AddDays(3);
         start = new DateTimeOffset(start.Year, start.Month, start.Day, 5, 0, 0, TimeSpan.Zero);
@@ -162,12 +187,12 @@ public sealed class ServicePaymentFlowSqlServerTests
                 deposit_percent = {(percent is int value ? value.ToString() : "NULL")}
             WHERE service_id = {seed.ServiceId};
             INSERT INTO commercial.ServiceAvailability (service_id, starts_at, quantity)
-                VALUES ({seed.ServiceId}, '{start.UtcDateTime:yyyy-MM-ddTHH:mm:ss}', 2);
+                VALUES ({seed.ServiceId}, '{start.UtcDateTime:yyyy-MM-ddTHH:mm:ss}', {slotQuantity});
             """);
         return start;
     }
 
-    private static async Task<long> SubmitAndAcceptAsync(HttpClient traveler, HttpClient provider, long serviceId,
+    public static async Task<long> SubmitAndAcceptAsync(HttpClient traveler, HttpClient provider, long serviceId,
         DateTimeOffset startsAt)
     {
         using var submit = new HttpRequestMessage(HttpMethod.Post, Requests)
@@ -196,17 +221,6 @@ public sealed class ServicePaymentFlowSqlServerTests
         var accepted = await provider.SendAsync(accept);
         accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
         return bookingId;
-    }
-
-    private static PayOsWebhookPayload Signed(long orderCode, long amount, string paymentLinkId)
-    {
-        var data = new PayOsWebhookData(orderCode, amount, "TM SB", "0123456789", "FT26120900001",
-            DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss"),
-            "VND", paymentLinkId, "00", "success");
-        var properties = JsonSerializer.SerializeToElement(data).EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal);
-        var serialized = string.Join('&', properties.Select(item => $"{item.Name}={item.Value}"));
-        var signature = HMACSHA256.HashData(Encoding.UTF8.GetBytes(ChecksumKey), Encoding.UTF8.GetBytes(serialized));
-        return new("00", "success", data, Convert.ToHexStringLower(signature));
     }
 
     private sealed record Receipt(long Id);

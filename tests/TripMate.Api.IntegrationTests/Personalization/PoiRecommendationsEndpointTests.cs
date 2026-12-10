@@ -201,7 +201,11 @@ public sealed class PoiRecommendationsEndpointTests
                 "distanceKm",
                 "estimatedVisitCost",
                 "averageRating",
-                "recommendationReason");
+                "recommendationReason",
+                // TM-248: where the place is and whether it is open today.
+                "city",
+                "isOpenNow",
+                "todayOpeningHours");
         json.Should().NotContain("travelerUserId");
         json.Should().NotContain("tripMateBaseScore");
         json.Should().NotContain("behaviorAffinity");

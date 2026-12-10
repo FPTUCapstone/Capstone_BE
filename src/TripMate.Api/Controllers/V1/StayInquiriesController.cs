@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 
 using TripMate.Api.Common;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.CommercialServices.Booking;
+using TripMate.Application.Features.CommercialServices.Common;
 using TripMate.Application.Features.CommercialServices.Management;
 using TripMate.Application.Features.CommercialServices.Stays;
 using TripMate.Domain.Enums;
@@ -96,6 +98,23 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
     public async Task<IActionResult> Reply(long id, [FromBody] ReplyBody body, CancellationToken token) =>
         Respond(await Sender.Send(new ReplyToStayInquiry(id, body.Declined, body.Reply), token));
 
+    /// <summary>TM-231 spec §7, §12.5 E1/E2: answer an inquiry with an offer for one of the POI's hotel services.</summary>
+    [Authorize(Roles = nameof(UserRole.ServiceProvider))]
+    [HttpPost("api/v1/provider/stay-inquiries/{id:long:min(1)}/offers")]
+    public async Task<IActionResult> CreateOffer(long id, [FromBody] OfferBody body, CancellationToken token) =>
+        Respond(await Sender.Send(new CreateServiceOffer(id, body.ServiceId, body.Quantity, body.TotalPrice, body.Note), token));
+
+    [Authorize(Roles = nameof(UserRole.ServiceProvider))]
+    [HttpPost("api/v1/provider/service-offers/{offerId:long:min(1)}/withdraw")]
+    public async Task<IActionResult> WithdrawOffer(long offerId, CancellationToken token) =>
+        Respond(await Sender.Send(new WithdrawServiceOffer(offerId), token));
+
+    /// <summary>TM-231 spec §7, §12.5 E3: accepting creates the booking; repeating returns the same booking.</summary>
+    [Authorize(Roles = nameof(UserRole.Traveler))]
+    [HttpPost("api/v1/traveler/service-offers/{offerId:long:min(1)}/accept")]
+    public async Task<IActionResult> AcceptOffer(long offerId, CancellationToken token) =>
+        Respond(await Sender.Send(new AcceptServiceOffer(offerId), token));
+
     [Authorize(Roles = nameof(UserRole.Traveler) + "," + nameof(UserRole.ServiceProvider))]
     [HttpPost("api/v1/stays/ownership-claims")]
     public async Task<IActionResult> Claim([FromBody] ClaimBody body, CancellationToken token) =>
@@ -123,7 +142,11 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
         {
             "Stay.Forbidden" => 403,
             "Stay.NotFound" => 404,
-            "Stay.Conflict" or StayInquiryHandler.FacilityClosedCode => 409,
+            "Stay.Conflict" or StayInquiryHandler.FacilityClosedCode
+                or CommercialServiceErrorCodes.OfferNotOpen or CommercialServiceErrorCodes.OfferExpired
+                or CommercialServiceErrorCodes.OfferServiceMismatch or CommercialServiceErrorCodes.ChannelNotReady
+                or CommercialServiceBookingHandler.ServiceUnavailable => 409,
+            CommercialServiceErrorCodes.AmountTooSmall => 422,
             StayInquiryHandler.PhotoStorageUnavailableCode => 503,
             _ => 400,
         }, extensions: new Dictionary<string, object?> { ["errorCode"] = result.ErrorCode });
@@ -131,6 +154,7 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
 
     public sealed record ListingBody(string? Description, bool Published, bool AcceptingRequests);
     public sealed record ReplyBody(string? Reply, bool Declined);
+    public sealed record OfferBody(long ServiceId, int Quantity, decimal TotalPrice, string? Note);
     public sealed record ClaimBody(long PoiId, string? Evidence);
     public sealed record ReviewClaimBody(bool Approved, string? Note);
 }

@@ -471,6 +471,7 @@ CREATE TABLE catalog.POIs (
     latitude                    DECIMAL(9,6) NOT NULL,
     longitude                   DECIMAL(9,6) NOT NULL,
     address                     NVARCHAR(400) NULL,
+    city                        NVARCHAR(100) COLLATE Vietnamese_100_CI_AS NULL, -- TM-248: Explore filter area
     indoor_outdoor               VARCHAR(10) NOT NULL DEFAULT 'Outdoor'
         CHECK (indoor_outdoor IN ('Indoor','Outdoor','Mixed')),
     indoor_outdoor_reviewed_at_utc DATETIME2 NULL,
@@ -496,6 +497,7 @@ CREATE TABLE catalog.POIs (
 GO
 CREATE INDEX IX_POIs_Category ON catalog.POIs(category_id);
 CREATE INDEX IX_POIs_LatLng ON catalog.POIs(latitude, longitude);
+CREATE INDEX IX_POIs_City_Status ON catalog.POIs(city, status);
 CREATE UNIQUE INDEX UX_POIs_TripadvisorLocationId
     ON catalog.POIs(tripadvisor_location_id)
     WHERE tripadvisor_location_id IS NOT NULL;

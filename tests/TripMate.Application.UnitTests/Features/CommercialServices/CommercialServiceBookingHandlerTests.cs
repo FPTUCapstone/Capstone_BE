@@ -236,6 +236,9 @@ public sealed partial class CommercialServiceBookingHandlerTests
             f.Port.SetupGet(p => p.PointsOfInterest).Returns(db.PointsOfInterest);
             f.Port.SetupGet(p => p.Itineraries).Returns(db.Itineraries);
             f.Port.SetupGet(p => p.OperatorPaymentChannels).Returns(db.OperatorPaymentChannels);
+            f.Port.SetupGet(p => p.ServicePaymentAttempts).Returns(db.ServicePaymentAttempts);
+            f.Port.SetupGet(p => p.AuditLogs).Returns(db.AuditLogs);
+            f.Port.SetupGet(p => p.Notifications).Returns(db.Notifications);
             f.Port.Setup(p => p.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns((CancellationToken ct) => db.SaveChangesAsync(ct));
             f.Port.Setup(p => p.ExecuteInTransactionAsync(

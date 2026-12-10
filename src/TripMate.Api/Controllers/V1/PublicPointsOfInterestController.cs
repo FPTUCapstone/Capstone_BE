@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 using TripMate.Api.Authorization;
 using TripMate.Api.Common;
+using TripMate.Application.Features.PointsOfInterest.Cities;
 using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Application.Features.PointsOfInterest.Explore;
 
@@ -24,6 +25,19 @@ public sealed class PublicPointsOfInterestController(ISender sender) : ApiContro
         CancellationToken cancellationToken)
     {
         var result = await Sender.Send(query, cancellationToken);
+
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : HandleFailure(result);
+    }
+
+    [HttpGet("cities")]
+    [ProducesErrorResponseType(typeof(void))]
+    [ProducesResponseType(typeof(IReadOnlyList<PoiCityDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetCities(CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetPoiCitiesQuery(), cancellationToken);
 
         return result.IsSuccess
             ? Ok(result.Value)
