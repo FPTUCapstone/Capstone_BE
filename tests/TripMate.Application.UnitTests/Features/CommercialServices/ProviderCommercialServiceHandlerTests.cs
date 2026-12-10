@@ -354,30 +354,138 @@ public sealed class ProviderCommercialServiceHandlerTests
         valid.Value.Attributes["licenseRequired"].Should().Be(true);
     }
 
+    private static SaveProviderCommercialServiceInput Room(long poiId, string name = "Deluxe Room", string unit = CommercialService.PriceUnitPerNight,
+        int? capacity = 4, decimal price = 1_200_000m, string availability = CommercialService.AvailabilityAvailable,
+        Dictionary<string, object?>? attributes = null) =>
+        new(PoiId: poiId, Name: name, Description: "Phòng hướng biển", PriceAmount: price, PriceUnit: unit, Capacity: capacity,
+            AvailabilityStatus: availability, PriceIncludesTax: true, RefundableDepositAmount: null, CoverImageUrl: null,
+            FulfilmentLocationLabel: null, PickupOrArrivalInstructions: null, CancellationPolicySummary: "Hủy miễn phí trước 48 giờ",
+            Attributes: attributes);
+
     [Fact]
-    public async Task Hotel_provider_cannot_create_commercial_service_via_provider_service_endpoint()
+    public async Task Hotel_provider_creates_lists_and_updates_its_rooms()
     {
         await using var fixture = await Fixture.Create(CommercialService.CategoryHotel);
         var handler = fixture.CreateHandler();
 
-        var result = await handler.Handle(new CreateProviderCommercialServiceCommand(
-            new SaveProviderCommercialServiceInput(
-                PoiId: fixture.Poi.Id,
-                Name: "Deluxe Room",
-                Description: null,
-                PriceAmount: 500_000m,
-                PriceUnit: CommercialService.PriceUnitPerNight,
-                Capacity: 2,
-                AvailabilityStatus: CommercialService.AvailabilityAvailable,
-                PriceIncludesTax: false,
-                RefundableDepositAmount: null,
-                CoverImageUrl: null,
-                FulfilmentLocationLabel: null,
-                PickupOrArrivalInstructions: null,
-                CancellationPolicySummary: null,
-                Attributes: null)), default);
+        var created = await handler.Handle(new CreateProviderCommercialServiceCommand(Room(fixture.Poi.Id,
+            attributes: new() { ["roomType"] = "Deluxe", ["beds"] = 2, ["ignored"] = "x" })), default);
 
-        result.IsFailure.Should().BeTrue();
+        created.IsSuccess.Should().BeTrue(created.ErrorMessage);
+        created.Value!.Category.Should().Be(CommercialService.CategoryHotel);
+        created.Value.PriceUnit.Should().Be(CommercialService.PriceUnitPerNight);
+        created.Value.Capacity.Should().Be(4);
+        created.Value.PoiId.Should().Be(fixture.Poi.Id);
+        created.Value.Attributes.Should().ContainKey("roomType").And.NotContainKey("ignored");
+        created.Value.FutureOpenSlotCount.Should().Be(0);
+        // A new room keeps the default pay-at-venue policy until the provider chooses another.
+        (await fixture.Database.CommercialServices.AsNoTracking().SingleAsync()).PaymentPolicy
+            .Should().Be(CommercialService.PaymentPolicyPayAtVenue);
+
+        var listed = await handler.Handle(new ListProviderManagedServicesQuery(), default);
+        listed.Value.Should().ContainSingle(item => item.Id == created.Value.Id);
+
+        var updated = await handler.Handle(new UpdateProviderCommercialServiceCommand(created.Value.Id,
+            Room(fixture.Poi.Id, name: "Deluxe Ocean", capacity: 6, price: 1_500_000m, availability: CommercialService.AvailabilityUnavailable)), default);
+
+        updated.IsSuccess.Should().BeTrue(updated.ErrorMessage);
+        updated.Value!.Name.Should().Be("Deluxe Ocean");
+        updated.Value.Capacity.Should().Be(6);
+        updated.Value.PriceAmount.Should().Be(1_500_000m);
+        updated.Value.AvailabilityStatus.Should().Be(CommercialService.AvailabilityUnavailable);
+    }
+
+    [Theory]
+    [InlineData(CommercialService.PriceUnitPerDay)]
+    [InlineData(CommercialService.PriceUnitPerPerson)]
+    [InlineData(CommercialService.PriceUnitPerItem)]
+    [InlineData("")]
+    public async Task A_hotel_room_is_priced_per_night_only(string unit)
+    {
+        await using var fixture = await Fixture.Create(CommercialService.CategoryHotel);
+
+        var result = await fixture.CreateHandler().Handle(
+            new CreateProviderCommercialServiceCommand(Room(fixture.Poi.Id, unit: unit)), default);
+
+        result.ErrorCode.Should().Be(ProviderServiceErrors.InvalidInput);
+        fixture.Database.CommercialServices.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task A_hotel_room_needs_a_room_count(int? capacity)
+    {
+        await using var fixture = await Fixture.Create(CommercialService.CategoryHotel);
+
+        var result = await fixture.CreateHandler().Handle(
+            new CreateProviderCommercialServiceCommand(Room(fixture.Poi.Id, capacity: capacity)), default);
+
+        result.ErrorCode.Should().Be(ProviderServiceErrors.InvalidInput);
+    }
+
+    [Fact]
+    public async Task A_hotel_room_must_belong_to_a_poi_linked_to_the_provider()
+    {
+        await using var fixture = await Fixture.Create(CommercialService.CategoryHotel);
+        var other = PointOfInterest.Create(fixture.Poi.Category, "Someone Else's Hotel", 16, 108, 1, Now);
+        fixture.Database.PointsOfInterest.Add(other);
+        await fixture.Database.SaveChangesAsync();
+
+        var result = await fixture.CreateHandler().Handle(
+            new CreateProviderCommercialServiceCommand(Room(other.Id)), default);
+
+        result.ErrorCode.Should().Be(ProviderServiceErrors.InvalidInput);
+        fixture.Database.CommercialServices.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_hotel_provider_cannot_change_or_see_the_room_of_another_hotel()
+    {
+        await using var fixture = await Fixture.Create(CommercialService.CategoryHotel);
+        var db = fixture.Database;
+        var otherUser = new User
+        {
+            Id = 31,
+            FullName = "Other Hotel",
+            Email = "other-hotel@example.com",
+            Role = UserRole.ServiceProvider,
+            Status = AccountStatus.Active,
+        };
+        var otherProvider = ServiceProvider.Create("Other Hotel", CommercialService.CategoryHotel, ServiceProvider.StatusActive);
+        otherProvider.AssignAccount(otherUser);
+        var otherPoi = PointOfInterest.Create(fixture.Poi.Category, "Other Hotel POI", 16, 108, 1, Now);
+        db.Users.Add(otherUser);
+        db.ServiceProviders.Add(otherProvider);
+        db.PointsOfInterest.Add(otherPoi);
+        await db.SaveChangesAsync();
+        db.ProviderPoiLinks.Add(ProviderPoiLink.Create(otherProvider, otherPoi));
+        var foreign = CommercialService.Create(otherProvider, CommercialService.CategoryHotel, "Foreign Room", 900_000m,
+            CommercialService.PriceUnitPerNight, CommercialService.AvailabilityAvailable, "VND", true, null, null, null, Now,
+            poiId: otherPoi.Id, capacity: 2);
+        db.CommercialServices.Add(foreign);
+        await db.SaveChangesAsync();
+        var handler = fixture.CreateHandler();
+
+        var update = await handler.Handle(new UpdateProviderCommercialServiceCommand(foreign.Id, Room(fixture.Poi.Id)), default);
+        var listed = await handler.Handle(new ListProviderManagedServicesQuery(), default);
+
+        update.ErrorCode.Should().Be(ProviderServiceErrors.NotFound);
+        listed.Value.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_hotel_room_cover_is_still_managed_with_the_stay_listing_not_here()
+    {
+        await using var fixture = await Fixture.Create(CommercialService.CategoryHotel);
+        var handler = fixture.CreateHandler();
+        var created = await handler.Handle(new CreateProviderCommercialServiceCommand(Room(fixture.Poi.Id)), default);
+        using var stream = new MemoryStream([1, 2, 3, 4]);
+
+        var result = await handler.Handle(new UploadProviderCommercialServiceCoverCommand(created.Value!.Id,
+            new ProviderImageFile(stream, stream.Length, "room.jpg", "image/jpeg")), default);
+
         result.ErrorCode.Should().Be(ProviderServiceErrors.CategoryNotSupported);
     }
 

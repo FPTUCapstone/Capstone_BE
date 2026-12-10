@@ -78,11 +78,6 @@ public sealed class ProviderCommercialServiceHandler(
             return Forbidden<IReadOnlyList<ProviderManagedServiceDto>>();
         }
 
-        if (provider.ServiceCategory == CommercialService.CategoryHotel)
-        {
-            return Result.Success<IReadOnlyList<ProviderManagedServiceDto>>([]);
-        }
-
         var ownedPoiIds = await GetActiveLinkedPoiIdsAsync(provider.Id, cancellationToken);
         var now = clock.UtcNow;
 
@@ -156,13 +151,6 @@ public sealed class ProviderCommercialServiceHandler(
             return Forbidden<ProviderManagedServiceDto>();
         }
 
-        if (provider.ServiceCategory == CommercialService.CategoryHotel)
-        {
-            return Result.Failure<ProviderManagedServiceDto>(
-                ProviderServiceErrors.CategoryNotSupported,
-                "Tài khoản lưu trú quản lý hồ sơ tại mục Lưu trú.");
-        }
-
         var validated = ValidateInput(request.Input, provider.ServiceCategory);
         if (validated.IsFailure)
         {
@@ -223,13 +211,6 @@ public sealed class ProviderCommercialServiceHandler(
         if (provider is null)
         {
             return Forbidden<ProviderManagedServiceDto>();
-        }
-
-        if (provider.ServiceCategory == CommercialService.CategoryHotel)
-        {
-            return Result.Failure<ProviderManagedServiceDto>(
-                ProviderServiceErrors.CategoryNotSupported,
-                "Tài khoản lưu trú quản lý hồ sơ tại mục Lưu trú.");
         }
 
         var validated = ValidateInput(request.Input, provider.ServiceCategory);
@@ -463,6 +444,12 @@ public sealed class ProviderCommercialServiceHandler(
             return Invalid<ValidatedServiceFields>("Đơn vị tính giá không phù hợp với loại hình dịch vụ.");
         }
 
+        // TM-231 P8: a hotel room has no availability slots; its room count caps how many rooms one request can ask for.
+        if (category == CommercialService.CategoryHotel && input.Capacity is null)
+        {
+            return Invalid<ValidatedServiceFields>("Số phòng của loại phòng là bắt buộc.");
+        }
+
         if (input.Capacity is <= 0 or > MaxCapacity)
         {
             return Invalid<ValidatedServiceFields>($"Sức chứa tối đa phải từ 1 đến {MaxCapacity}.");
@@ -553,6 +540,7 @@ public sealed class ProviderCommercialServiceHandler(
     {
         CommercialService.CategoryVehicle => priceUnit is CommercialService.PriceUnitPerDay or CommercialService.PriceUnitPerItem,
         CommercialService.CategoryRestaurant => priceUnit is CommercialService.PriceUnitPerPerson or CommercialService.PriceUnitPerItem,
+        CommercialService.CategoryHotel => priceUnit == CommercialService.PriceUnitPerNight,
         _ => CommercialService.AllowedPriceUnits.Contains(priceUnit),
     };
 
