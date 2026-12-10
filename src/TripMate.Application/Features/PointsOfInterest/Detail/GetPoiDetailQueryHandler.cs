@@ -45,6 +45,7 @@ public sealed class GetPoiDetailQueryHandler(
                 p.EstimatedVisitCost,
                 p.CreatedAtUtc,
                 p.UpdatedAtUtc,
+                IsVerified = p.VerifiedAtUtc != null,
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -133,7 +134,8 @@ public sealed class GetPoiDetailQueryHandler(
             photos,
             tags,
             poi.CreatedAtUtc,
-            poi.UpdatedAtUtc);
+            poi.UpdatedAtUtc,
+            poi.IsVerified);
 
         return Result.Success(detailDto);
     }

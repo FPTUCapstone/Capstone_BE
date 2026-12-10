@@ -9,6 +9,7 @@ public class PointOfInterest : BaseEntity
     public const int AddressMaxLength = 400;
     public const int DescriptionMaxLength = 2_000;
     public const int SourceUrlMaxLength = 500;
+    public const int CityMaxLength = 100;
     public const int DefaultAverageVisitDurationMinutes = 60;
 
     private readonly List<PoiOpeningHour> _openingHours = [];
@@ -31,6 +32,9 @@ public class PointOfInterest : BaseEntity
     public decimal Longitude { get; private set; }
 
     public string? Address { get; private set; }
+
+    /// <summary>Explore filter area (TM-248); null when the POI has not been assigned to a supported city.</summary>
+    public string? City { get; private set; }
 
     public IndoorOutdoorType IndoorOutdoor { get; private set; }
     public DateTimeOffset? IndoorOutdoorReviewedAtUtc { get; private set; }
@@ -164,6 +168,11 @@ public class PointOfInterest : BaseEntity
         IndoorOutdoor = classification;
         IndoorOutdoorReviewedAtUtc = reviewedAtUtc.ToUniversalTime();
         UpdatedAtUtc = reviewedAtUtc.ToUniversalTime();
+    }
+
+    public void SetCity(string? city)
+    {
+        City = NormalizeOptional(city, CityMaxLength, nameof(city));
     }
 
     public void LinkTripadvisorLocation(long? locationId)

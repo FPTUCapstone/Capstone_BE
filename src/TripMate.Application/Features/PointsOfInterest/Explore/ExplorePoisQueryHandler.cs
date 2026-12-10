@@ -40,7 +40,23 @@ public sealed class ExplorePoisQueryHandler(
             query = query.Where(p => EF.Functions.Like(p.Name, searchPattern, @"\"));
         }
 
+        if (!string.IsNullOrWhiteSpace(request.City))
+        {
+            var city = request.City.Trim();
+            query = query.Where(p => p.City == city);
+        }
+
         var (vietnamDay, vietnamTime) = PoiOpeningState.GetVietnamDayAndTime(dateTimeProvider.UtcNow);
+
+        var globalMeanRating = 0.0;
+        if (request.Sort == ExplorePoisQuery.SortPopular)
+        {
+            var mean = await TripReviewAggregateReader.QueryPoiReviews(dbContext)
+                .AverageAsync(r => (decimal?)r.Rating, cancellationToken);
+            globalMeanRating = (double)(mean ?? 0m);
+        }
+
+        const double priorCount = ExplorePoisQuery.WeightedRatingPriorCount;
 
         if (request.OpenNow)
         {
@@ -104,6 +120,18 @@ public sealed class ExplorePoisQueryHandler(
                 && !h.IsClosed
                 && h.OpenTime <= vietnamTime
                 && vietnamTime < h.CloseTime),
+            TodayIsClosed = x.Poi.OpeningHours
+                .Where(h => h.DayOfWeek == vietnamDay)
+                .Select(h => (bool?)h.IsClosed)
+                .FirstOrDefault(),
+            TodayOpenTime = x.Poi.OpeningHours
+                .Where(h => h.DayOfWeek == vietnamDay)
+                .Select(h => h.OpenTime)
+                .FirstOrDefault(),
+            TodayCloseTime = x.Poi.OpeningHours
+                .Where(h => h.DayOfWeek == vietnamDay)
+                .Select(h => h.CloseTime)
+                .FirstOrDefault(),
         });
 
         if (hasOrigin && request.MaxDistanceKm.HasValue)
@@ -153,6 +181,14 @@ public sealed class ExplorePoisQueryHandler(
                 .ThenByDescending(x => x.ReviewCount)
                 .ThenBy(x => x.Poi.Name)
                 .ThenBy(x => x.Poi.Id),
+            ExplorePoisQuery.SortPopular => projected
+                .OrderByDescending(x => x.ReviewCount > 0)
+                .ThenByDescending(x =>
+                    ((double)x.ReviewCount / (x.ReviewCount + priorCount)) * (double)(x.AverageRating ?? 0m)
+                    + (priorCount / (x.ReviewCount + priorCount)) * globalMeanRating)
+                .ThenByDescending(x => x.ReviewCount)
+                .ThenBy(x => x.Poi.Name)
+                .ThenBy(x => x.Poi.Id),
             _ => projected
                 .OrderBy(x => x.Poi.Name)
                 .ThenBy(x => x.Poi.Id),
@@ -179,6 +215,10 @@ public sealed class ExplorePoisQueryHandler(
                 x.ThumbnailUrl,
                 x.Distance,
                 x.IsOpenNow,
+                x.Poi.City,
+                x.TodayIsClosed,
+                x.TodayOpenTime,
+                x.TodayCloseTime,
             })
             .ToListAsync(cancellationToken);
 
@@ -205,7 +245,11 @@ public sealed class ExplorePoisQueryHandler(
             x.Distance.HasValue
                 ? Math.Round((decimal)x.Distance.Value, 2, MidpointRounding.AwayFromZero)
                 : null,
-            x.IsOpenNow))
+            x.IsOpenNow,
+            x.City,
+            x.TodayIsClosed is null
+                ? null
+                : new PoiOpeningHourDto(vietnamDay, x.TodayOpenTime, x.TodayCloseTime, x.TodayIsClosed.Value)))
             .ToList();
 
         return Result.Success(new PagedPoiResponseDto(

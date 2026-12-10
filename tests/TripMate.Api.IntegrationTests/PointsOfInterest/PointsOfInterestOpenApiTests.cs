@@ -379,12 +379,15 @@ public sealed class PointsOfInterestOpenApiTests
         paramDict["pageSize"].GetProperty("default").GetInt32().Should().Be(20);
         AssertRange(paramDict["pageSize"], 1, 100);
 
-        // sort: default "name", enum: name, distance, rating
+        // sort: default "name", enum: name, distance, rating, popular
         paramDict["sort"].GetProperty("default").GetString().Should().Be("name");
         paramDict["sort"].GetProperty("enum")
             .EnumerateArray()
             .Select(v => v.GetString())
-            .Should().Equal("name", "distance", "rating");
+            .Should().Equal("name", "distance", "rating", "popular");
+
+        // city (TM-248): optional Explore filter area, trimmed to at most 100 characters
+        paramDict["city"].GetProperty("maxLength").GetInt32().Should().Be(100);
 
         // openNow: default false
         paramDict["openNow"].GetProperty("default").GetBoolean().Should().BeFalse();

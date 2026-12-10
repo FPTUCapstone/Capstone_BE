@@ -1,3 +1,5 @@
+using TripMate.Application.Features.PointsOfInterest.Common;
+
 namespace TripMate.Application.Features.Personalization.Recommendations;
 
 public sealed record RecommendedPoiItemDto(
@@ -8,4 +10,7 @@ public sealed record RecommendedPoiItemDto(
     decimal DistanceKm,
     decimal? EstimatedVisitCost,
     decimal? AverageRating,
-    string? RecommendationReason);
+    string? RecommendationReason,
+    string? City = null,
+    bool IsOpenNow = false,
+    PoiOpeningHourDto? TodayOpeningHours = null);

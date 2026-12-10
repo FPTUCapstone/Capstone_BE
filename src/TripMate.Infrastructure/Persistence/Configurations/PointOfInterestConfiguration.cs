@@ -27,6 +27,9 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
         builder.Property(poi => poi.Address)
             .HasColumnName("address")
             .HasMaxLength(PointOfInterest.AddressMaxLength);
+        builder.Property(poi => poi.City)
+            .HasColumnName("city")
+            .HasMaxLength(PointOfInterest.CityMaxLength);
         builder.Property(poi => poi.IndoorOutdoor)
             .HasColumnName("indoor_outdoor")
             .HasConversion<string>()
@@ -85,6 +88,7 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
         builder.Navigation(poi => poi.PoiTags).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasIndex(poi => poi.CategoryId).HasDatabaseName("IX_POIs_Category");
+        builder.HasIndex(poi => new { poi.City, poi.Status }).HasDatabaseName("IX_POIs_City_Status");
         builder.HasIndex(poi => new { poi.Latitude, poi.Longitude })
             .HasDatabaseName("IX_POIs_LatLng");
     }

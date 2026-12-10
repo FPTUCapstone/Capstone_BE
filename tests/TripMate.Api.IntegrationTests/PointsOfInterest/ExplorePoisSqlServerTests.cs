@@ -63,6 +63,37 @@ public sealed class ExplorePoisSqlServerTests
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
+    public async Task Handle_WithCityFilterAndPopularSort_TranslatesAndExecutesOnSqlServer()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await SeedExplorationDataAsync(database);
+
+        await using (var setupContext = database.CreateDbContext())
+        {
+            var myKhe = await setupContext.PointsOfInterest.SingleAsync(p => p.Id == seed.MyKheId);
+            myKhe.SetCity("Đà Nẵng");
+            await setupContext.SaveChangesAsync();
+        }
+
+        await using var context = database.CreateDbContext();
+        var handler = CreateExploreHandler(context);
+
+        var inCity = await handler.Handle(
+            new ExplorePoisQuery { City = "Đà Nẵng", Sort = ExplorePoisQuery.SortPopular },
+            default);
+        inCity.IsSuccess.Should().BeTrue();
+        inCity.Value.Items.Should().ContainSingle(p => p.Id == seed.MyKheId && p.City == "Đà Nẵng");
+
+        var everywhere = await handler.Handle(
+            new ExplorePoisQuery { Sort = ExplorePoisQuery.SortPopular },
+            default);
+        everywhere.IsSuccess.Should().BeTrue();
+        everywhere.Value.TotalCount.Should().BeGreaterThan(0);
+        everywhere.Value.Items.Should().Contain(p => p.Id == seed.MyKheId);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
     public async Task Handle_WithLikeWildcardPercent_PerformsLiteralMatchOnSqlServer()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();

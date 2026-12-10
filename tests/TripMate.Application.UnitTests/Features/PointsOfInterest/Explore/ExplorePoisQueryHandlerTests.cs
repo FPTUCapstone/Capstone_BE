@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Explore;
 using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
@@ -469,6 +470,91 @@ public class ExplorePoisQueryHandlerTests
         result.Value.Items.Should().BeEmpty();
     }
 
+
+    [Fact]
+    public async Task Handle_WithCityFilter_ReturnsOnlyPoisOfThatCity()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var category = await SeedCategory(dbContext, "Attraction");
+        var danang = await SeedPoi(dbContext, category, "Cau Rong", PointOfInterestStatus.Active);
+        var hue = await SeedPoi(dbContext, category, "Dai Noi", PointOfInterestStatus.Active);
+        await SeedPoi(dbContext, category, "No City", PointOfInterestStatus.Active);
+        danang.SetCity("Đà Nẵng");
+        hue.SetCity("Huế");
+        await dbContext.SaveChangesAsync();
+
+        var handler = CreateHandler(dbContext);
+        var result = await handler.Handle(new ExplorePoisQuery { City = "  Đà Nẵng  " }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.TotalCount.Should().Be(1);
+        result.Value.Items.Should().ContainSingle(item => item.Name == "Cau Rong" && item.City == "Đà Nẵng");
+    }
+
+    [Fact]
+    public async Task Handle_PopularSort_RanksByWeightedRatingNotRawAverage()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var category = await SeedCategory(dbContext, "Attraction");
+        var fewReviews = await SeedPoi(dbContext, category, "Five Stars Two Reviews", PointOfInterestStatus.Active);
+        var manyReviews = await SeedPoi(dbContext, category, "Nine Of Ten Five Stars", PointOfInterestStatus.Active);
+        var lowRated = await SeedPoi(dbContext, category, "Low Rated", PointOfInterestStatus.Active);
+        var unreviewed = await SeedPoi(dbContext, category, "Unreviewed", PointOfInterestStatus.Active);
+
+        var userId = 1L;
+        for (var i = 0; i < 2; i++)
+        {
+            dbContext.Reviews.Add(Review.Create(userId++, "POI", fewReviews.Id, 5, Now));
+        }
+
+        for (var i = 0; i < 9; i++)
+        {
+            dbContext.Reviews.Add(Review.Create(userId++, "POI", manyReviews.Id, 5, Now));
+        }
+
+        dbContext.Reviews.Add(Review.Create(userId++, "POI", manyReviews.Id, 4, Now));
+        for (var i = 0; i < 10; i++)
+        {
+            dbContext.Reviews.Add(Review.Create(userId++, "POI", lowRated.Id, 2, Now));
+        }
+
+        await dbContext.SaveChangesAsync();
+
+        var handler = CreateHandler(dbContext);
+        var result = await handler.Handle(new ExplorePoisQuery { Sort = "popular" }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Items.Select(item => item.Id).Should().Equal(
+            manyReviews.Id,
+            fewReviews.Id,
+            lowRated.Id,
+            unreviewed.Id);
+    }
+
+    [Fact]
+    public async Task Handle_ReturnsTodayOpeningHoursInVietnamTime()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var category = await SeedCategory(dbContext, "Attraction");
+        var open = await SeedPoi(dbContext, category, "Open Today", PointOfInterestStatus.Active);
+        var closedDay = await SeedPoi(dbContext, category, "Closed Today", PointOfInterestStatus.Active);
+        var noHours = await SeedPoi(dbContext, category, "No Hours", PointOfInterestStatus.Active);
+
+        // Now = 2026-09-08 02:30 UTC = Tuesday 09:30 in Vietnam, day 2 (Sunday = 0).
+        open.AddOpeningHour(PoiOpeningHour.Create(2, new TimeOnly(8, 0), new TimeOnly(22, 0), isClosed: false));
+        open.AddOpeningHour(PoiOpeningHour.Create(3, new TimeOnly(9, 0), new TimeOnly(10, 0), isClosed: false));
+        closedDay.AddOpeningHour(PoiOpeningHour.Create(2, null, null, isClosed: true));
+        await dbContext.SaveChangesAsync();
+
+        var handler = CreateHandler(dbContext);
+        var result = await handler.Handle(new ExplorePoisQuery(), CancellationToken.None);
+
+        var items = result.Value.Items.ToDictionary(item => item.Id);
+        items[open.Id].TodayOpeningHours.Should().BeEquivalentTo(
+            new PoiOpeningHourDto(2, new TimeOnly(8, 0), new TimeOnly(22, 0), false));
+        items[closedDay.Id].TodayOpeningHours!.IsClosed.Should().BeTrue();
+        items[noHours.Id].TodayOpeningHours.Should().BeNull();
+    }
 
     private static async Task<PoiCategory> SeedCategory(TestDbContext dbContext, string name)
     {

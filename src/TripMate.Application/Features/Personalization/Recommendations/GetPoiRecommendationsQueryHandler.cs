@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using TripMate.Application.Common.Geo;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Domain.Entities;
@@ -16,7 +17,8 @@ namespace TripMate.Application.Features.Personalization.Recommendations;
 public sealed class GetPoiRecommendationsQueryHandler(
     IApplicationDbContext dbContext,
     PersonalBehaviorFeatureAggregator behaviorAggregator,
-    IOptions<PersonalizationRankingOptions> options)
+    IOptions<PersonalizationRankingOptions> options,
+    IDateTimeProvider dateTimeProvider)
     : IRequestHandler<GetPoiRecommendationsQuery, Result<PoiRecommendationResultDto>>
 {
     private readonly IApplicationDbContext _dbContext =
@@ -120,6 +122,7 @@ public sealed class GetPoiRecommendationsQueryHandler(
             .ThenBy(candidate => candidate.Candidate.Row.PoiId)
             .Take(query.Limit ?? 10)
             .ToArray();
+        var (vietnamDay, vietnamTime) = PoiOpeningState.GetVietnamDayAndTime(dateTimeProvider.UtcNow);
         var selectedPoiIds = scoredCandidates
             .Select(candidate => candidate.Candidate.Row.PoiId)
             .ToArray();
@@ -138,12 +141,32 @@ public sealed class GetPoiRecommendationsQueryHandler(
                     .Where(review =>
                         review.TargetType == Review.TargetTypePoi
                         && review.TargetId == poi.Id)
-                    .Average(review => (decimal?)review.Rating)))
+                    .Average(review => (decimal?)review.Rating),
+                poi.City,
+                poi.OpeningHours
+                    .Where(hours => hours.DayOfWeek == vietnamDay)
+                    .Select(hours => (bool?)hours.IsClosed)
+                    .FirstOrDefault(),
+                poi.OpeningHours
+                    .Where(hours => hours.DayOfWeek == vietnamDay)
+                    .Select(hours => hours.OpenTime)
+                    .FirstOrDefault(),
+                poi.OpeningHours
+                    .Where(hours => hours.DayOfWeek == vietnamDay)
+                    .Select(hours => hours.CloseTime)
+                    .FirstOrDefault()))
             .ToDictionaryAsync(metadata => metadata.PoiId, cancellationToken);
         var items = scoredCandidates
             .Select(candidate =>
             {
                 var metadata = displayMetadata[candidate.Candidate.Row.PoiId];
+                var todayHours = metadata.TodayIsClosed is null
+                    ? null
+                    : new PoiOpeningHourDto(
+                        vietnamDay,
+                        metadata.TodayOpenTime,
+                        metadata.TodayCloseTime,
+                        metadata.TodayIsClosed.Value);
                 return new RecommendedPoiItemDto(
                     candidate.Candidate.Row.PoiId,
                     candidate.Candidate.Row.Name,
@@ -163,7 +186,12 @@ public sealed class GetPoiRecommendationsQueryHandler(
                     BuildRecommendationReason(
                         candidate.Features,
                         candidate.BehaviorAffinity,
-                        candidate.Candidate.Row.CategoryName));
+                        candidate.Candidate.Row.CategoryName),
+                    metadata.City,
+                    todayHours is { IsClosed: false, OpenTime: not null, CloseTime: not null }
+                        && todayHours.OpenTime <= vietnamTime
+                        && vietnamTime < todayHours.CloseTime,
+                    todayHours);
             })
             .ToArray();
 
@@ -255,5 +283,9 @@ public sealed class GetPoiRecommendationsQueryHandler(
     private sealed record DisplayMetadata(
         long PoiId,
         string? ThumbnailUrl,
-        decimal? AverageRating);
+        decimal? AverageRating,
+        string? City,
+        bool? TodayIsClosed,
+        TimeOnly? TodayOpenTime,
+        TimeOnly? TodayCloseTime);
 }
