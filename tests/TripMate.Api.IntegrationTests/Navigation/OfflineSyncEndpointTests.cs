@@ -30,7 +30,7 @@ public sealed class OfflineSyncEndpointTests
         using var response = await SyncAsync(client, session.SessionId, BatchId,
             Gps("g1", session.StartedAtUtc),
             Reach("r1", session.StartedAtUtc, seed.ItemIds[0]),
-            Record("n1", "Note", session.StartedAtUtc));
+            Record("n1", "CheckIn", session.StartedAtUtc));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await ReadAsync(response);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +24,9 @@ public sealed record ProcessCommissionOverdueCommand(DateTimeOffset? NowUtc = nu
 
 public sealed class AdminReconciliationCommandHandler
 {
+    public const string ReceiptConfirmedNotificationType = "CommissionReceiptConfirmed";
     private const string ReferenceAlreadyUsedMessage = "This bank transfer is already recorded against another commission statement.";
+    private static readonly CultureInfo VietnamCulture = CultureInfo.GetCultureInfo("vi-VN");
     private readonly IApplicationDbContext _context;
     private readonly ICommissionStatementService _commissionService;
 
@@ -161,6 +164,29 @@ public sealed class AdminReconciliationCommandHandler
             }));
 
         _context.AuditLogs.Add(audit);
+
+        if (statement.Provider.UserId is long providerUserId)
+        {
+            var amountText = statement.CommissionAmount.ToString("N0", VietnamCulture);
+            var title = "Đã xác nhận thanh toán hoa hồng";
+            var body = $"TripMate đã xác nhận thanh toán cho bảng kê {statement.StatementCode} kỳ {statement.Period} ({amountText} VNĐ). Số biên lai: {receiptNumber}.";
+            foreach (var channel in new[] { NotificationChannel.InApp, NotificationChannel.Email })
+            {
+                _context.Notifications.Add(new Notification
+                {
+                    UserId = providerUserId,
+                    Channel = channel,
+                    Type = ReceiptConfirmedNotificationType,
+                    Title = title,
+                    Body = body,
+                    RelatedEntityType = nameof(ServiceCommissionStatement),
+                    RelatedEntityId = statement.Id,
+                    Status = NotificationStatus.Pending,
+                    CreatedAtUtc = nowUtc,
+                });
+            }
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
 
         var dto = new ReconciliationStatementItemDto(

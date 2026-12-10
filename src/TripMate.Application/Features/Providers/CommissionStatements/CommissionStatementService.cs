@@ -19,6 +19,7 @@ public sealed class CommissionStatementService : ICommissionStatementService
 {
     public const string ProviderAutoLockNotificationType = "MSG210";
     public const string OverdueReminderNotificationType = "CommissionStatementOverdueReminder";
+    public const string StatementIssuedNotificationType = "CommissionStatementIssued";
 
     private readonly IApplicationDbContext _context;
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
@@ -100,6 +101,11 @@ public sealed class CommissionStatementService : ICommissionStatementService
         var issueDate = todayVn;
         var dueDate = issueDate.AddDays(7); // BR-199: payable within 7 days of issue
 
+        var providerIds = bookingsByProvider.Keys.ToList();
+        var providerUserIds = await _context.ServiceProviders.AsNoTracking()
+            .Where(p => providerIds.Contains(p.Id) && p.UserId.HasValue)
+            .ToDictionaryAsync(p => p.Id, p => p.UserId!.Value, cancellationToken);
+
         int generatedCount = 0;
         int skippedCount = 0;
         decimal totalCommission = 0m;
@@ -135,6 +141,29 @@ public sealed class CommissionStatementService : ICommissionStatementService
             foreach (var b in bookings)
             {
                 b.AssignCommissionStatement(statement.Id);
+            }
+
+            if (providerUserIds.TryGetValue(providerId, out var recipientUserId))
+            {
+                var amountText = commission.ToString("N0", VietnamCulture);
+                var dueText = dueDate.ToString("dd/MM/yyyy", VietnamCulture);
+                var title = "Bảng kê hoa hồng tháng mới";
+                var body = $"Bảng kê hoa hồng {statementCode} kỳ {period} ({amountText} VNĐ) đã được phát hành. Hạn thanh toán: {dueText}.";
+                foreach (var channel in new[] { NotificationChannel.InApp, NotificationChannel.Email })
+                {
+                    _context.Notifications.Add(new Notification
+                    {
+                        UserId = recipientUserId,
+                        Channel = channel,
+                        Type = StatementIssuedNotificationType,
+                        Title = title,
+                        Body = body,
+                        RelatedEntityType = nameof(ServiceCommissionStatement),
+                        RelatedEntityId = statement.Id,
+                        Status = NotificationStatus.Pending,
+                        CreatedAtUtc = nowUtc,
+                    });
+                }
             }
 
             generatedCount++;

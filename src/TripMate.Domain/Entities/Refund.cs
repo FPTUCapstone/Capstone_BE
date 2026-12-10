@@ -174,6 +174,35 @@ public class Refund : BaseEntity
     }
 
     /// <summary>
+    /// BR-159 (UC-67 Trigger #4): creates an automatic original-channel refund when a verified
+    /// legacy payment arrives after the booking's payment hold window has expired.
+    /// </summary>
+    public static Refund CreateForLatePayment(
+        long bookingId, long transactionId, decimal amount, DateTimeOffset requestedAtUtc)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bookingId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(transactionId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amount);
+
+        var requestedAt = requestedAtUtc.ToUniversalTime();
+        return new Refund
+        {
+            BookingId = bookingId,
+            TransactionId = transactionId,
+            CancellationOperationId = null,
+            Source = RefundSource.BookingCancellation,
+            Amount = amount,
+            Reason = "Late payment received after booking payment window expired (BR-159)",
+            InitiatedBy = RefundInitiator.System,
+            Status = RefundStatus.Pending,
+            OperatorReturnShare = 0m,
+            OperatorConfirmedAtUtc = requestedAt,
+            RequestedAtUtc = requestedAt,
+            NextAttemptAtUtc = requestedAt,
+        };
+    }
+
+    /// <summary>
     /// UC-42 step 3/3.a1 (SRS 3.8.4.3): the Tour Operator confirms the refund (or the system
     /// auto-confirms it after 3 working days unanswered, BR-187 — the caller is responsible for
     /// that distinction; this method's effect on the refund's own state is identical either way).

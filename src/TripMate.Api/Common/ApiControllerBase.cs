@@ -500,6 +500,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             TripMate.Application.Features.Admin.Bookings.Common.PlatformBookingErrorCodes.Forbidden =>
                 StatusCodes.Status403Forbidden,
+            TripMate.Application.Features.Admin.Bookings.Common.PlatformBookingErrorCodes.NotFound =>
+                StatusCodes.Status404NotFound,
             TripMate.Application.Features.Admin.Bookings.Common.PlatformBookingErrorCodes.InvalidDateRange =>
                 StatusCodes.Status400BadRequest,
 

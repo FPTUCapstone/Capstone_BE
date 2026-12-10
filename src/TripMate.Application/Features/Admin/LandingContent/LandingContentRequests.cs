@@ -82,10 +82,13 @@ public sealed class LandingContentHandler(IApplicationDbContext db, ICurrentUser
             using var content = JsonDocument.Parse(draft.ContentJson);
             if (!IsContent(content.RootElement) || !await HasOnlySelectableToursAsync(content.RootElement, transactionCt))
                 return Result.Failure<LandingContentVersionDto>(LandingContentErrorCodes.InvalidContent, "Landing content is invalid or references an unavailable tour.");
+            var beforeData = $"{{\"version\":{published.VersionNumber},\"content\":{published.ContentJson}}}";
             var snapshot = draft.PublishAsNextVersion(currentUser.UserId!.Value, published.VersionNumber + 1, clock.UtcNow);
             db.LandingContentVersions.Add(snapshot);
             db.LandingContentVersions.Remove(draft);
-            db.AuditLogs.Add(AuditLog.CreateRecordedOutcome(currentUser.UserId, "LandingContentPublish", "LandingContentVersion", null, clock.UtcNow, AuditOutcome.Success, afterData: $"{{\"version\":{snapshot.VersionNumber}}}"));
+            await db.SaveChangesAsync(transactionCt);
+            var afterData = $"{{\"version\":{snapshot.VersionNumber},\"content\":{snapshot.ContentJson}}}";
+            db.AuditLogs.Add(AuditLog.CreateRecordedOutcome(currentUser.UserId, "LandingContentPublish", "LandingContentVersion", snapshot.Id, clock.UtcNow, AuditOutcome.Success, beforeData: beforeData, afterData: afterData));
             await db.SaveChangesAsync(transactionCt);
             var names = await PublishedByNamesAsync([snapshot], transactionCt);
             return Result.Success(ToDto(snapshot, names));
@@ -106,8 +109,15 @@ public sealed class LandingContentHandler(IApplicationDbContext db, ICurrentUser
             if (!IsContent(content.RootElement) || !await HasOnlySelectableToursAsync(content.RootElement, transactionCt))
                 return Result.Failure<LandingContentDraftDto>(LandingContentErrorCodes.InvalidContent, "The selected version contains invalid or unavailable content.");
             var draft = await db.LandingContentVersions.SingleOrDefaultAsync(x => !x.IsPublished, transactionCt);
+            var previousDraftContent = draft?.ContentJson;
+            var beforeData = previousDraftContent is null
+                ? $"{{\"baseVersion\":{current.VersionNumber},\"draftContent\":null}}"
+                : $"{{\"baseVersion\":{current.VersionNumber},\"draftContent\":{previousDraftContent}}}";
             if (draft is null) { draft = LandingContentVersion.CreateDraft(source.ContentJson, current.VersionNumber, currentUser.UserId!.Value, clock.UtcNow); db.LandingContentVersions.Add(draft); }
             else draft.ReplaceDraft(source.ContentJson, current.VersionNumber, currentUser.UserId!.Value, clock.UtcNow);
+            await db.SaveChangesAsync(transactionCt);
+            var afterData = $"{{\"restoredFromVersionId\":{source.Id},\"restoredFromVersion\":{source.VersionNumber},\"baseVersion\":{current.VersionNumber},\"content\":{source.ContentJson}}}";
+            db.AuditLogs.Add(AuditLog.CreateRecordedOutcome(currentUser.UserId, "LandingContentRestore", "LandingContentVersion", draft.Id, clock.UtcNow, AuditOutcome.Success, beforeData: beforeData, afterData: afterData));
             await db.SaveChangesAsync(transactionCt);
             return Result.Success(ToDraft(draft));
         }, ct);

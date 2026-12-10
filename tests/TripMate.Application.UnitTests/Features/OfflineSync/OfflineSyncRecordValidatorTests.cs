@@ -25,8 +25,6 @@ public sealed class OfflineSyncRecordValidatorTests
 
     [Theory]
     [InlineData("CheckIn")]
-    [InlineData("Note")]
-    [InlineData("Photo")]
     [InlineData("ActivityCompleted")]
     [InlineData("gpspoint")]
     [InlineData("")]
@@ -42,7 +40,7 @@ public sealed class OfflineSyncRecordValidatorTests
     {
         var record = Record(OfflineSyncRecordTypes.GpsPoint) with
         {
-            Type = "Note",
+            Type = "CheckIn",
             CapturedAtUtc = null,
             ClientRecordId = null,
         };
