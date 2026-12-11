@@ -12,6 +12,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.CommercialServices.Common;
 using TripMate.Application.Features.CommercialServices.Explore;
+using TripMate.Application.Features.CommercialServices.Nearby;
 using TripMate.Application.Features.CommercialServices.Payments;
 using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Entities;
@@ -32,7 +33,10 @@ public sealed record CommercialServiceOption(
     string? FulfilmentLocationLabel = null,
     string? PickupOrArrivalInstructions = null,
     string? CancellationPolicySummary = null,
-    IReadOnlyDictionary<string, object?>? Attributes = null);
+    IReadOnlyDictionary<string, object?>? Attributes = null,
+    // TM-231 N6: how an accepted request is paid, and ContactOnly when it could not be paid right now.
+    string PaymentPolicy = CommercialService.PaymentPolicyPayAtVenue,
+    string BookingMode = NearbyCommercialServiceDto.BookingModeRequest);
 public sealed record CommercialServiceSlot(DateTimeOffset StartsAt, int Quantity, int RemainingQuantity);
 public sealed record CommercialServiceSubmission(long Id, string RequestCode, string Status, decimal EstimatedAmount,
     // TM-231 §12.4 D2: a cancellation reports what the provider owes back and where that refund stands.
@@ -63,7 +67,13 @@ public sealed record TravelerServiceBooking(
     string PaymentStatus = ServiceBooking.PaymentStatusUnpaid,
     DateTimeOffset? PaymentDeadline = null,
     string RefundStatus = ServiceBooking.RefundStatusNone,
-    decimal RefundAmount = 0);
+    decimal RefundAmount = 0,
+    // TM-231 §12.4: the server decides whether cancelling is possible now and what it would refund (D1/D2).
+    bool CanCancel = false,
+    decimal CancelRefundAmount = 0,
+    string? CancelledBy = null,
+    string? CancellationReason = null,
+    string? RefundReference = null);
 public sealed record SubmitServiceBookingBody(
     long ServiceId,
     DateTimeOffset StartsAt,
@@ -130,6 +140,14 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 service.PickupOrArrivalInstructions,
                 service.CancellationPolicySummary,
                 service.AttributesJson,
+                service.PaymentPolicy,
+                // TM-231 P2/N6: the money goes to the POI-linked provider, or to the direct provider without a POI.
+                ChannelReady = db.OperatorPaymentChannels.Any(channel =>
+                    channel.Status == OperatorPaymentChannel.StatusReady
+                    && (service.PoiId != null
+                        ? db.ProviderPoiLinks.Any(link => link.PointOfInterestId == service.PoiId
+                            && link.Provider.UserId == channel.TourOperatorUserId)
+                        : service.Provider.UserId == channel.TourOperatorUserId)),
             }).ToListAsync(token);
         var options = rawOptions.Select(service => new CommercialServiceOption(
             service.Id,
@@ -144,7 +162,9 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             service.FulfilmentLocationLabel,
             service.PickupOrArrivalInstructions,
             service.CancellationPolicySummary,
-            CommercialServiceAttributeSanitizer.Sanitize(service.ServiceCategory, service.AttributesJson)))
+            CommercialServiceAttributeSanitizer.Sanitize(service.ServiceCategory, service.AttributesJson),
+            service.PaymentPolicy,
+            NearbyCommercialServiceDto.BookingModeFor(service.PaymentPolicy, service.ChannelReady)))
             .ToList();
         return Result.Success<IReadOnlyList<CommercialServiceOption>>(options);
     }
@@ -169,9 +189,14 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             .Where(slot => slot.ServiceId == request.ServiceId && slot.StartsAtUtc >= from && slot.StartsAtUtc < to)
             .Where(slot => request.ForProvider || slot.Quantity > 0)
             .OrderBy(slot => slot.StartsAtUtc)
+            // Same rule as CountHeldAsync (a subquery cannot call it), so the calendar never offers units a submit refuses.
             .Select(slot => new CommercialServiceSlot(slot.StartsAtUtc, slot.Quantity,
                 slot.Quantity - db.ServiceBookings.Where(booking => booking.ServiceId == slot.ServiceId
-                    && booking.StartAtUtc == slot.StartsAtUtc && booking.Status == ServiceBooking.Confirmed)
+                    && (booking.Status == ServiceBooking.Confirmed || booking.Status == ServiceBooking.AwaitingPayment)
+                    && booking.StartAtUtc <= slot.StartsAtUtc
+                    && (booking.EndAtUtc == null
+                        ? booking.StartAtUtc == slot.StartsAtUtc
+                        : booking.EndAtUtc > slot.StartsAtUtc))
                     .Sum(booking => booking.Quantity)))
             .ToListAsync(token);
         return Result.Success<IReadOnlyList<CommercialServiceSlot>>(slots.Select(slot =>
@@ -389,63 +414,52 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         return found.Count == 1 ? Result.Success(found[0]) : NotFound<TravelerServiceBooking>();
     }
 
-    private static async Task<List<TravelerServiceBooking>> ProjectTravelerAsync(IQueryable<ServiceBooking> query,
+    private async Task<List<TravelerServiceBooking>> ProjectTravelerAsync(IQueryable<ServiceBooking> query,
         CancellationToken token)
     {
+        var now = clock.UtcNow;
         var raw = await query
             .Select(item => new
             {
-                item.Id,
+                Booking = item,
                 ServiceName = item.Service.Name,
-                item.Status,
-                item.StartAtUtc,
-                item.EndAtUtc,
-                item.Quantity,
-                item.TotalPrice,
                 item.Service.ServiceCategory,
                 item.Service.PoiId,
                 ProviderName = item.Service.Provider.Name,
-                item.ItineraryId,
-                item.RejectionReason,
-                item.RequestSubmittedAtUtc,
-                item.ActualAmount,
                 item.Service.PriceUnit,
                 item.Service.FulfilmentLocationLabel,
-                item.PaymentPolicy,
-                item.DepositPercent,
-                item.AmountDueOnline,
-                item.AmountPaid,
-                item.PaymentStatus,
-                item.PaymentDeadlineUtc,
-                item.RefundStatus,
-                item.RefundAmount,
             }).ToListAsync(token);
         return raw.Select(item => new TravelerServiceBooking(
-            item.Id,
-            "SR-" + item.Id,
+            item.Booking.Id,
+            "SR-" + item.Booking.Id,
             item.ServiceName,
-            item.Status,
-            item.StartAtUtc,
-            item.Quantity,
-            item.TotalPrice,
+            item.Booking.Status,
+            item.Booking.StartAtUtc,
+            item.Booking.Quantity,
+            item.Booking.TotalPrice,
             item.ServiceCategory,
             item.PoiId,
             item.ProviderName,
-            item.ItineraryId,
-            item.EndAtUtc,
-            item.RejectionReason,
-            item.RequestSubmittedAtUtc?.AddHours(24),
-            item.ActualAmount,
+            item.Booking.ItineraryId,
+            item.Booking.EndAtUtc,
+            item.Booking.RejectionReason,
+            item.Booking.ResponseDeadlineUtc,
+            item.Booking.ActualAmount,
             item.PriceUnit,
             item.FulfilmentLocationLabel,
-            item.PaymentPolicy,
-            item.DepositPercent,
-            item.AmountDueOnline,
-            item.AmountPaid,
-            item.PaymentStatus,
-            item.PaymentDeadlineUtc,
-            item.RefundStatus,
-            item.RefundAmount)).ToList();
+            item.Booking.PaymentPolicy,
+            item.Booking.DepositPercent,
+            item.Booking.AmountDueOnline,
+            item.Booking.AmountPaid,
+            item.Booking.PaymentStatus,
+            item.Booking.PaymentDeadlineUtc,
+            item.Booking.RefundStatus,
+            item.Booking.RefundAmount,
+            item.Booking.CanCancelByTraveler(now),
+            item.Booking.RefundIfCancelledByTraveler(now),
+            item.Booking.CancelledBy,
+            item.Booking.CancellationReason,
+            item.Booking.RefundReference)).ToList();
     }
 
     public async Task<Result<CommercialServiceSubmission>> Handle(CancelTravelerServiceBooking request, CancellationToken token)
