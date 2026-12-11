@@ -296,3 +296,11 @@ C0 result (09/12/2026, from <https://payos.vn/docs/api/> and <https://payos.vn/d
   describe `Deposit` (P3, B2, B4, §6, C8, D2 deposit base) apply only to those existing bookings.
 - E3: repeating the accept by the inquiry's traveler returns the booking created the first time (SB-13); only a withdrawn or
   expired offer answers 409. An arrival that has passed, or a prepaid payment window under 30 minutes, expires the offer.
+
+### 12.7 Traveler side (11/12/2026)
+- `GET /commercial-services/{id}` and `GET /commercial-services/poi/{poiId}/options` add `paymentPolicy` and `bookingMode` (N6 rule), so the
+  traveler knows before sending a request that it is prepaid, or that it can only be arranged by contact.
+- `GET /traveler/service-booking-requests[/{id}]` adds `canCancel`, `cancelRefundAmount` (what cancelling now would refund, D1/D2),
+  `cancelledBy`, `cancellationReason` and `refundReference`. The cancel receipt stays authoritative.
+- `remainingQuantity` of a slot now follows B7: it subtracts `Confirmed + AwaitingPayment` on every occupied day.
+- No schema change.
