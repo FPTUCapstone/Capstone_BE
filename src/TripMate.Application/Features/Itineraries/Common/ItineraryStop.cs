@@ -15,8 +15,14 @@ public static class StopInfeasibilityReasons
     public const string NoOpeningHours = "NoOpeningHours";
     public const string OutsideRadius = "OutsideRadius";
     public const string ClosedAtArrival = "ClosedAtArrival";
+
+    /// <summary>The place has no opening hours at all on the day of the trip. Only the scheduling preview reports it.</summary>
+    public const string ClosedThatDay = "ClosedThatDay";
     public const string ExceedsEndTime = "ExceedsEndTime";
     public const string ExceedsBudget = "ExceedsBudget";
+    public const string Unreachable = "Unreachable";
+    public const string UnknownCost = "UnknownCost";
+    public const string Accommodation = "Accommodation";
 }
 
 /// <summary>The first stop that breaks an ordered itinerary and by how much.</summary>

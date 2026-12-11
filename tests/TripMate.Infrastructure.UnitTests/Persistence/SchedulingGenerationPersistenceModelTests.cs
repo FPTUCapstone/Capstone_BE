@@ -23,6 +23,8 @@ public class SchedulingGenerationPersistenceModelTests
         request!.GetSchema().Should().Be("planning");
         request.GetTableName().Should().Be("SchedulingRequests");
         ColumnName(request, nameof(SchedulingRequest.Id)).Should().Be("request_id");
+        ColumnName(request, nameof(SchedulingRequest.AllowShorterVisits)).Should().Be("allow_shorter_visits");
+        ColumnName(request, nameof(SchedulingRequest.LunchBreak)).Should().Be("lunch_break");
         ColumnName(request, nameof(SchedulingRequest.IdempotencyKey)).Should().Be("idempotency_key");
         ColumnName(request, nameof(SchedulingRequest.GenerationOwnerId))
             .Should().Be("generation_owner_id");

@@ -115,7 +115,7 @@ public sealed class ItineraryMutationSqlServerTests
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
-    public async Task Adjust_WithAStopOutsideTheArea_ReturnsTheStopAndReasonWithoutSaving()
+    public async Task Adjust_WithAStopOutsideTheArea_SavesItWhenItFits()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();
         var seed = await SeedAsync(database);
@@ -127,11 +127,14 @@ public sealed class ItineraryMutationSqlServerTests
             Guid.NewGuid(),
             [new ItineraryStop(seed.FirstPoiId), new ItineraryStop(farPoiId)]);
 
-        result.ErrorCode.Should().Be(ItineraryErrorCodes.StopInfeasible);
-        result.ErrorMetadata["poiId"].Should().Be(farPoiId);
-        result.ErrorMetadata["reason"].Should().Be(StopInfeasibilityReasons.OutsideRadius);
+        result.IsSuccess.Should().BeTrue();
         await using var verification = database.CreateDbContext();
-        (await verification.Itineraries.CountAsync()).Should().Be(1);
+        var poiIds = await verification.ItineraryItems
+            .Where(item => item.ItineraryId == result.Value.ItineraryId)
+            .OrderBy(item => item.SequenceNo)
+            .Select(item => item.PointOfInterestId)
+            .ToListAsync();
+        poiIds.Should().Equal(seed.FirstPoiId, farPoiId);
     }
 
     [SqlServerFact]

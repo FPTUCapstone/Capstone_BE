@@ -69,6 +69,12 @@ public class SchedulingRequest : BaseEntity
 
     public RestPreference RestPreference { get; private set; }
 
+    /// <summary>The Traveler accepts shorter visits so that the chosen places fit.</summary>
+    public bool AllowShorterVisits { get; private set; }
+
+    /// <summary>The Traveler wants a lunch break in the plan.</summary>
+    public bool LunchBreak { get; private set; }
+
     public SchedulingRequestStatus Status { get; private set; }
 
     public DateTimeOffset RequestedAtUtc { get; private set; }
@@ -104,7 +110,9 @@ public class SchedulingRequest : BaseEntity
         string mandatoryPoiIdsJson,
         RestPreference restPreference,
         DateTimeOffset requestedAtUtc,
-        string? startLocationName = null)
+        string? startLocationName = null,
+        bool allowShorterVisits = false,
+        bool lunchBreak = false)
     {
         if (travelerUserId <= 0)
         {
@@ -182,6 +190,8 @@ public class SchedulingRequest : BaseEntity
             BudgetVnd = budgetVnd is decimal budget ? NormalizeDecimal(budget, 2) : null,
             MandatoryPoiIdsJson = mandatoryPoiIdsJson,
             RestPreference = restPreference,
+            AllowShorterVisits = allowShorterVisits,
+            LunchBreak = lunchBreak,
             Status = SchedulingRequestStatus.Pending,
             RequestedAtUtc = requestedAtUtc,
         };

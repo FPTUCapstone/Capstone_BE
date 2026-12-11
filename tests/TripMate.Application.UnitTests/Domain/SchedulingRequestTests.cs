@@ -365,9 +365,32 @@ public class SchedulingRequestTests
         overlong.Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public void Create_WithoutFlexibilityChoices_LeavesBothOff()
+    {
+        var request = CreateRequest();
+
+        request.AllowShorterVisits.Should().BeFalse();
+        request.LunchBreak.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Create_StoresEachFlexibilityChoice(bool allowShorterVisits, bool lunchBreak)
+    {
+        var request = CreateRequest(allowShorterVisits: allowShorterVisits, lunchBreak: lunchBreak);
+
+        request.AllowShorterVisits.Should().Be(allowShorterVisits);
+        request.LunchBreak.Should().Be(lunchBreak);
+    }
+
     private static SchedulingRequest CreateRequest(
         string mandatoryPoiIdsJson = "[]",
-        string? startLocationName = null) => SchedulingRequest.Create(
+        string? startLocationName = null,
+        bool allowShorterVisits = false,
+        bool lunchBreak = false) => SchedulingRequest.Create(
         travelerUserId: 42,
         operationKey: Guid.NewGuid(),
         requestHash: new string('a', SchedulingRequest.RequestHashLength),
@@ -386,5 +409,7 @@ public class SchedulingRequestTests
         mandatoryPoiIdsJson: mandatoryPoiIdsJson,
         restPreference: RestPreference.Auto,
         requestedAtUtc: Now,
-        startLocationName: startLocationName);
+        startLocationName: startLocationName,
+        allowShorterVisits: allowShorterVisits,
+        lunchBreak: lunchBreak);
 }
