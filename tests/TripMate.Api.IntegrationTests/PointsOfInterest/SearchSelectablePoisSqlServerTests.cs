@@ -305,6 +305,58 @@ public sealed class SearchSelectablePoisSqlServerTests
         (exactDistance < radius).Should().BeFalse("exact equality is not strictly less than");
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Search_FavoritesOnlyWithoutRadius_RanksEveryFavoriteByDistanceInSqlServer()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        await SeedSelectablePoisAsync(database);
+        long travelerId;
+        await using (var seedContext = database.CreateDbContext())
+        {
+            var traveler = seedContext.Users.Single(user => user.Email == "poi-search-sql@example.com");
+            travelerId = traveler.Id;
+            var hotels = PoiCategory.Create("Hotel", null);
+            seedContext.PoiCategories.Add(hotels);
+            await seedContext.SaveChangesAsync();
+            var hotel = CreateSelectablePoi(hotels, traveler.Id, "Favorite Hotel", 16.0002m, 108.0000m);
+            seedContext.PointsOfInterest.Add(hotel);
+            await seedContext.SaveChangesAsync();
+            var favoriteIds = seedContext.PointsOfInterest
+                .Where(poi => poi.Name == "Outside Radius" || poi.Name == "Near Bravo" || poi.Name == "Favorite Hotel")
+                .Select(poi => poi.Id)
+                .ToList();
+            seedContext.PoiFavorites.AddRange(
+                favoriteIds.Select(poiId => PoiFavorite.Create(traveler.Id, poiId, SeedTime)));
+            await seedContext.SaveChangesAsync();
+        }
+
+        await using var context = database.CreateDbContext();
+        var result = await new SearchSelectablePoisQueryHandler(context, new FixedCurrentUser(travelerId)).Handle(
+            new SearchSelectablePoisQuery(
+                null,
+                16.0000m,
+                108.0000m,
+                null,
+                1,
+                20,
+                ExcludeAccommodation: true,
+                FavoritesOnly: true),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.TotalCount.Should().Be(2);
+        result.Value.Items.Select(item => item.Name).Should().Equal("Near Bravo", "Outside Radius");
+        result.Value.HiddenFavoriteCount.Should().Be(1);
+    }
+
+    private sealed class FixedCurrentUser(long userId) : ICurrentUserService
+    {
+        public long? UserId => userId;
+
+        public string? Role => nameof(UserRole.Traveler);
+    }
+
     private static async Task SeedSelectablePoisAsync(SqlServerTestDatabase database)
     {
         await using var context = database.CreateDbContext();

@@ -65,6 +65,64 @@ public class SearchPointsOfInterestEndpointTests
             .GetProperty("name").GetString().Should().Be("Cham Museum");
     }
 
+    [Fact]
+    public async Task Get_FavoritesOnly_ReturnsOnlyTheSignedInTravelersFavorites()
+    {
+        await using var factory = new TripMateApiFactory();
+        var travelerId = await SeedAsync(factory);
+        var otherTravelerId = await factory.WithDbContextAsync(async context =>
+        {
+            var other = new User
+            {
+                Email = $"{Guid.NewGuid():N}@example.com",
+                FullName = "Other traveler",
+                Role = UserRole.Traveler,
+                Status = AccountStatus.Active,
+                CreatedAtUtc = SeedTime,
+                UpdatedAtUtc = SeedTime,
+            };
+            context.Users.Add(other);
+            await context.SaveChangesAsync();
+            var poiId = context.PointsOfInterest.Single(poi => poi.Name == "Cham Museum").Id;
+            context.PoiFavorites.Add(PoiFavorite.Create(other.Id, poiId, SeedTime));
+            await context.SaveChangesAsync();
+            return other.Id;
+        });
+
+        using var travelerClient = factory.CreateAuthenticatedClient(travelerId, UserRole.Traveler);
+        var travelerResponse = await travelerClient.GetAsync(
+            "/api/v1/points-of-interest/search?favoritesOnly=true&latitude=16.06&longitude=108.22&page=1&pageSize=20");
+
+        travelerResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var body = JsonDocument.Parse(await travelerResponse.Content.ReadAsStringAsync()))
+        {
+            body.RootElement.GetProperty("items").EnumerateArray().Should().BeEmpty();
+            body.RootElement.GetProperty("hiddenFavoriteCount").GetInt32().Should().Be(0);
+        }
+
+        using var otherClient = factory.CreateAuthenticatedClient(otherTravelerId, UserRole.Traveler);
+        var otherResponse = await otherClient.GetAsync(
+            "/api/v1/points-of-interest/search?favoritesOnly=true&latitude=16.06&longitude=108.22&page=1&pageSize=20");
+
+        otherResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var otherBody = JsonDocument.Parse(await otherResponse.Content.ReadAsStringAsync());
+        otherBody.RootElement.GetProperty("items").EnumerateArray().Single()
+            .GetProperty("name").GetString().Should().Be("Cham Museum");
+    }
+
+    [Fact]
+    public async Task Get_LocationWithoutRadius_IsRejectedUnlessFavoritesOnly()
+    {
+        await using var factory = new TripMateApiFactory();
+        var travelerId = await SeedAsync(factory);
+        using var client = factory.CreateAuthenticatedClient(travelerId, UserRole.Traveler);
+
+        var response = await client.GetAsync(
+            "/api/v1/points-of-interest/search?latitude=16.06&longitude=108.22&page=1&pageSize=20");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private static Task<long> SeedAsync(TripMateApiFactory factory) =>
         factory.WithDbContextAsync(async context =>
         {

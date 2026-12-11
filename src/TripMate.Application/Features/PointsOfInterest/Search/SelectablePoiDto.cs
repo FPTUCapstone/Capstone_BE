@@ -16,4 +16,5 @@ public sealed record SelectablePoiSearchResult(
     IReadOnlyCollection<SelectablePoiDto> Items,
     int Page,
     int PageSize,
-    int TotalCount);
+    int TotalCount,
+    int? HiddenFavoriteCount = null);
