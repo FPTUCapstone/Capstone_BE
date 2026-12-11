@@ -55,4 +55,51 @@ public class SearchSelectablePoisQueryValidatorTests
         result.Errors.Should().Contain(error =>
             error.ErrorMessage == "Latitude, longitude, and radiusKm must be supplied together.");
     }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void Validate_LocationWithoutRadius_IsOnlyAllowedForFavorites(bool favoritesOnly, bool expectedValid)
+    {
+        var result = _validator.Validate(new SearchSelectablePoisQuery(
+            null,
+            16.043m,
+            108.206m,
+            null,
+            1,
+            20,
+            FavoritesOnly: favoritesOnly));
+
+        result.IsValid.Should().Be(expectedValid);
+    }
+
+    [Fact]
+    public void Validate_FavoritesOnly_StillRejectsOutOfRangeCoordinates()
+    {
+        var result = _validator.Validate(new SearchSelectablePoisQuery(
+            null,
+            91m,
+            108.206m,
+            null,
+            1,
+            20,
+            FavoritesOnly: true));
+
+        result.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Validate_FavoritesOnly_StillRequiresLatitudeAndLongitudeTogether()
+    {
+        var result = _validator.Validate(new SearchSelectablePoisQuery(
+            null,
+            16.043m,
+            null,
+            null,
+            1,
+            20,
+            FavoritesOnly: true));
+
+        result.IsValid.Should().BeFalse();
+    }
 }
