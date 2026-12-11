@@ -433,6 +433,7 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 StatusCodes.Status404NotFound,
             TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.ScheduleNotOpen or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.BookingCutoffReached or
+                TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.OperatorBookingsSuspended or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.InsufficientCapacity or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.VoucherUsageLimitReached or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.TooManyUnpaidBookings or

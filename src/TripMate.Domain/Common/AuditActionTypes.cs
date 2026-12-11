@@ -79,8 +79,8 @@ public static class AuditActionTypes
     public const string PayoutSettlementResolved = "PAYOUT_SETTLEMENT_RESOLVED";
     // DAILY-PAYOUT-TRANSFER, Task 7A (PD-17): a reconciliation lookup found a discrepancy
     public const string PayoutReconciliationDiscrepancyDetected = "PAYOUT_RECONCILIATION_DISCREPANCY_DETECTED";
-    // DAILY-PAYOUT-TRANSFER, Task 7 (BR-189): automatic lock of a Tour Operator with unrecovered
-    // pending debt, and its Staff-only unlock.
+    // Automatic lock of a Tour Operator: overdue refund transfers (BR-217, TM-246); before TM-246,
+    // unrecovered pending debt (BR-189, retired).
     public const string TourOperatorAutoLocked = "TOUR_OPERATOR_AUTO_LOCKED";
     public const string TourOperatorUnlocked = "TOUR_OPERATOR_UNLOCKED";
     // DAILY-PAYOUT-TRANSFER, Task 4 (PD-2A): a Cancelled booking that a run excludes without

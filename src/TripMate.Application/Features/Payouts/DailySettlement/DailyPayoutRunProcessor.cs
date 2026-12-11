@@ -23,7 +23,7 @@ public enum DailyPayoutRunOutcome
 
 /// <summary>
 /// DAILY-PAYOUT-TRANSFER spec v7 (SRS rev10-6 UC-71, UC-72, UC-74; BR-141, BR-142, BR-144,
-/// BR-146, BR-160, BR-177, BR-188, BR-189, PD-9A, PD-11, PD-14, PD-15). Intended to be invoked by
+/// BR-146, BR-160, BR-177, BR-188, PD-11, PD-14, PD-15). Intended to be invoked by
 /// a background service polling at a short interval — <see cref="RunIfDueAsync"/> itself decides
 /// whether it is time, and whether today's run already happened, so polling more often than once
 /// a day is always safe (idempotent, PD-11).
@@ -55,7 +55,6 @@ public sealed class DailyPayoutRunProcessor(
 
             var batches = await CreateBatchesAsync(runDate, nowUtc, ct);
             await DispatchAsync(batches, nowUtc, ct);
-            await ApplyAutomaticLocksAsync(nowUtc, ct); // BR-189, PD-9A
 
             run.Complete(clock.UtcNow);
             await db.SaveChangesAsync(ct);
@@ -109,63 +108,6 @@ public sealed class DailyPayoutRunProcessor(
 
         return batchesByOperator.Values.ToList();
     }
-
-    /// <summary>BR-189, PD-9A: locks every Tour Operator whose oldest unrecovered debt has been
-    /// outstanding for at least 15 days, revokes every active session (BR-175), and notifies the
-    /// operator and Staff (MSG198).</summary>
-    private async Task ApplyAutomaticLocksAsync(DateTimeOffset nowUtc, CancellationToken ct)
-    {
-        var overdueOperatorIds = await reader.LoadOperatorsOverdueForAutoLockAsync(nowUtc, ct);
-        if (overdueOperatorIds.Count == 0)
-            return;
-
-        var operators = await db.Users
-            .Where(u => overdueOperatorIds.Contains(u.Id))
-            .ToListAsync(ct);
-
-        var staffIds = await db.Users.AsNoTracking()
-            .Where(u => u.Role == UserRole.Staff && u.Status == AccountStatus.Active)
-            .Select(u => u.Id)
-            .ToListAsync(ct);
-
-        foreach (var operatorUser in operators)
-        {
-            operatorUser.Lock(DailyPayoutAutoLock.UnrecoveredDebtLockReason, nowUtc);
-            await db.RevokeAllRefreshTokensForUserAsync(operatorUser.Id, nowUtc, ct);
-
-            db.AuditLogs.Add(AuditLog.CreateRecordedOutcome(
-                actorUserId: null,
-                AuditActionTypes.TourOperatorAutoLocked,
-                AuditEntityTypes.User,
-                operatorUser.Id,
-                nowUtc,
-                AuditOutcome.Success,
-                reason: DailyPayoutAutoLock.UnrecoveredDebtLockReason));
-
-            NotifyLocked(operatorUser.Id, "Tài khoản đơn vị tổ chức tour đã bị khóa",
-                "Tài khoản của bạn đã bị khóa do còn khoản nợ chưa thu hồi. Vui lòng liên hệ TripMate để được hỗ trợ.",
-                nowUtc); // MSG198 to the operator
-            foreach (var staffId in staffIds)
-                NotifyLocked(staffId, "Tour Operator account locked",
-                    $"{DailyPayoutAutoLock.UnrecoveredDebtLockReason}.", nowUtc); // MSG198 to Staff
-        }
-
-        await db.SaveChangesAsync(ct);
-    }
-
-    private void NotifyLocked(long userId, string title, string body, DateTimeOffset nowUtc) =>
-        db.Notifications.Add(new Notification
-        {
-            UserId = userId,
-            Channel = NotificationChannel.Push,
-            Type = "TourOperatorAutoLocked",
-            Title = title,
-            Body = body,
-            RelatedEntityType = AuditEntityTypes.User,
-            RelatedEntityId = userId,
-            Status = NotificationStatus.Pending,
-            CreatedAtUtc = nowUtc,
-        });
 
     /// <summary>Sends the first transfer attempt for every batch just created (PD-6, PD-7),
     /// through the same <see cref="DailyPayoutRetrySweepProcessor.AttemptAsync"/> that the hourly
