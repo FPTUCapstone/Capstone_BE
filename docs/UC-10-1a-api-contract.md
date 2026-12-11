@@ -1,6 +1,6 @@
 # UC-10 phase 1a Backend API contract — flexible trip planning and plan preview
 
-Status: **implemented on `feature/uc10-flexible-planning` (not merged yet).** Authority:
+Status: **merged to `develop` (PR #310).** Authority:
 `specs/UC-10-trip-planning-phase1-spec.md`, `plans/UC-10-trip-planning-1a-plan.md`. For Capstone_FE and
 Capstone_Mobile. JSON is camelCase and enums are strings.
 
@@ -174,12 +174,19 @@ suggested places and so end later, up to `startAtUtc + availableMinutes`. Client
 With `lunchBreak = true`, a plan that starts at or before 11:30 and whose window reaches 13:30 on the same day gets a
 lunch break:
 
-- an item with `itemKind = "Rest"`, **no place** (`poiId` null), `stayDurationMinutes = 45`;
+- an item of kind `Rest` (field name below), **no place** (`poiId` null), `stayDurationMinutes = 45`;
 - only **between two visits**, never after the last one; it starts when the previous visit ends, not before 11:00, and
   not after 13:00;
 - `recommendationReason` is `"Nghỉ ăn trưa"`. The solver's internal code is `Lunch break`, translated before the plan is
   saved or returned, like the other rest items (`Điểm nghỉ gợi ý`, `Nghỉ tự do`).
 - A food-and-drink visit that touches 11:00 to 14:00 counts as the traveler's own lunch.
+
+The field that holds the kind has a different name per response (same values, `Visit` and `Rest`):
+
+| Response | Field |
+| --- | --- |
+| `POST /api/v1/scheduling-requests` (create) | `items[].itemKind` |
+| `GET /api/v1/itineraries/{id}`, and the itinerary returned by `POST .../regenerate` and `PUT .../items` | `items[].kind` |
 
 Clients need a mapping (label and icon) for this item, and must not assume a rest item has a place. The AI explanation
 text for it may still read as generic free time.
