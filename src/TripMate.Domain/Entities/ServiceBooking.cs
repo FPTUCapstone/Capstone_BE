@@ -328,16 +328,30 @@ public sealed class ServiceBooking : BaseEntity
         return true;
     }
 
+    private bool IsPendingWindowOpen(DateTimeOffset nowUtc) =>
+        RequestSubmittedAtUtc is not null && Status == PendingConfirmation
+        && nowUtc >= RequestSubmittedAtUtc && nowUtc < ResponseDeadlineUtc;
+
     public bool TryCancel(DateTimeOffset nowUtc)
     {
-        if (RequestSubmittedAtUtc is null || Status != PendingConfirmation
-            || nowUtc < RequestSubmittedAtUtc || nowUtc >= ResponseDeadlineUtc)
-            return false;
+        if (!IsPendingWindowOpen(nowUtc)) return false;
 
         Status = Cancelled;
         CommissionAmount = 0;
         return true;
     }
+
+    /// <summary>TM-231 §12.4 D1: whether <see cref="TryCancelByTraveler"/> would succeed now.</summary>
+    public bool CanCancelByTraveler(DateTimeOffset nowUtc)
+    {
+        var now = nowUtc.ToUniversalTime();
+        return IsPendingWindowOpen(now)
+            || (RequestSubmittedAtUtc is not null && Status is AwaitingPayment or Confirmed && now < StartAtUtc);
+    }
+
+    /// <summary>TM-231 §12.4 D2: what the provider would owe back if the traveler cancelled now (0 when not cancellable).</summary>
+    public decimal RefundIfCancelledByTraveler(DateTimeOffset nowUtc) =>
+        CanCancelByTraveler(nowUtc) ? RefundOfBookingPayment(RefundPercentFor(nowUtc)) : 0m;
 
     /// <summary>
     /// TM-231 §12.4 D1–D2. Cancels on the traveler's behalf: a pending request (existing window rule), an accepted
@@ -346,21 +360,12 @@ public sealed class ServiceBooking : BaseEntity
     /// </summary>
     public bool TryCancelByTraveler(DateTimeOffset nowUtc)
     {
-        if (RequestSubmittedAtUtc is null) return false;
         var now = nowUtc.ToUniversalTime();
-        switch (Status)
-        {
-            case PendingConfirmation:
-                if (!TryCancel(now)) return false;
-                StampCancellation(CancelledByTraveler, null, now);
-                return true;
-            case AwaitingPayment or Confirmed when now < StartAtUtc:
-                StampCancellation(CancelledByTraveler, null, now);
-                ScheduleRefundOfBookingPayment(RefundPercentFor(now));
-                return true;
-            default:
-                return false;
-        }
+        if (!CanCancelByTraveler(now)) return false;
+        StampCancellation(CancelledByTraveler, null, now);
+        // Nothing was paid for a pending request, so its refund is 0 and RefundStatus stays None.
+        ScheduleRefundOfBookingPayment(RefundPercentFor(now));
+        return true;
     }
 
     /// <summary>
@@ -421,7 +426,7 @@ public sealed class ServiceBooking : BaseEntity
     /// </summary>
     private void ScheduleRefundOfBookingPayment(int percent)
     {
-        var refund = decimal.Floor((AmountPaid - RefundAmount) * percent / 100m);
+        var refund = RefundOfBookingPayment(percent);
         if (refund <= 0) return;
 
         RefundAmount += refund;
@@ -433,6 +438,9 @@ public sealed class ServiceBooking : BaseEntity
         }
         RefundStatus = RefundStatusPending;
     }
+
+    private decimal RefundOfBookingPayment(int percent) =>
+        decimal.Floor((AmountPaid - RefundAmount) * percent / 100m);
 
     public bool TryExpire(DateTimeOffset nowUtc)
     {

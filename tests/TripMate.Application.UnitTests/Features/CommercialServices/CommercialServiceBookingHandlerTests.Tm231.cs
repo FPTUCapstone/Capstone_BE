@@ -277,15 +277,17 @@ public sealed partial class CommercialServiceBookingHandlerTests
             "0905123456");
         provider.AssignAccount(providerUser);
         fixture.Database.ServiceProviders.Add(provider);
-        if (channelReady)
-        {
-            var channel = OperatorPaymentChannel.Create(ProviderUserId, Now);
-            channel.SetCredentialRefs("client-ref", "api-ref", "checksum-ref", "0123456789", "PARTNER", "970436", Now);
-            channel.MarkReady("0123456789", "PARTNER", "970436", "https://api.example.test/webhooks/payos", Now);
-            fixture.Database.OperatorPaymentChannels.Add(channel);
-        }
+        if (channelReady) fixture.Database.OperatorPaymentChannels.Add(ReadyChannel());
 
         await fixture.Database.SaveChangesAsync();
         return provider;
+    }
+
+    private static OperatorPaymentChannel ReadyChannel()
+    {
+        var channel = OperatorPaymentChannel.Create(ProviderUserId, Now);
+        channel.SetCredentialRefs("client-ref", "api-ref", "checksum-ref", "0123456789", "PARTNER", "970436", Now);
+        channel.MarkReady("0123456789", "PARTNER", "970436", "https://api.example.test/webhooks/payos", Now);
+        return channel;
     }
 }
