@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Bookings.Common;
 using TripMate.Application.Features.Traveler.Bookings.Contracts;
@@ -49,6 +50,10 @@ public sealed class QuoteTourBookingQueryHandler(
         if (!schedule.IsOpenForBooking(now))
             return Result.Failure<QuoteTourBookingResponse>(
                 TourBookingErrorCodes.ScheduleNotOpen, "This tour departure is no longer open for booking.");
+        if (await OverdueRefundTransfers.HasUnsettledAsync(dbContext, schedule.Tour.OperatorUserId, now, cancellationToken))
+            return Result.Failure<QuoteTourBookingResponse>(
+                TourBookingErrorCodes.OperatorBookingsSuspended,
+                "This tour operator is temporarily not accepting new bookings.");
 
         var participantTypes = ExpandParticipantTypes(request.ParticipantCounts);
         if (participantTypes.Count == 0)

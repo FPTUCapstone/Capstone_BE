@@ -6,6 +6,8 @@ public static class TourBookingErrorCodes
     public const string ScheduleNotFound = "tour_booking.schedule_not_found";
     public const string ScheduleNotOpen = "tour_booking.schedule_not_open";
     public const string BookingCutoffReached = "tour_booking.booking_cutoff_reached";
+    /// <summary>BR-216: the Tour Operator has an unsettled overdue refund transfer.</summary>
+    public const string OperatorBookingsSuspended = "tour_booking.operator_bookings_suspended";
     public const string DepositNotEligible = "tour_booking.deposit_not_eligible";
     public const string InsufficientCapacity = "tour_booking.insufficient_capacity";
     public const string VoucherNotFound = "tour_booking.voucher_not_found";

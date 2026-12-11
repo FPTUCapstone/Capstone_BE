@@ -288,28 +288,6 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
             .ToDictionary(g => g.Key, g => g.Sum(d => d.Amount - d.RecoveredAmount));
     }
 
-    /// <summary>BR-189: the operators whose oldest unrecovered debt (by <see cref="TourOperatorDebt.IncurredAtUtc"/>)
-    /// has been outstanding for at least 15 days as of <paramref name="nowUtc"/>, and who are not
-    /// already locked.</summary>
-    public async Task<IReadOnlyList<long>> LoadOperatorsOverdueForAutoLockAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken)
-    {
-        var cutoff = nowUtc - DailyPayoutAutoLock.UnrecoveredDebtGracePeriod;
-
-        var lockedOperatorIds = await db.Users.AsNoTracking()
-            .Where(u => u.Status == AccountStatus.Locked)
-            .Select(u => u.Id)
-            .ToListAsync(cancellationToken);
-        var locked = lockedOperatorIds.ToHashSet();
-
-        var overdue = await db.TourOperatorDebts.AsNoTracking()
-            .Where(d => d.RecoveredAmount < d.Amount && d.IncurredAtUtc <= cutoff)
-            .Select(d => d.TourOperatorUserId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-
-        return overdue.Where(id => !locked.Contains(id)).ToList();
-    }
-
     public async Task<bool> IsOperatorLockedAsync(long tourOperatorUserId, CancellationToken cancellationToken) =>
         await db.Users.AsNoTracking()
             .Where(u => u.Id == tourOperatorUserId)

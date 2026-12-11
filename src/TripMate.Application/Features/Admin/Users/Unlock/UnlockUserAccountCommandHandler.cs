@@ -10,6 +10,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Admin.UserAccounts;
 using TripMate.Application.Features.Admin.Users.Common;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 using TripMate.Application.Features.Payouts.DailySettlement;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
@@ -106,6 +107,13 @@ public sealed class UnlockUserAccountCommandHandler(
             return Result.Failure<UnlockUserAccountResponse>(
                 UserAdministrationErrorCodes.NotLocked,
                 "The user account is not locked.");
+        }
+
+        if (role == UserRole.Staff && OverdueRefundTransfers.IsLockedByOverdueTransfers(target))
+        {
+            return Result.Failure<UnlockUserAccountResponse>(
+                UserAdministrationErrorCodes.Forbidden,
+                "Only an Administrator can unlock this account.");
         }
 
         var now = dateTimeProvider.UtcNow;

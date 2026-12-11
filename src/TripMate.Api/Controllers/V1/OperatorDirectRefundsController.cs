@@ -7,6 +7,7 @@ using TripMate.Api.Common;
 using TripMate.Api.OpenApi;
 using TripMate.Application.Features.Bookings.DirectRefunds.Evidence;
 using TripMate.Application.Features.Bookings.DirectRefunds.Get;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 using TripMate.Application.Features.Bookings.DirectRefunds.Transfer;
 using TripMate.Domain.Enums;
 
@@ -27,6 +28,17 @@ public sealed class OperatorDirectRefundsController(ISender sender) : ApiControl
     {
         var result = await Sender.Send(new ListDirectRefundCasesQuery(status, pageNumber, pageSize), cancellationToken);
         Response.Headers.CacheControl = "no-store, max-age=0";
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    /// <summary>TM-246 (BR-216, BR-217): the signed-in operator's overdue refund transfers.</summary>
+    [HttpGet("overdue-summary")]
+    [ProducesResponseType(typeof(OverdueRefundTransferSummaryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetOverdueSummary(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        var result = await Sender.Send(new GetOverdueRefundTransferSummaryQuery(), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 

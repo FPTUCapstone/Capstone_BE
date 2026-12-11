@@ -20,6 +20,7 @@ using TripMate.Application.Features.Authentication.PasswordReset;
 using TripMate.Application.Features.Bookings.Common;
 using TripMate.Application.Features.Bookings.DirectRefunds.Common;
 using TripMate.Application.Features.Bookings.DirectRefunds.Deadline;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 using TripMate.Application.Features.Bookings.Refunds;
 using TripMate.Application.Features.Complaints.PartialRefundProposals;
 using TripMate.Application.Features.Itineraries.Common;
@@ -469,6 +470,11 @@ public static class DependencyInjection
         services.AddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IOptions<DirectRefundDeadlineOptions>>().Value);
         services.AddScoped<DirectRefundDeadlineProcessor>();
+        services.AddOptions<OverdueTransferLockOptions>()
+            .Bind(configuration.GetSection(OverdueTransferLockOptions.SectionName));
+        services.AddSingleton(serviceProvider =>
+            serviceProvider.GetRequiredService<IOptions<OverdueTransferLockOptions>>().Value);
+        services.AddScoped<OverdueRefundTransferLockProcessor>();
         services.AddHostedService<DirectRefundDeadlineBackgroundService>();
 
         // DAILY-PAYOUT-TRANSFER (SRS v11 UC-71 to UC-74): the simulated transfer gateway is the
