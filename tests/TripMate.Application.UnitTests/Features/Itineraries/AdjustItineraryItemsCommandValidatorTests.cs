@@ -112,6 +112,19 @@ public sealed class AdjustItineraryItemsCommandValidatorTests
         Command([5, 6]).EffectiveStops.Should().Equal(new ItineraryStop(5), new ItineraryStop(6));
     }
 
+    // UC-10 draft overflow (5.3): a typed stay is 15 to 600 minutes.
+    [Theory]
+    [InlineData(15, true)]
+    [InlineData(600, true)]
+    [InlineData(14, false)]
+    [InlineData(601, false)]
+    public void Validate_TypedStay_MustBeBetween15And600Minutes(int stayMinutes, bool expectedValid)
+    {
+        var command = Command([1, 2], [new ItineraryStop(1, StayMinutes: stayMinutes), new ItineraryStop(2)]);
+
+        _validator.Validate(command).IsValid.Should().Be(expectedValid);
+    }
+
     private static AdjustItineraryItemsCommand Command(
         long[] ids,
         ItineraryStop[]? stops = null,

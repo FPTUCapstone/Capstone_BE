@@ -111,16 +111,22 @@ public class SearchPointsOfInterestEndpointTests
     }
 
     [Fact]
-    public async Task Get_LocationWithoutRadius_IsRejectedUnlessFavoritesOnly()
+    public async Task Get_LocationWithoutRadius_IsAllowedButLatitudeNeedsLongitude()
     {
+        // UC-10 draft overflow: a location without radiusKm sorts nearest-first with no distance limit.
         await using var factory = new TripMateApiFactory();
         var travelerId = await SeedAsync(factory);
         using var client = factory.CreateAuthenticatedClient(travelerId, UserRole.Traveler);
 
         var response = await client.GetAsync(
             "/api/v1/points-of-interest/search?latitude=16.06&longitude=108.22&page=1&pageSize=20");
+        var latitudeOnly = await client.GetAsync(
+            "/api/v1/points-of-interest/search?latitude=16.06&page=1&pageSize=20");
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("items").GetArrayLength().Should().BePositive();
+        latitudeOnly.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     private static Task<long> SeedAsync(TripMateApiFactory factory) =>

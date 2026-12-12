@@ -1,5 +1,7 @@
 using FluentValidation;
 
+using TripMate.Application.Features.Itineraries.Common;
+
 namespace TripMate.Application.Features.Itineraries.AdjustItems;
 
 public sealed class AdjustItineraryItemsCommandValidator : AbstractValidator<AdjustItineraryItemsCommand>
@@ -23,6 +25,11 @@ public sealed class AdjustItineraryItemsCommandValidator : AbstractValidator<Adj
             .Must(stop => stop.TransportModeToNext is null
                 || AdjustItineraryItemsCommand.AllowedLegModes.Contains(stop.TransportModeToNext.Value))
             .WithMessage("Choose walking, motorbike, or car for each leg.")
+            .When(command => command.Stops is not null);
+        RuleForEach(command => command.Stops)
+            .Must(stop => stop.StayMinutes is null
+                or (>= ItineraryStop.MinStayMinutes and <= ItineraryStop.MaxStayMinutes))
+            .WithMessage($"Stay between {ItineraryStop.MinStayMinutes} and {ItineraryStop.MaxStayMinutes} minutes at each stop.")
             .When(command => command.Stops is not null);
         RuleFor(command => command)
             .Must(command => command.Stops is null

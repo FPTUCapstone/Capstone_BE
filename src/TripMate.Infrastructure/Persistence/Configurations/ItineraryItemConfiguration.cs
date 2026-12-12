@@ -58,6 +58,8 @@ public sealed class ItineraryItemConfiguration : IEntityTypeConfiguration<Itiner
             .HasMaxLength(ItineraryItem.FriendlyExplanationMaxLength)
             .IsUnicode()
             .IsRequired(false);
+        builder.Property(item => item.IsStayCustom).HasColumnName("is_stay_custom").IsRequired();
+        builder.Property(item => item.AddedByFill).HasColumnName("added_by_fill").IsRequired();
 
         builder.HasOne(item => item.Itinerary)
             .WithMany(itinerary => itinerary.Items)

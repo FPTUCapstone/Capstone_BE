@@ -25,6 +25,8 @@ public class SchedulingGenerationPersistenceModelTests
         ColumnName(request, nameof(SchedulingRequest.Id)).Should().Be("request_id");
         ColumnName(request, nameof(SchedulingRequest.AllowShorterVisits)).Should().Be("allow_shorter_visits");
         ColumnName(request, nameof(SchedulingRequest.LunchBreak)).Should().Be("lunch_break");
+        ColumnName(request, nameof(SchedulingRequest.FillDismissedPoiIdsJson))
+            .Should().Be("fill_dismissed_poi_ids_json");
         ColumnName(request, nameof(SchedulingRequest.IdempotencyKey)).Should().Be("idempotency_key");
         ColumnName(request, nameof(SchedulingRequest.GenerationOwnerId))
             .Should().Be("generation_owner_id");
@@ -66,6 +68,8 @@ public class SchedulingGenerationPersistenceModelTests
         item!.GetSchema().Should().Be("planning");
         item.GetTableName().Should().Be("ItineraryItems");
         ColumnName(item, nameof(ItineraryItem.Kind)).Should().Be("item_kind");
+        ColumnName(item, nameof(ItineraryItem.IsStayCustom)).Should().Be("is_stay_custom");
+        ColumnName(item, nameof(ItineraryItem.AddedByFill)).Should().Be("added_by_fill");
         item.FindProperty(nameof(ItineraryItem.Kind))!.GetProviderClrType().Should().Be(typeof(string));
         // Nullable to match planning.ItineraryItems.planned_arrival (DATETIME2 NULL); the
         // provider type follows the nullable CLR shape while the store type stays DATETIME2.

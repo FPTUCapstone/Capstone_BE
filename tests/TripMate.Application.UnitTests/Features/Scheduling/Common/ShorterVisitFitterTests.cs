@@ -146,6 +146,7 @@ public sealed class ShorterVisitFitterTests
             MiniRouting = new MiniRoutingOptions(),
             Csp = new CspOptions { Mode = ObjectiveMode.WeightedUtility },
             DiversityCaps = new DiversityCapOptions(),
+            FillCorridorKm = 3d,
         };
 
         var trial = configured.ForTrialRuns();

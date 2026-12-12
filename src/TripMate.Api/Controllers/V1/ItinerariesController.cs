@@ -276,7 +276,7 @@ public sealed class ItinerariesController(
                 currentUserService.UserId.Value,
                 idempotencyKey,
                 request.Stops?.Select(stop => stop.PoiId).ToArray() ?? request.OrderedVisitPoiIds ?? [],
-                request.Stops?.Select(stop => new ItineraryStop(stop.PoiId, stop.TransportModeToNext)).ToArray(),
+                request.Stops?.Select(stop => new ItineraryStop(stop.PoiId, stop.TransportModeToNext, stop.StayMinutes)).ToArray(),
                 request.RemovedStops?.Select(stop => new RemovedItineraryStop(stop.PoiId, stop.Reason)).ToArray(),
                 request.RequireCurrentVersion),
             cancellationToken);
