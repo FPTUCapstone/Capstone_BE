@@ -54,6 +54,19 @@ public class ItineraryItem : BaseEntity
 
     public string? FriendlyExplanation { get; private set; }
 
+    /// <summary>The Traveler typed <see cref="StayDurationMinutes"/> for this stop; it is never shortened.</summary>
+    public bool IsStayCustom { get; private set; }
+
+    /// <summary>The system added this place to fill spare time (shown as "New" on a draft).</summary>
+    public bool AddedByFill { get; private set; }
+
+    /// <summary>Records how this stop came to be in the plan (UC-10 draft overflow).</summary>
+    public void MarkOrigin(bool isStayCustom, bool addedByFill)
+    {
+        IsStayCustom = isStayCustom;
+        AddedByFill = addedByFill;
+    }
+
     public static ItineraryItem CreateVisit(
         int sequenceNo,
         long pointOfInterestId,
@@ -157,6 +170,8 @@ public class ItineraryItem : BaseEntity
         EstimatedCost = EstimatedCost,
         RecommendationReason = RecommendationReason,
         FriendlyExplanation = FriendlyExplanation,
+        IsStayCustom = IsStayCustom,
+        AddedByFill = AddedByFill,
     };
 
     internal void AttachTo(Itinerary itinerary)

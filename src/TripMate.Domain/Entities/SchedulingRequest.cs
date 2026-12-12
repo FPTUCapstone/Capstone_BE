@@ -75,6 +75,9 @@ public class SchedulingRequest : BaseEntity
     /// <summary>The Traveler wants a lunch break in the plan.</summary>
     public bool LunchBreak { get; private set; }
 
+    /// <summary>Places the system added to fill spare time and the Traveler removed; never added again.</summary>
+    public string? FillDismissedPoiIdsJson { get; private set; }
+
     public SchedulingRequestStatus Status { get; private set; }
 
     public DateTimeOffset RequestedAtUtc { get; private set; }
@@ -288,6 +291,23 @@ public class SchedulingRequest : BaseEntity
         if (remaining.Length != current.Length)
         {
             MandatoryPoiIdsJson = System.Text.Json.JsonSerializer.Serialize(remaining);
+        }
+    }
+
+    public IReadOnlyCollection<long> FillDismissedPoiIds() =>
+        string.IsNullOrWhiteSpace(FillDismissedPoiIdsJson)
+            ? []
+            : System.Text.Json.JsonSerializer.Deserialize<long[]>(FillDismissedPoiIdsJson) ?? [];
+
+    /// <summary>Remembers added places the Traveler removed, so that filling spare time skips them.</summary>
+    public void DismissFillPois(IEnumerable<long> poiIds)
+    {
+        ArgumentNullException.ThrowIfNull(poiIds);
+        var current = FillDismissedPoiIds();
+        var merged = current.Concat(poiIds).Distinct().Order().ToArray();
+        if (merged.Length != current.Count)
+        {
+            FillDismissedPoiIdsJson = System.Text.Json.JsonSerializer.Serialize(merged);
         }
     }
 

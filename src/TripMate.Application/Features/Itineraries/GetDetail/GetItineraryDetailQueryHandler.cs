@@ -122,6 +122,7 @@ public sealed class GetItineraryDetailQueryHandler(
             BudgetVnd = request.BudgetVnd,
             InitialLeg = ItineraryBoundaryLegDto.From(itinerary.InitialBoundaryLeg, request.TransportMode),
             ReturnLeg = ItineraryBoundaryLegDto.From(itinerary.ReturnBoundaryLeg, request.TransportMode),
+            Overflow = ItineraryOverflowDto.From(itinerary, request),
         };
     }
 
@@ -148,7 +149,7 @@ public sealed class GetItineraryDetailQueryHandler(
                 item.StayDurationMinutes,
                 item.EstimatedCost,
                 item.IsMandatory,
-                item.RecommendationReason,
+                StopReasons.ForTraveler(item.Kind, item.RecommendationReason),
                 item.FriendlyExplanation,
                 item.PointOfInterest is not null
                     && item.PointOfInterest.Status != PointOfInterestStatus.Active,
@@ -158,8 +159,12 @@ public sealed class GetItineraryDetailQueryHandler(
                 index == 0 ? null : orderedItems[index - 1].TravelDistanceToNextMeters,
                 index == 0 ? null : orderedItems[index - 1].TransportModeToNext,
                 item.PointOfInterest?.Address,
-                item.PointOfInterest is not null
-                    && item.StayDurationMinutes < item.PointOfInterest.AverageVisitDurationMinutes))
+                // A stay the traveler typed is their choice, not a compression.
+                !item.IsStayCustom
+                    && item.PointOfInterest is not null
+                    && item.StayDurationMinutes < item.PointOfInterest.AverageVisitDurationMinutes,
+                item.IsStayCustom,
+                item.AddedByFill))
             .ToArray();
 
         return new ItineraryDetailResponse(

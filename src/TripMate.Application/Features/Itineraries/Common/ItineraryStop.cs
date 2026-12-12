@@ -4,9 +4,14 @@ namespace TripMate.Application.Features.Itineraries.Common;
 
 /// <summary>
 /// A visit the traveler wants in the itinerary, in order. <paramref name="TransportModeToNext"/> overrides the
-/// trip transport mode for the leg to the next stop; null keeps the trip mode.
+/// trip transport mode for the leg to the next stop; null keeps the trip mode. <paramref name="StayMinutes"/> is the
+/// stay the traveler typed for this stop (never shortened); null keeps the place's usual stay.
 /// </summary>
-public sealed record ItineraryStop(long PoiId, TransportMode? TransportModeToNext = null);
+public sealed record ItineraryStop(long PoiId, TransportMode? TransportModeToNext = null, int? StayMinutes = null)
+{
+    public const int MinStayMinutes = 15;
+    public const int MaxStayMinutes = 600;
+}
 
 /// <summary>Why a stop does not fit the itinerary.</summary>
 public static class StopInfeasibilityReasons

@@ -71,7 +71,8 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         var currentStops = visits
             .Select((item, index) => new ItineraryStop(
                 item.PointOfInterestId!.Value,
-                index < visits.Length - 1 ? item.TransportModeToNext : null))
+                index < visits.Length - 1 ? item.TransportModeToNext : null,
+                item.IsStayCustom ? item.StayDurationMinutes : null))
             .ToArray();
 
         var anchorResult = ResolveAnchor(query, items, visits);
