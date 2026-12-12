@@ -149,7 +149,7 @@ public sealed class GetItineraryDetailQueryHandler(
                 item.StayDurationMinutes,
                 item.EstimatedCost,
                 item.IsMandatory,
-                item.RecommendationReason,
+                StopReasons.ForTraveler(item.Kind, item.RecommendationReason),
                 item.FriendlyExplanation,
                 item.PointOfInterest is not null
                     && item.PointOfInterest.Status != PointOfInterestStatus.Active,

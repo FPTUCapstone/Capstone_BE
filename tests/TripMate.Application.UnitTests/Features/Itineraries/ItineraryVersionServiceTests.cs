@@ -904,11 +904,11 @@ public sealed class ItineraryVersionServiceTests
         result.IsSuccess.Should().BeTrue();
         var mandatoryItem = result.Value.Items.Single(item => item.PointOfInterestId == mandatoryPoi.Id);
         mandatoryItem.IsMandatory.Should().BeTrue();
-        mandatoryItem.RecommendationReason.Should().Be("Mandatory location");
+        mandatoryItem.RecommendationReason.Should().Be("Điểm bạn đã chọn");
         var optionalItem = result.Value.Items.Single(item => item.PointOfInterestId == optionalPoi.Id);
         optionalItem.IsMandatory.Should().BeFalse();
-        optionalItem.RecommendationReason.Should().NotBe("Mandatory location");
-        optionalItem.RecommendationReason.Should().Be("Suggested nearby location");
+        optionalItem.RecommendationReason.Should().NotBe("Điểm bạn đã chọn");
+        optionalItem.RecommendationReason.Should().Be("Vừa thời gian chuyến đi");
     }
 
     [Fact]

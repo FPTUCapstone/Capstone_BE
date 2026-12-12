@@ -16,7 +16,7 @@ public static class GeneratedItineraryItemMapper
                 item.PlannedArrivalUtc,
                 item.PlannedDepartureUtc,
                 // Saved in the wording travelers read; the plan keeps the solver's code.
-                RestStopReasons.ForTraveler(item.Kind, item.RecommendationReason)!,
+                StopReasons.ForTraveler(item.Kind, item.RecommendationReason)!,
                 item.TravelDurationToNextMinutes,
                 travelDistanceToNextMeters: item.TravelDistanceToNextMeters,
                 transportModeToNext: item.TransportModeToNext)
@@ -27,7 +27,7 @@ public static class GeneratedItineraryItemMapper
                 item.PlannedDepartureUtc,
                 isMandatory,
                 item.EstimatedCost,
-                item.RecommendationReason,
+                StopReasons.ForTraveler(item.Kind, item.RecommendationReason),
                 item.TravelDurationToNextMinutes,
                 travelDistanceToNextMeters: item.TravelDistanceToNextMeters,
                 transportModeToNext: item.TransportModeToNext);

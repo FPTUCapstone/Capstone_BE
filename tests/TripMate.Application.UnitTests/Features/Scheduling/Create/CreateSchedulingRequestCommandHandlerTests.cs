@@ -3021,6 +3021,49 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         (await dbContext.Itineraries.CountAsync()).Should().Be(0);
     }
 
+    /// <summary>A fixed-order plan labels a visit with an English code; neither the response nor the saved row shows it.</summary>
+    [Fact]
+    public async Task Handle_LexicographicPlan_ReturnsAndPersistsAVietnameseVisitReason()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var mandatoryPoi = await SeedSelectablePoiAsync(dbContext);
+        // With the time-of-day pass off, the reason the fixed-order scheduler wrote is the one that leaves the handler.
+        var handler = CreateHandler(
+            dbContext,
+            generationOptions: new SchedulingGenerationOptions { SolverMode = SchedulingSolverMode.Csp },
+            timeOfDayOptions: new TimeOfDayOptions { Enabled = false });
+
+        var result = await handler.Handle(
+            CreateCommand(Guid.NewGuid()) with { MandatoryPoiIds = [mandatoryPoi.Id] },
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Items.Single(item => item.PoiId == mandatoryPoi.Id).RecommendationReason
+            .Should().Be("Điểm bạn đã chọn");
+        (await dbContext.ItineraryItems.SingleAsync(item => item.PointOfInterestId == mandatoryPoi.Id))
+            .RecommendationReason.Should().Be("Điểm bạn đã chọn");
+    }
+
+    /// <summary>Rows saved before the fix still hold the English code; a replay reads them in Vietnamese.</summary>
+    [Fact]
+    public async Task Handle_ReplayOfARowSavedInEnglish_ReturnsAVietnameseVisitReason()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var mandatoryPoi = await SeedSelectablePoiAsync(dbContext);
+        var handler = CreateHandler(dbContext);
+        var command = CreateCommand(Guid.NewGuid()) with { MandatoryPoiIds = [mandatoryPoi.Id] };
+        await handler.Handle(command, CancellationToken.None);
+        var saved = await dbContext.ItineraryItems.SingleAsync(item => item.PointOfInterestId == mandatoryPoi.Id);
+        dbContext.Entry(saved).Property(item => item.RecommendationReason).CurrentValue = "Mandatory location";
+        await dbContext.SaveChangesAsync();
+
+        var replayed = await handler.Handle(command, CancellationToken.None);
+
+        replayed.IsSuccess.Should().BeTrue();
+        replayed.Value.Items.Single(item => item.PoiId == mandatoryPoi.Id).RecommendationReason
+            .Should().Be("Điểm bạn đã chọn");
+    }
+
     /// <summary>ADR-002 (G2): the response and the saved itinerary say how the schedule was produced; a replay says the same.</summary>
     [Fact]
     public async Task Handle_CspMode_ReturnsAndPersistsTheScheduleProvenance()
@@ -3462,7 +3505,8 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         WeightedRequestInputsFactory? weightedInputsFactory = null,
         IShadowSchedulingRunner? shadowRunner = null,
         ShadowOptions? shadowOptions = null,
-        IItineraryExplanationQueue? explanationQueue = null)
+        IItineraryExplanationQueue? explanationQueue = null,
+        TimeOfDayOptions? timeOfDayOptions = null)
     {
         return new(
             dbContext,
@@ -3480,6 +3524,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             explanationLogger,
             generateRateLimiter,
             reservationOptions,
+            timeOfDayOptions: timeOfDayOptions,
             weightedInputsFactory: weightedInputsFactory,
             shadowRunner: shadowRunner,
             shadowOptions: shadowOptions,
