@@ -269,6 +269,19 @@ try
                     Window = PublicWeatherRateLimiter.Window,
                     QueueLimit = 0,
                 }));
+        // A signed-in user gets their own window, so people behind one shared address (NAT, the web
+        // proxy) are not throttled together; guests share the per-address window.
+        options.AddPolicy(PublicExternalReviewsRateLimiter.PolicyName, context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                context.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } userId
+                    ? $"user:{userId}"
+                    : $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = PublicExternalReviewsRateLimiter.PermitLimit,
+                    Window = PublicExternalReviewsRateLimiter.Window,
+                    QueueLimit = 0,
+                }));
         options.OnRejected = static async (context, cancellationToken) =>
         {
             // The 429 payload matches the documented ProblemDetails contract and carries no

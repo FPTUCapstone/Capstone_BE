@@ -61,6 +61,21 @@ Indoor/Outdoor are imported; no photos, ratings, reviews or place ids. The scrip
 `indoor_outdoor_reviewed_at_utc` for these rows only and refuses to run before
 `20261028_uc14_tomorrow_weather.sql`. Apply it after the 2026-10-15 seed; rerunning updates the same rows.
 
+## POI detail enrichment
+
+`20261212_seed_poi_detail_enrichment.sql` fills the public POI detail page for the 41 curated POIs of the
+2026-09-14, 2026-10-15, 2026-10-16 and 2026-11-08 seeds, which were imported without text or photos.
+It only fills gaps: a Vietnamese description when the POI has none (or only UAT placeholder text),
+Wikimedia Commons photos when the POI has no photo, and existing tags when the POI has no tag. Admin
+edits are never overwritten and no tag is created. Descriptions are written for TripMate; nothing is
+copied from Tripadvisor, Google or Wikipedia. Each photo is a free-licence Commons thumbnail checked
+to show the place, with author and licence in the caption (the web shows it under the gallery).
+It also fills empty `phone_number` / `website_url` of nine POIs from OpenStreetMap (ODbL) and the
+existing restaurant source; that part needs `migrations/20261212_add_poi_contact.sql` and is skipped
+with a message without it.
+`@DryRun = 1` (the default) prints the counts and rolls back; set it to `0` to apply. Apply it after
+the four POI seeds above (`sqlcmd -I -f 65001`); a second run changes nothing.
+
 ## UC-26 tour detail fixtures
 
 `20261017_seed_uc26_view_tour_details_development.sql` is a manual, **development/UAT-only**
