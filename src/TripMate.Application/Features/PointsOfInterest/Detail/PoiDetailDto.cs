@@ -36,4 +36,5 @@ public sealed record PoiDetailDto(
     DateTimeOffset UpdatedAtUtc,
     bool IsVerified = false,
     string? PhoneNumber = null,
-    string? WebsiteUrl = null);
+    string? WebsiteUrl = null,
+    string? VisitTips = null);

@@ -48,6 +48,23 @@ before raising `DailyCallBudget`.
 - Admin edit POI: "Thông tin liên hệ" card saved on its own; the main draft is kept and the next main save
   uses the new version token.
 
+## Visit tips (follow-up, stacked on this branch)
+
+Comparison with a similar Da Nang places site showed the TripMate detail page already has opening hours,
+"open now", visit duration and estimated cost; what it lacked was practical advice per place.
+
+- Schema: `catalog.POIs.visit_tips NVARCHAR(1000) NULL` (`migrations/20261212_add_poi_visit_tips.sql`,
+  rerunnable, backward compatible). Deploy order unchanged: migrations → seeds → BE → FE.
+- `GET /api/v1/pois/{id}` and `GET /api/v1/admin/pois/{id}`: new optional `visitTips` (string or null,
+  line breaks as `
+`).
+- `PUT /api/v1/admin/pois/{id}/visit-tips` body `{ visitTips, expectedUpdatedAtUtc }`, Staff/Administrator,
+  same errors and audit rules as `/contact`. Text is trimmed per line, CRLF becomes LF, at most one blank
+  line in a row, no other control characters, ≤ 1000 chars; blank clears it.
+- Seed `seeds/20261212_seed_poi_visit_tips.sql`: 20 attractions, fill-only, `@DryRun = 1` by default.
+- Web: "Mẹo tham quan" block on the detail page (hidden when empty); admin edit POI card saved on its own.
+  The opening-hours card no longer shows a POI without hours as closed all week.
+
 ## Not done
 
 - Mobile app screens were not changed (`NOT_VERIFIED` whether they need the contact card or the credit list).

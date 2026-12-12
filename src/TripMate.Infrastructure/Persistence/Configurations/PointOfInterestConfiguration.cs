@@ -61,6 +61,9 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
         builder.Property(poi => poi.WebsiteUrl)
             .HasColumnName("website_url")
             .HasMaxLength(PointOfInterest.WebsiteUrlMaxLength);
+        builder.Property(poi => poi.VisitTips)
+            .HasColumnName("visit_tips")
+            .HasMaxLength(PointOfInterest.VisitTipsMaxLength);
         builder.Property(poi => poi.VerifiedAtUtc)
             .HasColumnName("verified_at")
             .AsUtcDateTime2();

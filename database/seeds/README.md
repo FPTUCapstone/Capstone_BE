@@ -76,6 +76,11 @@ with a message without it.
 `@DryRun = 1` (the default) prints the counts and rolls back; set it to `0` to apply. Apply it after
 the four POI seeds above (`sqlcmd -I -f 65001`); a second run changes nothing.
 
+`20261212_seed_poi_visit_tips.sql` fills empty `visit_tips` of 20 curated attractions with short,
+practical advice written for TripMate (best time, what to bring, getting around). No price or opening
+time is stated there, and restaurants are left empty. It needs `migrations/20261212_add_poi_visit_tips.sql`
+and changes nothing without it. Same `@DryRun` and fill-only rules as above; a second run changes nothing.
+
 ## UC-26 tour detail fixtures
 
 `20261017_seed_uc26_view_tour_details_development.sql` is a manual, **development/UAT-only**
