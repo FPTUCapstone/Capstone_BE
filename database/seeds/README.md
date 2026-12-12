@@ -76,6 +76,12 @@ with a message without it.
 `@DryRun = 1` (the default) prints the counts and rolls back; set it to `0` to apply. Apply it after
 the four POI seeds above (`sqlcmd -I -f 65001`); a second run changes nothing.
 
+`20261213_seed_poi_tripadvisor_links.sql` links 24 more of those POIs to their Tripadvisor listing
+(`tripadvisor_location_id` only), so the public review block shows for 35 of the 41 POIs. Ids come from
+the public listing URL (`-d<number>-`), checked by name and address; the header lists the POIs left
+unlinked and why. Fill-only: a POI that already has an id keeps it, and an id already used by another
+POI is skipped with a message. `@DryRun = 1` by default; a second run changes nothing.
+
 ## UC-26 tour detail fixtures
 
 `20261017_seed_uc26_view_tour_details_development.sql` is a manual, **development/UAT-only**

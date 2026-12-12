@@ -21,6 +21,24 @@ contact. The Tripadvisor block was shown to signed-in Travelers only.
 | 6 | Contact data: OpenStreetMap tags (ODbL) of the same-named object at the POI, plus `madamelan.vn` from the existing seed source. Every website answered HTTP 200 on 2026-12-12; failing links were dropped. | Open licence that allows storage. |
 | 7 | `GET /api/v1/pois/{id}/external-reviews` is public (`AllowAnonymous`); translation stays Traveler-only. Review 2 D6 itself only puts Tripadvisor behind `Tripadvisor__Enabled`; the Traveler-only access came from the Review 2 implementation (`[Authorize(Roles = Traveler)]` on `develop` `d65afdd7`). | Confirmed by the team member on 2026-12-12 ("Review TripAdvisor cho mọi người"). |
 
+## More Tripadvisor links (2026-12-13)
+
+Only 11 of the 41 curated POIs had a `tripadvisor_location_id`, so the review block stayed hidden on most
+detail pages. `seeds/20261213_seed_poi_tripadvisor_links.sql` links 24 more (35 of 41). Ids are taken from
+the public listing URL and checked by name and address; only the id is stored. Left unlinked: Am Phu Cave
+(part of the Marble Mountains listing), Bảo tàng Hồ Chí Minh (same complex and listing as Military Zone 5
+Museum), Sơn Trà Tịnh Viên, Bãi tắm Liên Chiểu, Bánh Xèo 76 (no listing), Suoi Luong (operator listing
+only). Each id should be re-checked with a Terra location details call once a key is at hand (`NOT_VERIFIED`).
+
+Data issue found: "Bảo tàng Hồ Chí Minh" (3 Duy Tân) and "Military Zone 5 Museum" (01 Duy Tan, coordinates
+about 1.8 km south) describe the same museum complex. Not changed here; merging or deactivating one is a
+master-data decision.
+
+Quota effect: the first view of a POI in a cache window costs 2 billed units (ratings + reviews). With 35
+linked POIs and the 12-hour cache the worst case is about 140 units a day, above the default
+`Tripadvisor:DailyCallBudget` of 40. When the budget runs out the block is hidden, not broken. Raise
+`DailyCallBudget` in the hosting settings once the contract limit is known.
+
 ## Tripadvisor quota with public reviews
 
 Unchanged protections: per-location cache (`Tripadvisor:CacheMinutes`, default 720) and the daily budget
@@ -73,3 +91,4 @@ address depends on the hosting forwarded-headers setup (`NOT_VERIFIED`).
 
 - Mobile app screens were not changed (`NOT_VERIFIED` whether they need the contact card or the credit list).
 - 20 POIs still have no photo: no correct free-licence photo was found.
+- 6 POIs have no Tripadvisor link (listed above).
