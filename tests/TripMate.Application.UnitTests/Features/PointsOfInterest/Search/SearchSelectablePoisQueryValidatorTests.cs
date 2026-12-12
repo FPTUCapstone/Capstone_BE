@@ -53,13 +53,14 @@ public class SearchSelectablePoisQueryValidatorTests
 
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(error =>
-            error.ErrorMessage == "Latitude, longitude, and radiusKm must be supplied together.");
+            error.ErrorMessage == "Latitude and longitude must be supplied together, and radiusKm needs both.");
     }
 
+    // UC-10 draft overflow (5.7): the mandatory-places search ranks the nearest first without a radius.
     [Theory]
     [InlineData(true, true)]
-    [InlineData(false, false)]
-    public void Validate_LocationWithoutRadius_IsOnlyAllowedForFavorites(bool favoritesOnly, bool expectedValid)
+    [InlineData(false, true)]
+    public void Validate_LocationWithoutRadius_IsAllowed(bool favoritesOnly, bool expectedValid)
     {
         var result = _validator.Validate(new SearchSelectablePoisQuery(
             null,
@@ -71,6 +72,20 @@ public class SearchSelectablePoisQueryValidatorTests
             FavoritesOnly: favoritesOnly));
 
         result.IsValid.Should().Be(expectedValid);
+    }
+
+    [Fact]
+    public void Validate_RadiusWithoutLocation_ReturnsValidationFailure()
+    {
+        var result = _validator.Validate(new SearchSelectablePoisQuery(
+            "Cham",
+            null,
+            null,
+            10,
+            1,
+            20));
+
+        result.IsValid.Should().BeFalse();
     }
 
     [Fact]

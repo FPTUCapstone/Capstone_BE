@@ -69,6 +69,9 @@ public sealed class ItineraryVersionService(
             lastSuggestedVersions.Remove(mandatoryId);
         }
 
+        // UC-10 draft overflow (5.3): a stay the traveler typed is kept when regenerating.
+        var customStays = await LoadCustomStaysAsync(source.Id, cancellationToken);
+
         var endPoi = request.EndPointOfInterestId.HasValue
             ? pois.SingleOrDefault(poi => poi.Id == request.EndPointOfInterestId.Value)
             : null;
@@ -127,6 +130,8 @@ public sealed class ItineraryVersionService(
         {
             candidates = NormalizeEffectiveDesirabilityScores(candidates);
         }
+
+        candidates = WithStays(candidates, customStays);
 
         var end = endPoi is null
             ? new RoutePoint(request.StartLatitude, request.StartLongitude)
@@ -208,12 +213,38 @@ public sealed class ItineraryVersionService(
         plan.Value.Provenance?.ApplyTo(successor);
         foreach (var item in plan.Value.Items)
         {
-            successor.AddItem(GeneratedItineraryItemMapper.ToEntity(item, item.IsMandatory));
+            successor.AddItem(GeneratedItineraryItemMapper.ToEntity(
+                item with { IsStayCustom = IsCustomStay(item, customStays) },
+                item.IsMandatory));
         }
 
         dbContext.Itineraries.Add(successor);
         return Result.Success(successor);
     }
+
+    private async Task<Dictionary<long, int>> LoadCustomStaysAsync(long itineraryId, CancellationToken cancellationToken) =>
+        await dbContext.Itineraries
+            .AsNoTracking()
+            .Where(itinerary => itinerary.Id == itineraryId)
+            .SelectMany(itinerary => itinerary.Items)
+            .Where(item => item.Kind == ItineraryItemKind.Visit && item.IsStayCustom && item.PointOfInterestId != null)
+            .ToDictionaryAsync(item => item.PointOfInterestId!.Value, item => item.StayDurationMinutes, cancellationToken);
+
+    private static IReadOnlyList<GenerationCandidate> WithStays(
+        IReadOnlyList<GenerationCandidate> candidates,
+        IReadOnlyDictionary<long, int> stays) =>
+        stays.Count == 0
+            ? candidates
+            : candidates
+                .Select(candidate => stays.TryGetValue(candidate.Id, out var minutes)
+                    ? candidate with { VisitDurationMinutes = minutes }
+                    : candidate)
+                .ToArray();
+
+    private static bool IsCustomStay(GeneratedItineraryItem item, IReadOnlyDictionary<long, int> stays) =>
+        item.Kind == ItineraryItemKind.Visit
+        && item.PointOfInterestId is { } poiId
+        && stays.ContainsKey(poiId);
 
     /// <summary>The rule-only score regenerate used before it had a ranking; kept for callers without one.</summary>
     private static GenerationCandidate ToRuleScoredCandidate(
@@ -260,14 +291,14 @@ public sealed class ItineraryVersionService(
             if (evaluation.Infeasibility is
                 { Reason: StopInfeasibilityReasons.ExceedsEndTime, OverflowMinutes: { } overflowMinutes })
             {
-                // Extend by exactly the minutes the traveler confirmed; elastic compression still applies.
+                // Extend by exactly the minutes needed, up to midnight; elastic compression still applies.
                 var relaxedEvaluations = await EvaluateStopVariantsAsync(
                     request,
                     [stops],
                     cancellationToken,
                     availableMinutesOverride: Math.Min(
                         request.AvailableMinutes + overflowMinutes,
-                        MaxExtendedMinutes(request)));
+                        LatestReturnMinutes(request)));
 
                 if (relaxedEvaluations.IsSuccess && relaxedEvaluations.Value[0].Plan is not null)
                 {
@@ -294,6 +325,48 @@ public sealed class ItineraryVersionService(
         var mandatoryIds = JsonSerializer.Deserialize<long[]>(request.MandatoryPoiIdsJson) ?? [];
         var plan = evaluation.Plan;
 
+        // UC-10 draft overflow (5.4): an added ("New") place the traveler removed is never added again, and the
+        // places still marked New stay so. Spare time is filled only after an edit that freed time: a shorter stay or
+        // a removed place of the traveler's own. Removing a New place frees time too, but never refills it.
+        var sourceVisits = await dbContext.Itineraries
+            .AsNoTracking()
+            .Where(itinerary => itinerary.Id == source.Id)
+            .SelectMany(itinerary => itinerary.Items)
+            .Where(item => item.Kind == ItineraryItemKind.Visit && item.PointOfInterestId != null)
+            .Select(item => new { PoiId = item.PointOfInterestId!.Value, item.StayDurationMinutes, item.AddedByFill })
+            .ToListAsync(cancellationToken);
+        var stopIds = stops.Select(stop => stop.PoiId).ToHashSet();
+        var fillIds = sourceVisits
+            .Where(visit => visit.AddedByFill && stopIds.Contains(visit.PoiId))
+            .Select(visit => visit.PoiId)
+            .ToHashSet();
+        var removedFillIds = sourceVisits
+            .Where(visit => visit.AddedByFill && !stopIds.Contains(visit.PoiId))
+            .Select(visit => visit.PoiId)
+            .ToArray();
+        if (removedFillIds.Length > 0)
+        {
+            request.DismissFillPois(removedFillIds);
+        }
+
+        var freedTime = sourceVisits.Any(visit => !visit.AddedByFill && !stopIds.Contains(visit.PoiId))
+            || stops.Any(stop => stop.StayMinutes is { } minutes
+                && sourceVisits.Any(visit => visit.PoiId == stop.PoiId && minutes < visit.StayDurationMinutes));
+        if (freedTime)
+        {
+            // A place removed in this edit is never added back by the fill.
+            var removedIds = sourceVisits
+                .Where(visit => !stopIds.Contains(visit.PoiId))
+                .Select(visit => visit.PoiId)
+                .ToArray();
+            var filled = await FillSpareTimeAsync(request, stops, plan, removedIds, cancellationToken);
+            if (filled is not null)
+            {
+                plan = filled.Plan;
+                fillIds.UnionWith(filled.AddedPoiIds);
+            }
+        }
+
         var title = source.Title ?? $"Generated itinerary - {request.StartAtUtc:dd MMM yyyy}";
         if (title.Length > Itinerary.TitleMaxLength)
         {
@@ -311,7 +384,12 @@ public sealed class ItineraryVersionService(
         foreach (var item in plan.Items)
         {
             successor.AddItem(GeneratedItineraryItemMapper.ToEntity(
-                item,
+                item with
+                {
+                    AddedByFill = item.Kind == ItineraryItemKind.Visit
+                        && item.PointOfInterestId is { } fillId
+                        && fillIds.Contains(fillId),
+                },
                 item.PointOfInterestId is { } poiId && mandatoryIds.Contains(poiId)));
         }
 
@@ -319,6 +397,100 @@ public sealed class ItineraryVersionService(
         return Result.Success(successor);
     }
 
+    /// <summary>
+    /// UC-10 draft overflow (5.4, 5.5): adds places along the route while at least an hour is left before the end of
+    /// the traveler's window. Null when there is not enough spare time or nothing fits.
+    /// </summary>
+    internal async Task<FillResult?> FillSpareTimeAsync(
+        SchedulingRequest request,
+        IReadOnlyList<ItineraryStop> stops,
+        GeneratedItineraryPlan plan,
+        IReadOnlyCollection<long> removedPoiIds,
+        CancellationToken cancellationToken)
+    {
+        var windowEnd = request.StartAtUtc.AddMinutes(request.AvailableMinutes);
+        if ((windowEnd - plan.EndAtUtc).TotalMinutes < SpareTimeFill.MinSpareMinutes
+            || stops.Count >= AdjustItems.AdjustItineraryItemsCommand.MaxStops)
+        {
+            return null;
+        }
+
+        var mandatoryIds = JsonSerializer.Deserialize<long[]>(request.MandatoryPoiIdsJson) ?? [];
+        var routeIds = stops.Select(stop => stop.PoiId)
+            .Concat(request.EndPointOfInterestId.HasValue ? [request.EndPointOfInterestId.Value] : [])
+            .ToArray();
+        var coordinates = await dbContext.PointsOfInterest
+            .AsNoTracking()
+            .Where(poi => routeIds.Contains(poi.Id))
+            .Select(poi => new { poi.Id, poi.Latitude, poi.Longitude })
+            .ToDictionaryAsync(poi => poi.Id, poi => new RoutePoint(poi.Latitude, poi.Longitude, poi.Id), cancellationToken);
+        if (routeIds.Any(id => !coordinates.ContainsKey(id)))
+        {
+            return null;
+        }
+
+        var start = new RoutePoint(request.StartLatitude, request.StartLongitude);
+        var end = request.EndPointOfInterestId is { } endId ? coordinates[endId] : start;
+        RoutePoint[] route = [start, .. stops.Select(stop => coordinates[stop.PoiId]), end];
+        var options = generationOptions ?? new SchedulingGenerationOptions();
+        var keepCount = StopIds(stops).Concat(mandatoryIds).Distinct().Count();
+        var limit = Math.Min(SpareTimeFill.MaxFillCandidates, options.EffectiveMaxMatrixCandidates - keepCount);
+        var interestTags = await dbContext.TravelerProfiles
+            .AsNoTracking()
+            .Where(profile => profile.UserId == request.TravelerUserId)
+            .Select(profile => profile.InterestTagsJson)
+            .SingleOrDefaultAsync(cancellationToken);
+        var excluded = routeIds
+            .Concat(mandatoryIds)
+            .Concat(request.FillDismissedPoiIds())
+            .Concat(removedPoiIds)
+            .ToHashSet();
+        var places = await SpareTimeFill.LoadRankedCorridorPlacesAsync(
+            dbContext,
+            poiRankingOrchestrator,
+            request.TravelerUserId,
+            TravelerPreferenceScoring.ParsePreferenceTokens(interestTags),
+            route,
+            excluded,
+            options.FillCorridorKm,
+            limit,
+            cancellationToken);
+        if (places.Count == 0)
+        {
+            return null;
+        }
+
+        var context = await BuildEvaluationContextAsync(
+            request,
+            StopIds(stops).Concat(places.Select(poi => poi.Id)).ToArray(),
+            cancellationToken);
+        if (context.IsFailure)
+        {
+            return null;
+        }
+
+        var locations = context.Value.Input.Candidates.ToDictionary(candidate => candidate.Id, candidate => candidate.Location);
+        return await SpareTimeFill.FillAsync(
+            windowEnd,
+            start,
+            end,
+            stops,
+            plan,
+            places.Select(poi => poi.Id).ToArray(),
+            locations,
+            AdjustItems.AdjustItineraryItemsCommand.MaxStops,
+            async (trial, ct) => (await EvaluateStopsAsync(
+                context.Value.Input,
+                context.Value.MandatoryIds,
+                trial,
+                context.Value.Routing,
+                context.Value.ExtensionLimitMinutes,
+                ct,
+                allowCompression: false)).Plan,
+            cancellationToken);
+
+        static IEnumerable<long> StopIds(IReadOnlyList<ItineraryStop> list) => list.Select(stop => stop.PoiId);
+    }
 
     public Task<Result<Itinerary>> CreateReroutedVersionAsync(
         Itinerary source,
@@ -384,12 +556,20 @@ public sealed class ItineraryVersionService(
     }
 
     /// <summary>
+    /// The longest a trip may run after an edit: up to midnight of the starting day (UC-10 draft overflow, D7). A trip
+    /// saved longer before that rule keeps its own length.
+    /// </summary>
+    private static int LatestReturnMinutes(SchedulingRequest request) =>
+        Math.Max(
+            request.AvailableMinutes,
+            SpareTimeFill.MinutesUntilMidnight(
+                request.StartAtUtc,
+                TimeZoneInfo.FindSystemTimeZoneById(request.TimeZoneId)));
+
+    /// <summary>
     /// Schedules each ordered list of stops with the same matrix (one routing call per transport mode) and
     /// without saving anything. Used to save an adjusted version and to check suggestions before showing them.
     /// </summary>
-    private static int MaxExtendedMinutes(SchedulingRequest request) =>
-        Math.Max(request.AvailableMinutes, SchedulingRequest.MaxNewTripMinutes);
-
     public async Task<Result<IReadOnlyList<StopsEvaluation>>> EvaluateStopVariantsAsync(
         SchedulingRequest request,
         IReadOnlyList<IReadOnlyList<ItineraryStop>> variants,
@@ -397,17 +577,57 @@ public sealed class ItineraryVersionService(
         int? availableMinutesOverride = null,
         EvaluationAnchor? anchor = null)
     {
+        // Every chosen stop of every variant stays in the matrix, so all variants share one matrix.
+        var context = await BuildEvaluationContextAsync(
+            request,
+            variants.SelectMany(variant => variant.Select(stop => stop.PoiId)).ToArray(),
+            cancellationToken,
+            availableMinutesOverride,
+            anchor);
+        if (context.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<StopsEvaluation>>(context.ErrorCode!, context.ErrorMessage!);
+        }
+
+        var evaluations = new List<StopsEvaluation>(variants.Count);
+        foreach (var stops in variants)
+        {
+            evaluations.Add(await EvaluateStopsAsync(
+                context.Value.Input,
+                context.Value.MandatoryIds,
+                stops,
+                context.Value.Routing,
+                context.Value.ExtensionLimitMinutes,
+                cancellationToken));
+        }
+
+        return Result.Success<IReadOnlyList<StopsEvaluation>>(evaluations);
+    }
+
+    private sealed record EvaluationContext(
+        GenerationInput Input,
+        IReadOnlyCollection<long> MandatoryIds,
+        IRouteDurationProvider Routing,
+        int ExtensionLimitMinutes);
+
+    private async Task<Result<EvaluationContext>> BuildEvaluationContextAsync(
+        SchedulingRequest request,
+        IReadOnlyCollection<long> stopPoiIds,
+        CancellationToken cancellationToken,
+        int? availableMinutesOverride = null,
+        EvaluationAnchor? anchor = null)
+    {
         if (request.TransportMode == TransportMode.PublicTransit
             && !routeDurationProvider.SupportsTransportMode(request.TransportMode))
         {
-            return Result.Failure<IReadOnlyList<StopsEvaluation>>(
+            return Result.Failure<EvaluationContext>(
                 ItineraryErrorCodes.ConstraintsInfeasible,
                 UnsupportedPublicTransitMessage);
         }
 
         if (anchor is { AvailableMinutes: <= 0 })
         {
-            return Result.Failure<IReadOnlyList<StopsEvaluation>>(
+            return Result.Failure<EvaluationContext>(
                 ItineraryErrorCodes.ConstraintsInfeasible,
                 "No time is left in the trip to schedule the remaining stops.");
         }
@@ -420,9 +640,8 @@ public sealed class ItineraryVersionService(
             .SingleOrDefaultAsync(cancellationToken);
         var preferenceTokens = TravelerPreferenceScoring.ParsePreferenceTokens(travelerInterestTags);
         var mandatoryIds = JsonSerializer.Deserialize<long[]>(request.MandatoryPoiIdsJson) ?? [];
-        // Every chosen stop of every variant stays in the matrix, so all variants share one matrix.
         var keepIds = mandatoryIds
-            .Concat(variants.SelectMany(variant => variant.Select(stop => stop.PoiId)))
+            .Concat(stopPoiIds)
             .Distinct()
             .ToArray();
         var pois = anchor is null
@@ -433,7 +652,7 @@ public sealed class ItineraryVersionService(
             : null;
         if (request.EndPointOfInterestId.HasValue && endPoi is null)
         {
-            return Result.Failure<IReadOnlyList<StopsEvaluation>>(
+            return Result.Failure<EvaluationContext>(
                 ItineraryErrorCodes.ConstraintsInfeasible,
                 "The saved ending location is no longer available.");
         }
@@ -498,29 +717,27 @@ public sealed class ItineraryVersionService(
             mandatoryIds,
             LunchBreak: request.LunchBreak);
 
-        // Editing stops may extend a trip only up to a single day; a trip saved longer before that rule keeps
-        // its own length. Rerouting during a trip plans the time left and is not an extension.
+        // Editing stops may extend a trip up to midnight of the starting day; a trip saved longer before that rule
+        // keeps its own length. Rerouting during a trip plans the time left and is not an extension.
         var extensionLimitMinutes = anchor is null
-            ? MaxExtendedMinutes(request)
+            ? LatestReturnMinutes(request)
             : SchedulingRequest.MaxAvailableMinutes;
-        var sharedRouting = new MemoizingRouteDurationProvider(routeDurationProvider);
-        var evaluations = new List<StopsEvaluation>(variants.Count);
-        foreach (var stops in variants)
-        {
-            evaluations.Add(await EvaluateStopsAsync(
-                input, mandatoryIds, stops, sharedRouting, extensionLimitMinutes, cancellationToken));
-        }
-
-        return Result.Success<IReadOnlyList<StopsEvaluation>>(evaluations);
+        return Result.Success(new EvaluationContext(
+            input,
+            mandatoryIds,
+            new MemoizingRouteDurationProvider(routeDurationProvider),
+            extensionLimitMinutes));
     }
 
+    /// <param name="allowCompression">False when the stops must fit at their full stays (filling spare time).</param>
     private async Task<StopsEvaluation> EvaluateStopsAsync(
         GenerationInput input,
         IReadOnlyCollection<long> mandatoryIds,
         IReadOnlyList<ItineraryStop> stops,
         IRouteDurationProvider sharedRouting,
         int extensionLimitMinutes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowCompression = true)
     {
         var orderedVisitPoiIds = stops.Select(stop => stop.PoiId).ToArray();
         var unavailable = await FindUnavailableStopAsync(orderedVisitPoiIds, input.Candidates, cancellationToken);
@@ -532,7 +749,16 @@ public sealed class ItineraryVersionService(
         // A mandatory place the traveler removed or replaced in this variant stops being mandatory, exactly as
         // saving the adjustment does (SchedulingRequest.KeepOnlyMandatoryPois).
         var keptMandatory = mandatoryIds.Where(orderedVisitPoiIds.Contains).ToArray();
-        input = input with { MandatoryPoiIds = keptMandatory };
+        // UC-10 draft overflow (5.3): a stay the traveler typed is used as it is and never compressed.
+        var customStays = stops
+            .Where(stop => stop.StayMinutes.HasValue)
+            .ToDictionary(stop => stop.PoiId, stop => stop.StayMinutes!.Value);
+        input = input with
+        {
+            MandatoryPoiIds = keptMandatory,
+            Candidates = WithStays(input.Candidates.ToArray(), customStays),
+        };
+        var compressibleIds = orderedVisitPoiIds.Where(id => !customStays.ContainsKey(id)).ToArray();
 
         var candidateLocations = input.Candidates.ToDictionary(candidate => candidate.Id, candidate => candidate.Location);
         var legs = stops.Zip(stops.Skip(1), (from, to) => (from, to))
@@ -548,6 +774,11 @@ public sealed class ItineraryVersionService(
             stops.Select(stop => candidateLocations[stop.PoiId]).ToArray()));
         var plan = await new ItineraryGenerationService(routing, generationOptions)
             .GenerateFixedOrderAsync(input, orderedVisitPoiIds, cancellationToken);
+        if (plan.IsFailure && !allowCompression)
+        {
+            return StopsEvaluation.Failed(plan.ErrorMessage ?? "The selected order cannot produce an itinerary.");
+        }
+
         if (plan.IsFailure)
         {
             // Tier 1: Elastic Visit Duration Compression
@@ -556,12 +787,12 @@ public sealed class ItineraryVersionService(
             var relaxedPlan = await new ItineraryGenerationService(routing, generationOptions)
                 .GenerateFixedOrderAsync(relaxedInput, orderedVisitPoiIds, cancellationToken);
 
-            var fullCompressedInput = ElasticVisitCompression.ApplyCompression(input, orderedVisitPoiIds);
+            var fullCompressedInput = ElasticVisitCompression.ApplyCompression(input, compressibleIds);
             var absorbed = false;
             if (relaxedPlan.IsSuccess && relaxedPlan.Value.EndAtUtc > deadline)
             {
                 var overflowMinutes = (int)Math.Ceiling((relaxedPlan.Value.EndAtUtc - deadline).TotalMinutes);
-                var proportionalInput = ElasticVisitCompression.ApplyCompression(input, orderedVisitPoiIds, overflowMinutes);
+                var proportionalInput = ElasticVisitCompression.ApplyCompression(input, compressibleIds, overflowMinutes);
                 var proportionalPlan = await new ItineraryGenerationService(routing, generationOptions)
                     .GenerateFixedOrderAsync(proportionalInput, orderedVisitPoiIds, cancellationToken);
 
@@ -589,7 +820,7 @@ public sealed class ItineraryVersionService(
                 // The diagnosis applies the elastic compression itself; passing a compressed input would
                 // compress twice, let every prefix fit and lose the reason.
                 var explanation = await new FixedOrderDiagnosis(routing, generationOptions)
-                    .ExplainAsync(input, orderedVisitPoiIds, cancellationToken);
+                    .ExplainAsync(input, orderedVisitPoiIds, cancellationToken, customStays.Keys.ToHashSet());
                 if (explanation is null)
                 {
                     return StopsEvaluation.Failed(plan.ErrorMessage ?? "The selected order cannot produce an itinerary.");
@@ -620,7 +851,9 @@ public sealed class ItineraryVersionService(
         var chosenModes = legs.ToDictionary(
             leg => (leg.from.PoiId, leg.to.PoiId),
             leg => leg.from.TransportModeToNext!.Value);
-        var planItems = ChosenLegModes.Label(plan.Value.Items.OrderBy(item => item.SequenceNo).ToArray(), chosenModes);
+        var planItems = ChosenLegModes.Label(plan.Value.Items.OrderBy(item => item.SequenceNo).ToArray(), chosenModes)
+            .Select(item => IsCustomStay(item, customStays) ? item with { IsStayCustom = true } : item)
+            .ToArray();
 
         return StopsEvaluation.Success(plan.Value with { Items = planItems });
     }

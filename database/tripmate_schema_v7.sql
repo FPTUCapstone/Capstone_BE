@@ -899,6 +899,7 @@ CREATE TABLE planning.SchedulingRequests (
         CONSTRAINT DF_SchedulingRequests_AllowShorterVisits DEFAULT 0,
     lunch_break                    BIT NOT NULL
         CONSTRAINT DF_SchedulingRequests_LunchBreak DEFAULT 0,
+    fill_dismissed_poi_ids_json    NVARCHAR(MAX) NULL,
     status                            VARCHAR(12) NOT NULL DEFAULT 'Pending'
         CHECK (status IN ('Pending','Processing','Completed','Failed')),
     requested_at                       DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
@@ -993,6 +994,10 @@ CREATE TABLE planning.ItineraryItems (
         CONSTRAINT CK_ItineraryItems_TravelDistance CHECK (travel_distance_to_next_meters >= 0),
     status                                   VARCHAR(10) NOT NULL DEFAULT 'Planned'
         CHECK (status IN ('Planned','Visited','Skipped')),
+    is_stay_custom                           BIT NOT NULL
+        CONSTRAINT DF_ItineraryItems_IsStayCustom DEFAULT 0,
+    added_by_fill                            BIT NOT NULL
+        CONSTRAINT DF_ItineraryItems_AddedByFill DEFAULT 0,
     CONSTRAINT UQ_ItineraryItems UNIQUE (itinerary_id, sequence_no),
     CONSTRAINT CK_ItineraryItems_KindPoi CHECK (
         (item_kind = 'Visit' AND poi_id IS NOT NULL)

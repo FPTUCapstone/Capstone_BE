@@ -57,6 +57,11 @@ public sealed class SchedulingGenerationOptions
 
     public DiversityCapOptions DiversityCaps { get; init; } = new();
 
+    /// <summary>UC-10 draft overflow: how far (km) from a leg of the route a place may be to fill spare time.</summary>
+    public double FillCorridorKm { get; init; } = DefaultFillCorridorKm;
+
+    public const double DefaultFillCorridorKm = 2d;
+
     public int EffectiveMaxMatrixCandidates => MaxMatrixCandidates >= MinimumMaxMatrixCandidates
         ? MaxMatrixCandidates
         : DefaultMaxMatrixCandidates;
@@ -77,5 +82,6 @@ public sealed class SchedulingGenerationOptions
         MiniRouting = MiniRouting,
         Csp = Csp,
         DiversityCaps = DiversityCaps,
+        FillCorridorKm = FillCorridorKm,
     };
 }

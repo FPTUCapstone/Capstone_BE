@@ -23,9 +23,41 @@ public sealed record ItineraryDetailResponse(
     decimal? BudgetVnd = null,
     SchedulingProvenanceDto? Provenance = null,
     ItineraryBoundaryLegDto? InitialLeg = null,
-    ItineraryBoundaryLegDto? ReturnLeg = null)
+    ItineraryBoundaryLegDto? ReturnLeg = null,
+    ItineraryOverflowDto? Overflow = null)
 {
     public IReadOnlyList<GetDetail.ItineraryBookedServiceDto> BookedServices { get; init; } = [];
+}
+
+/// <summary>
+/// UC-10 draft overflow (5.2): how the plan compares with the traveler's window, computed when read.
+/// <paramref name="LateMinutes"/> is 0 when the plan returns in time; <paramref name="UnplacedPoiIds"/> are chosen places
+/// that are not in the plan.
+/// </summary>
+public sealed record ItineraryOverflowDto(
+    DateTimeOffset WindowEndUtc,
+    DateTimeOffset? PlannedReturnUtc,
+    int LateMinutes,
+    IReadOnlyList<long> UnplacedPoiIds)
+{
+    public static ItineraryOverflowDto From(Itinerary itinerary, SchedulingRequest request)
+    {
+        var windowEnd = request.StartAtUtc.AddMinutes(request.AvailableMinutes);
+        var plannedReturn = itinerary.ValidToUtc;
+        var lateMinutes = plannedReturn is { } end && end > windowEnd
+            ? (int)Math.Ceiling((end - windowEnd).TotalMinutes)
+            : 0;
+        var visitIds = itinerary.Items
+            .Where(item => item.Kind == ItineraryItemKind.Visit && item.PointOfInterestId.HasValue)
+            .Select(item => item.PointOfInterestId!.Value)
+            .ToHashSet();
+        var mandatoryIds = System.Text.Json.JsonSerializer.Deserialize<long[]>(request.MandatoryPoiIdsJson) ?? [];
+        return new ItineraryOverflowDto(
+            windowEnd,
+            plannedReturn,
+            lateMinutes,
+            mandatoryIds.Where(id => !visitIds.Contains(id)).ToArray());
+    }
 }
 
 public sealed record ItineraryBoundaryLegDto(
@@ -78,7 +110,9 @@ public sealed record ItineraryDetailItemDto(
     int? TravelDistanceFromPreviousMeters,
     TransportMode? TransportModeFromPrevious,
     string? Address,
-    bool IsDurationCompressed = false);
+    bool IsDurationCompressed = false,
+    bool IsStayCustom = false,
+    bool AddedByFill = false);
 
 public sealed record ItineraryAccess(
     ItineraryDetailAccessKind AccessKind,

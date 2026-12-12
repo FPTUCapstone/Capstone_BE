@@ -15,10 +15,12 @@ public sealed class FixedOrderDiagnosis(
 {
     private const int RelaxedExtraMinutes = 24 * 60;
 
+    /// <param name="fixedStayPoiIds">Stops whose stay the traveler typed: never shortened.</param>
     public async Task<StopInfeasibility?> ExplainAsync(
         GenerationInput input,
         IReadOnlyList<long> orderedVisitPoiIds,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<long>? fixedStayPoiIds = null)
     {
         // Mandatory stops are checked by the caller; prefixes must not fail because one is still missing.
         var unconstrained = input with { MandatoryPoiIds = [] };
@@ -42,7 +44,9 @@ public sealed class FixedOrderDiagnosis(
             var explained = unconstrained;
             if (allowShorterVisits)
             {
-                explained = ElasticVisitCompression.ApplyCompression(unconstrained, prefix);
+                explained = ElasticVisitCompression.ApplyCompression(
+                    unconstrained,
+                    fixedStayPoiIds is null ? prefix : prefix.Where(id => !fixedStayPoiIds.Contains(id)).ToArray());
                 if ((await GenerateAsync(explained, prefix, cancellationToken)).IsSuccess)
                 {
                     continue;

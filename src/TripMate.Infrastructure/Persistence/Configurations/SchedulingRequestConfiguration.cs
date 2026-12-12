@@ -103,6 +103,9 @@ public sealed class SchedulingRequestConfiguration
         builder.Property(request => request.LunchBreak)
             .HasColumnName("lunch_break")
             .IsRequired();
+        builder.Property(request => request.FillDismissedPoiIdsJson)
+            .HasColumnName("fill_dismissed_poi_ids_json")
+            .IsRequired(false);
         builder.Property(request => request.Status)
             .HasColumnName("status")
             .HasConversion<string>()

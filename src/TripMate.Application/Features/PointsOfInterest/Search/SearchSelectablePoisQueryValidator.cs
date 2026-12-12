@@ -11,7 +11,7 @@ public sealed class SearchSelectablePoisQueryValidator
     {
         RuleFor(query => query)
             .Must(HasCompleteLocationOrNone)
-            .WithMessage("Latitude, longitude, and radiusKm must be supplied together.");
+            .WithMessage("Latitude and longitude must be supplied together, and radiusKm needs both.");
         When(
             query => query.Latitude.HasValue && query.Longitude.HasValue,
             () =>
@@ -32,9 +32,9 @@ public sealed class SearchSelectablePoisQueryValidator
         RuleFor(query => query.Query).MaximumLength(200);
     }
 
-    // The favorites tab ranks every hearted place by distance, so it may send a point without a radius.
+    // A point without a radius ranks the nearest places first with no distance limit (the favorites tab and the
+    // mandatory-places search, UC-10 draft overflow 5.7); a radius needs a point.
     private static bool HasCompleteLocationOrNone(SearchSelectablePoisQuery query) =>
         query.Latitude.HasValue == query.Longitude.HasValue
-        && (query.Latitude.HasValue == query.RadiusKm.HasValue
-            || (query.FavoritesOnly && query.Latitude.HasValue && !query.RadiusKm.HasValue));
+        && (query.Latitude.HasValue || !query.RadiusKm.HasValue);
 }

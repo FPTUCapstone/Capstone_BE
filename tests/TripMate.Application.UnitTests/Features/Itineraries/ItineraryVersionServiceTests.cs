@@ -629,7 +629,12 @@ public sealed class ItineraryVersionServiceTests
             .CreateAdjustedVersionAsync(original, request, [new ItineraryStop(bridge.Id)], CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        VisitIds(result.Value).Should().Equal(bridge.Id);
+        // Removing the museum frees time that a "New" place may fill; the museum itself never comes back.
+        result.Value.Items
+            .Where(item => item.Kind == ItineraryItemKind.Visit && !item.AddedByFill)
+            .Select(item => item.PointOfInterestId!.Value)
+            .Should().Equal(bridge.Id);
+        VisitIds(result.Value).Should().NotContain(museum.Id);
         request.MandatoryPoiIdsJson.Should().Be("[]");
     }
 
@@ -1596,6 +1601,8 @@ public sealed class ItineraryVersionServiceTests
         var stop2 = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Stop 2", 16.0500m, 108.2090m);
         var stop3 = await AddPlanningReadyPoiAsync(dbContext, "Nature", "Stop 3", 16.0510m, 108.2100m);
         var original = await AddItineraryAsync(dbContext, request, stop1.Id, stop2.Id);
+        // Keeps the freed time of a removal unfilled, so that only the boundary legs are compared.
+        request.DismissFillPois([stop3.Id]);
         // Stale values prove the successor is recomputed, not copied from the source.
         original.RecordBoundaryLegs(99, 99_000, 99, 99_000);
         await dbContext.SaveChangesAsync();

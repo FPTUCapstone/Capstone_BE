@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using System.Globalization;
 
 using FluentAssertions;
 
@@ -8,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Create;
 using TripMate.Application.Features.Scheduling.Csp;
@@ -3083,7 +3085,8 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
                 generationOptions: new SchedulingGenerationOptions { SolverMode = SchedulingSolverMode.Csp })
             .Handle(command, CancellationToken.None);
 
-        retried.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible, "the retry generated again instead of replaying the timeout");
+        // The two places need more than 150 minutes: generating again gives an over-time draft (UC-10 draft overflow).
+        retried.IsSuccess.Should().BeTrue("the retry generated again instead of replaying the timeout");
     }
 
     [Fact]
@@ -3192,13 +3195,14 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         // 25 minutes out, 120 on site and 30 back need 175 minutes.
         var command = CreateCommand(Guid.NewGuid()) with { AvailableMinutes = 160, MandatoryPoiIds = [poi.Id] };
 
-        var refused = await handler.Handle(command, CancellationToken.None);
+        var overTime = await handler.Handle(command, CancellationToken.None);
         var shortened = await handler.Handle(
             command with { IdempotencyKey = Guid.NewGuid(), AllowShorterVisits = true },
             CancellationToken.None);
 
-        refused.IsFailure.Should().BeTrue();
-        refused.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        // Without shorter visits the place keeps its full stay and the draft runs late (UC-10 draft overflow).
+        overTime.IsSuccess.Should().BeTrue();
+        overTime.Value.Items.Single(item => item.PoiId == poi.Id).StayDurationMinutes.Should().Be(120);
         shortened.IsSuccess.Should().BeTrue();
         shortened.Value.Items.Single(item => item.PoiId == poi.Id).StayDurationMinutes.Should().Be(105);
     }
@@ -3263,8 +3267,77 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             .Should().BeEquivalentTo(offer.ShortenedVisits.ToDictionary(visit => visit.PoiId, visit => visit.ToMinutes));
     }
 
+    // UC-10 draft overflow (5.1, acceptance 1): the chosen place needs more time than the window, so the traveler gets
+    // a draft that returns late instead of an error.
+    [Fact]
+    public async Task Handle_ChosenPlaceNeedingMoreTime_SavesAnOverTimeDraft()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var poi = await SeedSelectablePoiAsync(dbContext, "Long museum", 16.0471m, 108.2068m, visitMinutes: 480);
+        var command = CreateCommand(Guid.NewGuid()) with { AvailableMinutes = 120, MandatoryPoiIds = [poi.Id] };
+
+        var result = await CreateHandler(dbContext).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.Value.Items.Single(item => item.PoiId == poi.Id).StayDurationMinutes.Should().Be(480);
+        var overflow = await OverflowOfAsync(dbContext, result.Value.ItineraryId);
+        overflow.LateMinutes.Should().BeGreaterThan(0);
+        overflow.UnplacedPoiIds.Should().BeEmpty();
+    }
+
+    // UC-10 draft overflow (5.1, acceptance 2): even midnight is too early for every place, so the fewest are left out
+    // and reported; nothing is planned after midnight.
+    [Fact]
+    public async Task Handle_TooManyChosenPlacesForTheDay_LeavesTheFewestOutAndNeverPassesMidnight()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var places = new List<PointOfInterest>();
+        foreach (var (name, latitude) in new[] { ("First museum", 16.0471m), ("Second museum", 16.0480m), ("Third museum", 16.0490m) })
+        {
+            var poi = PointOfInterest.Create(
+                PoiCategory.Create("Culture", null), name, latitude, 108.2068m, 1, _clock.UtcNow,
+                averageVisitDurationMinutes: 120);
+            poi.ConfigurePlanningMetadata(60_000m, "https://example.com/" + places.Count, _clock.UtcNow);
+            poi.AddOpeningHour(PoiOpeningHour.Create(2, new TimeOnly(7, 0), new TimeOnly(23, 59), false));
+            dbContext.PointsOfInterest.Add(poi);
+            places.Add(poi);
+        }
+
+        await dbContext.SaveChangesAsync();
+        // 18:00 start: three visits of 120 minutes and their legs run past midnight, two of them do not.
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            StartAt = new DateTimeOffset(2026, 10, 20, 18, 0, 0, TimeSpan.FromHours(7)),
+            AvailableMinutes = 120,
+            MandatoryPoiIds = places.Select(poi => poi.Id).ToArray(),
+        };
+
+        var result = await CreateHandler(dbContext).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var midnight = new DateTimeOffset(2026, 10, 21, 0, 0, 0, TimeSpan.FromHours(7));
+        result.Value.Items.Should().OnlyContain(item => item.PlannedDeparture <= midnight);
+        var overflow = await OverflowOfAsync(dbContext, result.Value.ItineraryId);
+        overflow.UnplacedPoiIds.Should().ContainSingle();
+        overflow.PlannedReturnUtc.Should().BeOnOrBefore(midnight);
+        result.Value.Items.Where(item => item.PoiId.HasValue).Should().HaveCount(2);
+        // The place left out stays chosen.
+        (await dbContext.SchedulingRequests.AsNoTracking().SingleAsync()).MandatoryPoiIdsJson
+            .Should().Contain(overflow.UnplacedPoiIds[0].ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static async Task<ItineraryOverflowDto> OverflowOfAsync(TestDbContext dbContext, long itineraryId)
+    {
+        var itinerary = await dbContext.Itineraries
+            .AsNoTracking()
+            .Include(item => item.Items)
+            .SingleAsync(item => item.Id == itineraryId);
+        var request = await dbContext.SchedulingRequests.AsNoTracking().SingleAsync();
+        return ItineraryOverflowDto.From(itinerary, request);
+    }
+
+    // A place that is only too long gives an over-time draft instead (see the tests above).
     [Theory]
-    [InlineData("too-long")]
     [InlineData("over-budget")]
     [InlineData("unknown-cost")]
     [InlineData("closed-that-day")]
@@ -3296,7 +3369,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         var command = CreateCommand(Guid.NewGuid()) with
         {
             MandatoryPoiIds = [poi.Id],
-            AvailableMinutes = reason == "too-long" ? 100 : 480,
+            AvailableMinutes = 480,
             BudgetVnd = reason == "over-budget" ? 50_000m : 800_000m,
             TransportMode = reason == "transit-unsupported" ? TransportMode.PublicTransit : TransportMode.Motorbike,
         };

@@ -12,6 +12,10 @@ public sealed record AdjustItineraryItemsRequest(
     IReadOnlyList<AdjustItineraryRemovedStopRequest>? RemovedStops = null,
     bool RequireCurrentVersion = false);
 
-public sealed record AdjustItineraryStopRequest(long PoiId, TransportMode? TransportModeToNext = null);
+/// <param name="StayMinutes">Minutes to stay at this stop (15–600); omit to keep the place's usual stay.</param>
+public sealed record AdjustItineraryStopRequest(
+    long PoiId,
+    TransportMode? TransportModeToNext = null,
+    int? StayMinutes = null);
 
 public sealed record AdjustItineraryRemovedStopRequest(long PoiId, StopRemovalReason Reason);

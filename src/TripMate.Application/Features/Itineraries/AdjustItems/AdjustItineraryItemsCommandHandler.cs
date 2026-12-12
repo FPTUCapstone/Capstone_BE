@@ -200,10 +200,16 @@ public sealed class AdjustItineraryItemsCommandHandler(
     private static string ComputeHash(long itineraryId, IReadOnlyList<ItineraryStop> stops, bool requireCurrentVersion)
     {
         // Ids-only payloads hash as before, so a retried legacy request still replays. The last stop has no
-        // next leg, so its mode is ignored here as it is everywhere else.
-        var stopsText = string.Join(',', stops.Select((stop, index) => index < stops.Count - 1 && stop.TransportModeToNext is { } mode
-            ? $"{stop.PoiId}:{mode}"
-            : stop.PoiId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        // next leg, so its mode is ignored here as it is everywhere else. A typed stay is added only when sent.
+        var stopsText = string.Join(',', stops.Select((stop, index) =>
+        {
+            var text = index < stops.Count - 1 && stop.TransportModeToNext is { } mode
+                ? $"{stop.PoiId}:{mode}"
+                : stop.PoiId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return stop.StayMinutes is { } stay
+                ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{text}@{stay}")
+                : text;
+        }));
         var operation = requireCurrentVersion ? "adjust-current" : "adjust";
         var payload = $"{operation}|{itineraryId}|{stopsText}";
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
