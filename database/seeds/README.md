@@ -81,6 +81,12 @@ practical advice written for TripMate (best time, what to bring, getting around)
 time is stated there, and restaurants are left empty. It needs `migrations/20261212_add_poi_visit_tips.sql`
 and changes nothing without it. Same `@DryRun` and fill-only rules as above; a second run changes nothing.
 
+`20261213_seed_poi_tripadvisor_links.sql` links 24 more of those POIs to their Tripadvisor listing
+(`tripadvisor_location_id` only), so the public review block shows for 35 of the 41 POIs. Ids come from
+the public listing URL (`-d<number>-`), checked by name and address; the header lists the POIs left
+unlinked and why. Fill-only: a POI that already has an id keeps it, and an id already used by another
+POI is skipped with a message. `@DryRun = 1` by default; a second run changes nothing.
+
 ## UC-26 tour detail fixtures
 
 `20261017_seed_uc26_view_tour_details_development.sql` is a manual, **development/UAT-only**
