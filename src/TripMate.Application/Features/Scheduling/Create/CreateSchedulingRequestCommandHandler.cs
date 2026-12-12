@@ -1473,7 +1473,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 item.EstimatedCost,
                 item.IsMandatory,
                 // The same wording as the saved itinerary (GeneratedItineraryItemMapper).
-                RestStopReasons.ForTraveler(item.Kind, item.RecommendationReason),
+                StopReasons.ForTraveler(item.Kind, item.RecommendationReason),
                 explanations is not null
                     ? explanations[item.SequenceNo]
                     : null,
@@ -1511,7 +1511,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 item.TravelDurationToNextMinutes,
                 item.EstimatedCost,
                 item.IsMandatory,
-                item.RecommendationReason,
+                StopReasons.ForTraveler(item.Kind, item.RecommendationReason),
                 item.FriendlyExplanation,
                 CostKindPolicy.FromCategory(item.PointOfInterest?.Category?.Name),
                 item.TravelDistanceToNextMeters,
