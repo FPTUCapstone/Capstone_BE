@@ -12,6 +12,7 @@ public class PointOfInterest : BaseEntity
     public const int CityMaxLength = 100;
     public const int PhoneNumberMaxLength = 30;
     public const int WebsiteUrlMaxLength = 500;
+    public const int VisitTipsMaxLength = 1_000;
     public const int DefaultAverageVisitDurationMinutes = 60;
 
     private readonly List<PoiOpeningHour> _openingHours = [];
@@ -63,6 +64,9 @@ public class PointOfInterest : BaseEntity
 
     /// <summary>Official website (absolute HTTP(S) URL) shown on the detail page; null when unknown.</summary>
     public string? WebsiteUrl { get; private set; }
+
+    /// <summary>Practical visiting tips (best time, parking, tickets) shown on the detail page; null when none.</summary>
+    public string? VisitTips { get; private set; }
 
     public PointOfInterestStatus Status { get; private set; }
 
@@ -243,6 +247,62 @@ public class PointOfInterest : BaseEntity
             || !string.IsNullOrEmpty(uri.UserInfo))
         {
             throw new ArgumentException("Website must be an absolute HTTP(S) URL.", nameof(value));
+        }
+
+        return normalized;
+    }
+
+    /// <summary>
+    /// Replaces the practical visiting tips. Blank text clears them. Line breaks are kept (normalised to LF,
+    /// at most one blank line in a row); other control characters are rejected. Returns false when nothing
+    /// changed, so callers can skip the audit row.
+    /// </summary>
+    public bool UpdateVisitTips(string? visitTips, DateTimeOffset updatedAtUtc)
+    {
+        if (Status != PointOfInterestStatus.Active)
+        {
+            throw new InvalidOperationException("An inactive point of interest cannot be updated.");
+        }
+
+        var tips = NormalizeVisitTips(visitTips);
+        if (tips == VisitTips)
+        {
+            return false;
+        }
+
+        VisitTips = tips;
+        UpdatedAtUtc = updatedAtUtc.ToUniversalTime();
+        return true;
+    }
+
+    public static string? NormalizeVisitTips(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var lines = value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
+            .Split('\n')
+            .Select(line => line.Trim());
+        var kept = new List<string>();
+        foreach (var line in lines)
+        {
+            if (line.Length == 0 && (kept.Count == 0 || kept[^1].Length == 0))
+            {
+                continue;
+            }
+
+            kept.Add(line);
+        }
+
+        var normalized = string.Join('\n', kept).TrimEnd();
+        if (normalized.Length > VisitTipsMaxLength
+            || normalized.Any(character => char.IsControl(character) && character != '\n'))
+        {
+            throw new ArgumentException(
+                $"Visit tips must be {VisitTipsMaxLength} characters or fewer without control characters.",
+                nameof(value));
         }
 
         return normalized;

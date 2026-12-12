@@ -30,7 +30,8 @@ public sealed record AdminPoiDetailDto(
     AdminPoiReferencesDto References,
     IReadOnlyCollection<PoiPhotoDto> Photos,
     string? PhoneNumber = null,
-    string? WebsiteUrl = null);
+    string? WebsiteUrl = null,
+    string? VisitTips = null);
 
 public sealed record AdminPoiCommercialLinksDto(bool HasProviderLink, int CommercialServiceCount);
 
