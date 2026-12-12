@@ -9,6 +9,8 @@
    - photos: inserted only when the POI has no photo row at all.
    - tags: mapped only when the POI has no tag at all, and only to tags that already exist
      (no tag is created, so Traveler interest matching is unchanged).
+   - phone_number / website_url: each filled only while empty. Needs
+     migrations/20261212_add_poi_contact.sql; without it this part is skipped with a message.
    A POI is matched by name (accent-insensitive column collation) and skipped when the name is
    missing or ambiguous, so admin-created POIs and edited rows are left alone.
 
@@ -22,6 +24,10 @@
      no image binary is stored. POIs without a matching free photo (most restaurants, Am Phu Cave,
      Mikazuki, APEC Park, Non Nuoc, Ho Chi Minh Museum, 3D Art In Paradise, Hoa Phu Thanh,
      Suoi Luong, Lien Chieu) keep the category placeholder instead of an unrelated picture.
+   - Contact details: OpenStreetMap tags (© OpenStreetMap contributors, ODbL) of the object with the
+     same name at the POI, read through Overpass on 2026-12-12, plus madamelan.vn from the source
+     already stored by 20261016_seed_danang_restaurants.sql. Every website answered HTTP 200 on
+     2026-12-12; a link that failed (403/404) was left out. Phone numbers are as published in OSM.
    - No Tripadvisor content is stored; its rating and reviews stay live (TerraTripadvisorClient).
 
    @DryRun = 1 (default) prints what would change and rolls back. Set it to 0 to apply.
@@ -313,12 +319,54 @@ Feel free to use any of my images, CC BY 4.0 (Wikimedia Commons)'),
     WHERE NOT EXISTS (SELECT 1 FROM catalog.POITagMap AS existing WHERE existing.poi_id = target.poi_id);
     DECLARE @TagRows INT = @@ROWCOUNT;
 
+    -- Contact details: each column is filled only while it is empty, so an admin edit always wins.
+    CREATE TABLE #Contact
+    (
+        poi_id BIGINT NOT NULL PRIMARY KEY,
+        phone_number NVARCHAR(30) NULL,
+        website_url NVARCHAR(500) NULL
+    );
+    INSERT #Contact (poi_id, phone_number, website_url)
+    SELECT target.poi_id, contact.phone_number, contact.website_url
+    FROM (VALUES
+        (N'Marble Mountains - Thuy Son Peak', NULL, N'https://nguhanhson.org'),
+        (N'Am Phu Cave', NULL, N'https://nguhanhson.org'),
+        (N'Thánh địa Mỹ Sơn', NULL, N'https://disanvanhoamyson.vn/'),
+        (N'Sun World Ba Na Hills', NULL, N'https://sunworld.vn/vi/banahills'),
+        (N'Nhà hàng Madame Lân', NULL, N'https://madamelan.vn/'),
+        (N'Bánh xèo Bà Dưỡng', N'+84 236 3873 168', NULL),
+        (N'Bún chả cá 109', N'+84 94 571 31 71', NULL),
+        (N'Hải sản Mộc Quán', N'+84 905 665 058', NULL),
+        (N'Morning Glory Signature', N'+84 944 210 210', NULL))
+        AS contact(name, phone_number, website_url)
+    INNER JOIN @Target AS target ON target.name = contact.name COLLATE Latin1_General_100_CI_AI;
+
+    DECLARE @ContactRows INT = 0;
+    IF COL_LENGTH(N'catalog.POIs', N'phone_number') IS NULL OR COL_LENGTH(N'catalog.POIs', N'website_url') IS NULL
+        PRINT N'Contact details skipped: apply migrations/20261212_add_poi_contact.sql first.';
+    ELSE
+        -- Dynamic SQL so the script still compiles on a database without the contact columns.
+        EXEC sp_executesql N'
+            UPDATE poi
+            SET phone_number = COALESCE(poi.phone_number, contact.phone_number),
+                website_url = COALESCE(poi.website_url, contact.website_url),
+                updated_at = SYSUTCDATETIME()
+            FROM catalog.POIs AS poi
+            INNER JOIN #Contact AS contact ON contact.poi_id = poi.poi_id
+            WHERE (poi.phone_number IS NULL AND contact.phone_number IS NOT NULL)
+               OR (poi.website_url IS NULL AND contact.website_url IS NOT NULL);
+            SET @rows = @@ROWCOUNT;',
+            N'@rows INT OUTPUT',
+            @rows = @ContactRows OUTPUT;
+    DROP TABLE #Contact;
+
     DECLARE @Matched INT = (SELECT COUNT(*) FROM @Target);
     DECLARE @Requested INT = (SELECT COUNT(*) FROM @Enrichment);
     PRINT CONCAT(N'Matched POIs: ', @Matched, N' of ', @Requested);
     PRINT CONCAT(N'Descriptions filled: ', @Descriptions);
     PRINT CONCAT(N'Photo rows added: ', @PhotoRows);
     PRINT CONCAT(N'Tag mappings added: ', @TagRows);
+    PRINT CONCAT(N'POIs with contact details filled: ', @ContactRows);
     IF @Skipped IS NOT NULL PRINT CONCAT(N'Skipped (missing or duplicate name): ', @Skipped);
 
     IF @DryRun = 1

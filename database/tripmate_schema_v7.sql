@@ -486,6 +486,11 @@ CREATE TABLE catalog.POIs (
     source_url                   NVARCHAR(500) NULL,
     tripadvisor_location_id      BIGINT NULL
         CONSTRAINT CK_POIs_TripadvisorLocationId CHECK (tripadvisor_location_id > 0),
+    -- POI detail enrichment: public contact details, edited apart from the master data.
+    phone_number                 NVARCHAR(30) NULL,
+    website_url                  NVARCHAR(500) NULL
+        CONSTRAINT CK_POIs_WebsiteUrl
+        CHECK (website_url IS NULL OR website_url LIKE N'http://%' OR website_url LIKE N'https://%'),
     verified_at                  DATETIME2 NULL,
     status                       VARCHAR(10) NOT NULL DEFAULT 'Active' CHECK (status IN ('Active','Inactive')),
     created_by                   BIGINT NULL REFERENCES dbo.Users(user_id),
