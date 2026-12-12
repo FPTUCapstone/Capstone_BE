@@ -4,6 +4,8 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 using TripMate.Application.Features.Scheduling.Common;
@@ -16,10 +18,12 @@ namespace TripMate.Infrastructure.Routing;
 /// road network Web and Mobile draw with Mapbox Directions. A request accepts at most
 /// <see cref="MaxCoordinatesPerRequest"/> coordinates, so a bigger matrix is split into block pairs
 /// (see <see cref="PlanRequests"/>) that run in parallel and are stitched back into one directed matrix.
+/// Every request sent is logged with its element count, the unit Mapbox bills.
 /// </summary>
 public sealed class MapboxRouteDurationProvider(
     HttpClient httpClient,
-    IOptions<MapboxRoutingOptions> options) : IRouteDurationProvider
+    IOptions<MapboxRoutingOptions> options,
+    ILogger<MapboxRouteDurationProvider>? logger = null) : IRouteDurationProvider
 {
     public const string ProviderName = "Mapbox";
 
@@ -28,6 +32,9 @@ public sealed class MapboxRouteDurationProvider(
 
     /// <summary>Largest block; the coordinates of two blocks together must stay within the request limit.</summary>
     private const int MaxBlockSize = MaxCoordinatesPerRequest / 2;
+
+    private readonly ILogger<MapboxRouteDurationProvider> _logger =
+        logger ?? NullLogger<MapboxRouteDurationProvider>.Instance;
 
     public async Task<RouteDurationMatrix> GetMatrixAsync(
         IReadOnlyList<RoutePoint> points,
@@ -170,19 +177,35 @@ public sealed class MapboxRouteDurationProvider(
         var uri = $"directions-matrix/v1/mapbox/{profile}/{coordinates}"
             + $"?annotations=duration,distance&access_token={Uri.EscapeDataString(accessToken)}";
 
-        using var response = await httpClient.GetAsync(uri, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadFromJsonAsync<MatrixResponse>(cancellationToken);
-
-        // NoRoute (every pair unreachable) still carries a well-formed all-null matrix.
-        if (payload is null
-            || payload.Code is not ("Ok" or "NoRoute")
-            || !HasMatrixShape(payload.Durations, indexes.Length))
+        // A caller that already gave up sends nothing, so there is nothing to count.
+        cancellationToken.ThrowIfCancellationRequested();
+        var succeeded = false;
+        try
         {
-            throw InvalidProviderResponse("Mapbox returned an invalid duration matrix.");
-        }
+            using var response = await httpClient.GetAsync(uri, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var payload = await response.Content.ReadFromJsonAsync<MatrixResponse>(cancellationToken);
 
-        return payload;
+            // NoRoute (every pair unreachable) still carries a well-formed all-null matrix.
+            if (payload is null
+                || payload.Code is not ("Ok" or "NoRoute")
+                || !HasMatrixShape(payload.Durations, indexes.Length))
+            {
+                throw InvalidProviderResponse("Mapbox returned an invalid duration matrix.");
+            }
+
+            succeeded = true;
+            return payload;
+        }
+        finally
+        {
+            _logger.LogInformation(
+                "Mapbox matrix call: elements={Elements} points={Points} profile={Profile} succeeded={Succeeded}",
+                indexes.Length * indexes.Length,
+                indexes.Length,
+                profile,
+                succeeded);
+        }
     }
 
     private static RouteDurationMatrix BuildMatrix(
