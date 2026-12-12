@@ -183,7 +183,8 @@ public sealed class TripMateApiFactory(
                             or "TripMate.Infrastructure.Services.DailyPayoutRetrySweepBackgroundService"
                             or "TripMate.Infrastructure.Services.ServiceRequestLifecycleHostedService"
                             or "TripMate.Infrastructure.Services.CommissionStatementLifecycleHostedService"
-                            or "TripMate.Infrastructure.Services.DirectCommissionStatementLifecycleHostedService"))
+                            or "TripMate.Infrastructure.Services.DirectCommissionStatementLifecycleHostedService"
+                            or "TripMate.Infrastructure.DirectRefunds.DirectRefundDeadlineBackgroundService"))
                 {
                     services.RemoveAt(index);
                 }

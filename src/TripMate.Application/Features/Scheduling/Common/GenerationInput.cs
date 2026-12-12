@@ -50,7 +50,9 @@ public sealed record GeneratedItineraryItem(
     string RecommendationReason,
     int? TravelDurationToNextMinutes = null,
     int? TravelDistanceToNextMeters = null,
-    TransportMode? TransportModeToNext = null);
+    TransportMode? TransportModeToNext = null,
+    bool IsStayCustom = false,
+    bool AddedByFill = false);
 
 public sealed record GeneratedBoundaryLeg(
     int DurationMinutes,
