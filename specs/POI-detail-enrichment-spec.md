@@ -100,7 +100,8 @@ Comparison with a similar Da Nang places site showed the TripMate detail page al
 - `PUT /api/v1/admin/pois/{id}/visit-tips` body `{ visitTips, expectedUpdatedAtUtc }`, Staff/Administrator,
   same errors and audit rules as `/contact`. Text is trimmed per line, CRLF becomes LF, at most one blank
   line in a row, no other control characters, ≤ 1000 chars; blank clears it.
-- Seed `seeds/20261212_seed_poi_visit_tips.sql`: 20 attractions, fill-only, `@DryRun = 1` by default.
+- Seed `seeds/20261212_seed_poi_visit_tips.sql`: all 41 curated POIs (restaurant tips added 2026-12-13), fill-only,
+  `@DryRun = 1` by default.
 - Web: "Mẹo tham quan" block on the detail page (hidden when empty); admin edit POI card saved on its own.
   The opening-hours card no longer shows a POI without hours as closed all week.
 
