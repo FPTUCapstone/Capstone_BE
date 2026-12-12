@@ -4,6 +4,8 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -23,7 +25,8 @@ namespace TripMate.Infrastructure.Routing;
 public sealed class MapboxRouteDurationProvider(
     HttpClient httpClient,
     IOptions<MapboxRoutingOptions> options,
-    ILogger<MapboxRouteDurationProvider>? logger = null) : IRouteDurationProvider
+    ILogger<MapboxRouteDurationProvider>? logger = null,
+    IHttpContextAccessor? httpContextAccessor = null) : IRouteDurationProvider
 {
     public const string ProviderName = "Mapbox";
 
@@ -54,10 +57,11 @@ public sealed class MapboxRouteDurationProvider(
 
         var profile = ToProfile(transportMode);
         var requests = PlanRequests(points.Count);
+        var caller = DescribeCaller();
 
         try
         {
-            var responses = await FetchAllAsync(points, requests, profile, accessToken, cancellationToken);
+            var responses = await FetchAllAsync(points, requests, profile, accessToken, caller, cancellationToken);
             return BuildMatrix(points.Count, requests, responses, DurationFactor(transportMode));
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
@@ -131,11 +135,12 @@ public sealed class MapboxRouteDurationProvider(
         IReadOnlyList<int[]> requests,
         string profile,
         string accessToken,
+        (string Operation, string RequestId) caller,
         CancellationToken cancellationToken)
     {
         if (requests.Count == 1)
         {
-            return [await FetchAsync(points, requests[0], profile, accessToken, cancellationToken)];
+            return [await FetchAsync(points, requests[0], profile, accessToken, caller, cancellationToken)];
         }
 
         // The first real failure wins: siblings cancelled because of it must not be reported as a timeout.
@@ -145,7 +150,7 @@ public sealed class MapboxRouteDurationProvider(
         {
             try
             {
-                return await FetchAsync(points, request, profile, accessToken, linked.Token);
+                return await FetchAsync(points, request, profile, accessToken, caller, linked.Token);
             }
             catch (Exception ex)
             {
@@ -171,6 +176,7 @@ public sealed class MapboxRouteDurationProvider(
         int[] indexes,
         string profile,
         string accessToken,
+        (string Operation, string RequestId) caller,
         CancellationToken cancellationToken)
     {
         var coordinates = string.Join(';', indexes.Select(index => FormatCoordinate(points[index])));
@@ -200,12 +206,36 @@ public sealed class MapboxRouteDurationProvider(
         finally
         {
             _logger.LogInformation(
-                "Mapbox matrix call: elements={Elements} points={Points} profile={Profile} succeeded={Succeeded}",
+                "Mapbox matrix call: elements={Elements} points={Points} profile={Profile} "
+                    + "operation={Operation} requestId={RequestId} succeeded={Succeeded}",
                 indexes.Length * indexes.Length,
                 indexes.Length,
                 profile,
+                caller.Operation,
+                caller.RequestId,
                 succeeded);
         }
+    }
+
+    /// <summary>
+    /// Which API call is asking, for the element log. The route template stands in for the path, which holds ids.
+    /// </summary>
+    private (string Operation, string RequestId) DescribeCaller()
+    {
+        try
+        {
+            if (httpContextAccessor?.HttpContext is { } context)
+            {
+                var template = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unknown";
+                return ($"{context.Request.Method} {template}", context.TraceIdentifier);
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // Work that outlived its request: a log label must not fail the route lookup.
+        }
+
+        return ("background", "-");
     }
 
     private static RouteDurationMatrix BuildMatrix(

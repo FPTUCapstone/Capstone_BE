@@ -7,6 +7,9 @@ using System.Web;
 
 using FluentAssertions;
 
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -583,12 +586,75 @@ public class MapboxRouteDurationProviderTests
             !message.Contains(Token) && !message.Contains(points[0].Longitude.ToString(CultureInfo.InvariantCulture)));
     }
 
+    [Fact]
+    public async Task GetMatrixAsync_LogsTheRouteTemplateAndRequestIdOfTheCaller()
+    {
+        var context = new DefaultHttpContext { TraceIdentifier = "req-1" };
+        context.Request.Method = "PUT";
+        context.Request.Path = "/api/v1/itineraries/1662/items";
+        context.SetEndpoint(new RouteEndpoint(
+            _ => Task.CompletedTask,
+            RoutePatternFactory.Parse("api/v1/itineraries/{id:long}/items"),
+            0,
+            EndpointMetadataCollection.Empty,
+            "test"));
+
+        var line = await LogLineAsync(new HttpContextAccessor { HttpContext = context });
+
+        line.Should().Contain("operation=PUT api/v1/itineraries/{id:long}/items requestId=req-1")
+            .And.NotContain("1662");
+    }
+
+    [Fact]
+    public async Task GetMatrixAsync_WithoutAnHttpRequest_LogsBackground() =>
+        (await LogLineAsync(new HttpContextAccessor())).Should().Contain("operation=background requestId=-");
+
+    [Fact]
+    public async Task GetMatrixAsync_WithoutAMatchedEndpoint_NeverLogsThePath()
+    {
+        var context = new DefaultHttpContext { TraceIdentifier = "req-2" };
+        context.Request.Method = "GET";
+        context.Request.Path = "/api/v1/itineraries/1662";
+
+        var line = await LogLineAsync(new HttpContextAccessor { HttpContext = context });
+
+        line.Should().Contain("operation=GET unknown requestId=req-2").And.NotContain("1662");
+    }
+
+    [Fact]
+    public async Task GetMatrixAsync_WhenReadingTheHttpContextFails_StillReturnsTheMatrix() =>
+        (await LogLineAsync(new DisposedContextAccessor())).Should().Contain("operation=background requestId=-");
+
+    private static async Task<string> LogLineAsync(IHttpContextAccessor accessor)
+    {
+        var logger = new CapturingLogger<MapboxRouteDurationProvider>();
+        using var handler = new StubHttpMessageHandler(TwoPointReply);
+        using var client = CreateClient(handler);
+
+        var matrix = await CreateLoggingProvider(client, logger, accessor)
+            .GetMatrixAsync(ValidPoints(), TransportMode.Car, CancellationToken.None);
+
+        matrix.GetMinutes(0, 1).Should().Be(10);
+        return logger.Messages.Single();
+    }
+
     private static MapboxRouteDurationProvider CreateLoggingProvider(
         HttpClient client,
-        CapturingLogger<MapboxRouteDurationProvider> logger) => new(
+        CapturingLogger<MapboxRouteDurationProvider> logger,
+        IHttpContextAccessor? accessor = null) => new(
             client,
             Options.Create(new MapboxRoutingOptions { AccessToken = Token }),
-            logger);
+            logger,
+            accessor);
+
+    private sealed class DisposedContextAccessor : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext
+        {
+            get => throw new ObjectDisposedException(nameof(HttpContext));
+            set { }
+        }
+    }
 
     private sealed class CapturingLogger<T> : ILogger<T>
     {
