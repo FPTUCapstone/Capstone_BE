@@ -65,6 +65,37 @@ public sealed class Review2EndpointTests
     }
 
     [Fact]
+    public async Task ExternalReviews_AreMarkedNotIndexable()
+    {
+        await using var factory = new TripMateApiFactory(ApiTestAuthenticationMode.JwtBearer);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/v1/pois/999999/external-reviews");
+
+        response.Headers.GetValues("X-Robots-Tag").Should().ContainSingle().Which.Should().Contain("noindex");
+    }
+
+    [Fact]
+    public async Task ExternalReviews_SignedInUser_IsNotThrottledByTheSharedGuestWindow()
+    {
+        await using var factory = new TripMateApiFactory();
+        using var guest = factory.CreateClient();
+        HttpStatusCode guestLast = HttpStatusCode.OK;
+        for (var attempt = 0; attempt <= TripMate.Api.Common.PublicExternalReviewsRateLimiter.PermitLimit; attempt++)
+        {
+            using var guestResponse = await guest.GetAsync("/api/v1/pois/999999/external-reviews");
+            guestLast = guestResponse.StatusCode;
+        }
+
+        guestLast.Should().Be(HttpStatusCode.TooManyRequests);
+
+        using var traveler = factory.CreateAuthenticatedClient(42, UserRole.Traveler);
+        using var response = await traveler.GetAsync("/api/v1/pois/999999/external-reviews");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Translation_WithoutAuthentication_ReturnsUnauthorized()
     {
         await using var factory = new TripMateApiFactory(ApiTestAuthenticationMode.JwtBearer);

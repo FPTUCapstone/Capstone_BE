@@ -31,6 +31,9 @@ public sealed class PoiExternalReviewsController(ISender sender) : ApiController
         [FromQuery] int size = GetPoiExternalReviewsQuery.DefaultSize,
         CancellationToken cancellationToken = default)
     {
+        // Terra API Master Terms 3.4.3(c): Tripadvisor content must not be indexable by search engines.
+        // The web robots.txt already disallows this path; the header also covers direct hits on the API host.
+        Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
         var result = await Sender.Send(new GetPoiExternalReviewsQuery(poiId, size), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }

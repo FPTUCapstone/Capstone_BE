@@ -19,7 +19,7 @@ contact. The Tripadvisor block was shown to signed-in Travelers only.
 | 4 | New nullable columns `catalog.POIs.phone_number` and `website_url` (`20261212_add_poi_contact.sql`, also in `tripmate_schema_v7.sql`). | Contact is the main missing fact on a place page. |
 | 5 | Contact is edited through `PUT /api/v1/admin/pois/{id}/contact` (Staff, Administrator), not through the full-replace `PUT /api/v1/admin/pois/{id}`. | A full replace would clear the contact whenever an older client (or the mobile staff flow) sends the master data without it. |
 | 6 | Contact data: OpenStreetMap tags (ODbL) of the same-named object at the POI, plus `madamelan.vn` from the existing seed source. Every website answered HTTP 200 on 2026-12-12; failing links were dropped. | Open licence that allows storage. |
-| 7 | **Deviation from Review 2 D6:** `GET /api/v1/pois/{id}/external-reviews` is public (`AllowAnonymous`). Translation stays Traveler-only. | Requested by the team member ("Review TripAdvisor cho mọi người"). Needs confirmation by whoever owns the Review 2 decisions. |
+| 7 | `GET /api/v1/pois/{id}/external-reviews` is public (`AllowAnonymous`); translation stays Traveler-only. Review 2 D6 itself only puts Tripadvisor behind `Tripadvisor__Enabled`; the Traveler-only access came from the Review 2 implementation (`[Authorize(Roles = Traveler)]` on `develop` `d65afdd7`). | Confirmed by the team member on 2026-12-12 ("Review TripAdvisor cho mọi người"). |
 
 ## Tripadvisor quota with public reviews
 
@@ -28,6 +28,27 @@ Unchanged protections: per-location cache (`Tripadvisor:CacheMinutes`, default 7
 block, never an error). Added: per-IP fixed window `public-external-reviews`, 30 requests per minute (429).
 The real Terra contract limit is not in the repository and is `NOT_VERIFIED`; check the partner portal
 before raising `DailyCallBudget`.
+
+## Tripadvisor (Terra) terms check, 2026-12-12
+
+Read: docs.terra.tripadvisor.com display-requirements (2026-11-02), linking-policy (2026-02-18),
+caching-policy (2026-04-30), api-master-terms (2026-06-16). The Master Terms cover the "Discover" tier;
+other customers follow their own signed terms, and the TripMate contract is not in the repository
+(`NOT_VERIFIED`).
+
+| Rule (source) | TripMate today | Status |
+|---|---|---|
+| Not indexable by search engines (MT 3.4.3(c)) | Reviews load in the browser; web `robots.ts` disallows `/api/v1/pois/*/external-reviews`; API now sends `X-Robots-Tag: noindex, nofollow`; the web block carries `data-nosnippet`. | Done |
+| No selective display or re-sorting of reviews (MT 3.4.2(d)(e)) | Reviews shown in API order, no rating filter. | OK |
+| Tripadvisor content kept apart from other ratings (MT 3.4.2(f)(h)) | Own rating badge at the top; Tripadvisor block is its own card. | OK |
+| Mark + link back: property name, review count, "Read more…", "More on Tripadvisor", "Write a review" (MT 3.4.2(a), linking policy) | Plain-text attribution, no logo, no outbound link (Review 2 choice, FEC §12 URL rule). | **Open: owner decision** |
+| No caching except the location ID (caching policy) | Rating and reviews cached `Tripadvisor:CacheMinutes` = 720. | **Open: owner decision** (dropping the cache multiplies billed calls) |
+| No modification of content without permission; AI use needs a separate agreement (MT 3.4.4(a), 3.1.2) | Gemini translation for Travelers. | **Open: owner decision** |
+| Truncation only with a "Read more" link, never below 200 chars (MT 3.4.4(a)) | Reviews are not truncated. | OK |
+
+Public access adds load, so the per-address limit now gives signed-in users their own window
+(`user:{id}`); guests share `ip:{address}`. Whether the API sees the visitor address or the web proxy
+address depends on the hosting forwarded-headers setup (`NOT_VERIFIED`).
 
 ## API contract changes
 
