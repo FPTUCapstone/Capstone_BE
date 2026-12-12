@@ -70,8 +70,8 @@ Wikimedia Commons photos when the POI has no photo, and existing tags when the P
 edits are never overwritten and no tag is created. Descriptions are written for TripMate; nothing is
 copied from Tripadvisor, Google or Wikipedia. Each photo is a free-licence Commons thumbnail checked
 to show the place, with author and licence in the caption (the web shows it under the gallery).
-It also fills empty `phone_number` / `website_url` of nine POIs from OpenStreetMap (ODbL) and the
-existing restaurant source; that part needs `migrations/20261212_add_poi_contact.sql` and is skipped
+It also fills empty `phone_number` / `website_url` of 14 POIs from OpenStreetMap (ODbL), the
+existing restaurant source and the official website of the place; that part needs `migrations/20261212_add_poi_contact.sql` and is skipped
 with a message without it.
 `@DryRun = 1` (the default) prints the counts and rolls back; set it to `0` to apply. Apply it after
 the four POI seeds above (`sqlcmd -I -f 65001`); a second run changes nothing.

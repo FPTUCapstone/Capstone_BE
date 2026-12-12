@@ -18,7 +18,7 @@ contact. The Tripadvisor block was shown to signed-in Travelers only.
 | 3 | Photos are hotlinked Wikimedia Commons thumbnails (CC0 / PD / CC BY / CC BY-SA) with author and licence in the caption; the web lists the captions under the gallery. | CC BY / BY-SA require visible attribution. POIs without a correct free photo keep the category placeholder. |
 | 4 | New nullable columns `catalog.POIs.phone_number` and `website_url` (`20261212_add_poi_contact.sql`, also in `tripmate_schema_v7.sql`). | Contact is the main missing fact on a place page. |
 | 5 | Contact is edited through `PUT /api/v1/admin/pois/{id}/contact` (Staff, Administrator), not through the full-replace `PUT /api/v1/admin/pois/{id}`. | A full replace would clear the contact whenever an older client (or the mobile staff flow) sends the master data without it. |
-| 6 | Contact data: OpenStreetMap tags (ODbL) of the same-named object at the POI, plus `madamelan.vn` from the existing seed source. Every website answered HTTP 200 on 2026-12-12; failing links were dropped. | Open licence that allows storage. |
+| 6 | Contact data: OpenStreetMap tags (ODbL) of the same-named object at the POI, plus `madamelan.vn` from the existing seed source; on 2026-12-13 five more from the place's own official website (phone as published there). Every website answered HTTP 200; failing links were dropped. | Open licence that allows storage. |
 | 7 | `GET /api/v1/pois/{id}/external-reviews` is public (`AllowAnonymous`); translation stays Traveler-only. Review 2 D6 itself only puts Tripadvisor behind `Tripadvisor__Enabled`; the Traveler-only access came from the Review 2 implementation (`[Authorize(Roles = Traveler)]` on `develop` `d65afdd7`). | Confirmed by the team member on 2026-12-12 ("Review TripAdvisor cho mọi người"). |
 
 ## More Tripadvisor links (2026-12-13)
@@ -108,5 +108,7 @@ Comparison with a similar Da Nang places site showed the TripMate detail page al
 ## Not done
 
 - Mobile app screens were not changed (`NOT_VERIFIED` whether they need the contact card or the credit list).
-- 20 POIs still have no photo: no correct free-licence photo was found.
+- 19 POIs still have no photo: no correct free-licence photo was found on Wikimedia Commons or Openverse
+  (Flickr CC) on 2026-12-13; they keep the category placeholder. Mostly restaurants and small venues.
+- 27 POIs have no phone or website: no open-licence or official source was found.
 - 6 POIs have no Tripadvisor link (listed above).

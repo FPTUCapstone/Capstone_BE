@@ -21,13 +21,17 @@
    - Photos: Wikimedia Commons files under CC0 / public domain / CC BY / CC BY-SA, checked by hand
      to show the POI itself, looked up and verified (HTTP 200, image content type) on 2026-12-12. The caption
      carries the author and licence required by CC BY / BY-SA. Commons thumbnails are hotlinked;
-     no image binary is stored. POIs without a matching free photo (most restaurants, Am Phu Cave,
+     no image binary is stored. Am Phu Cave photos were added on 2026-12-13 after a second search.
+     POIs without a matching free photo (most restaurants,
      Mikazuki, APEC Park, Non Nuoc, Ho Chi Minh Museum, 3D Art In Paradise, Hoa Phu Thanh,
      Suoi Luong, Lien Chieu) keep the category placeholder instead of an unrelated picture.
    - Contact details: OpenStreetMap tags (© OpenStreetMap contributors, ODbL) of the object with the
      same name at the POI, read through Overpass on 2026-12-12, plus madamelan.vn from the source
      already stored by 20261016_seed_danang_restaurants.sql. Every website answered HTTP 200 on
      2026-12-12; a link that failed (403/404) was left out. Phone numbers are as published in OSM.
+     Added 2026-12-13 from the official website of the place itself: Cham Sculpture museum,
+     Da Nang Museum, Than Tai, VinWonders Nam Hoi An (answers HTTP 200 to a browser; the 2026-12-12
+     check got 403 from a bot user agent) and Suoi Luong (Hai Van Park).
    - No Tripadvisor content is stored; its rating and reviews stay live (TerraTripadvisorClient).
 
    @DryRun = 1 (default) prints what would change and rolls back. Set it to 0 to apply.
@@ -274,7 +278,10 @@ Feel free to use any of my images, CC BY 4.0 (Wikimedia Commons)'),
         (N'Chợ Hàn', 0, N'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/Han_Market_-_Da_Nang%2C_Vietnam_-_DSC02375.JPG/1280px-Han_Market_-_Da_Nang%2C_Vietnam_-_DSC02375.JPG', N'Chợ Hàn Đà Nẵng — Ảnh: Daderot, CC0 (Wikimedia Commons)'),
         (N'Chợ Hàn', 1, N'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/Han_Market_Da_Nang.JPG/1280px-Han_Market_Da_Nang.JPG', N'Bên trong chợ Hàn — Ảnh: Dragfyre, CC BY-SA 3.0 (Wikimedia Commons)'),
         (N'Chợ Hàn', 2, N'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/66/Fabric_in_Han_Market_-_Da_Nang%2C_Vietnam_-_DSC02377.JPG/1280px-Fabric_in_Han_Market_-_Da_Nang%2C_Vietnam_-_DSC02377.JPG', N'Quầy vải trong chợ Hàn — Ảnh: Daderot, CC0 (Wikimedia Commons)'),
-        (N'Chợ Đêm An Thượng', 0, N'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Welcome_sign_at_An_Thuong_tourist_streets_entry%2C_Da_Nang.jpg/1280px-Welcome_sign_at_An_Thuong_tourist_streets_entry%2C_Da_Nang.jpg', N'Cổng khu phố du lịch An Thượng — Ảnh: Klientos, CC BY-SA 4.0 (Wikimedia Commons)');
+        (N'Chợ Đêm An Thượng', 0, N'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Welcome_sign_at_An_Thuong_tourist_streets_entry%2C_Da_Nang.jpg/1280px-Welcome_sign_at_An_Thuong_tourist_streets_entry%2C_Da_Nang.jpg', N'Cổng khu phố du lịch An Thượng — Ảnh: Klientos, CC BY-SA 4.0 (Wikimedia Commons)'),
+        (N'Am Phu Cave', 0, N'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/06/Thuy_Son_Am_Phu_Cave_1.jpg/1280px-Thuy_Son_Am_Phu_Cave_1.jpg', N'Bàn thờ dưới giếng trời trong động Âm Phủ — Ảnh: Christophe95, CC BY-SA 4.0 (Wikimedia Commons)'),
+        (N'Am Phu Cave', 1, N'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/78/Thuy_Son_Am_Phu_Cave_2.jpg/1280px-Thuy_Son_Am_Phu_Cave_2.jpg', N'Tượng đá trong động Âm Phủ — Ảnh: Christophe95, CC BY-SA 4.0 (Wikimedia Commons)'),
+        (N'Am Phu Cave', 2, N'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8e/Thuy_Son_Am_Phu_Cave_3.jpg/1280px-Thuy_Son_Am_Phu_Cave_3.jpg', N'Tượng cảnh âm phủ trong động — Ảnh: Christophe95, CC BY-SA 4.0 (Wikimedia Commons)');
 
     -- One POI per name; a missing or duplicated name is skipped rather than guessed.
     DECLARE @Target TABLE (name NVARCHAR(200) COLLATE Latin1_General_100_CI_AI PRIMARY KEY, poi_id BIGINT NOT NULL);
@@ -337,7 +344,13 @@ Feel free to use any of my images, CC BY 4.0 (Wikimedia Commons)'),
         (N'Bánh xèo Bà Dưỡng', N'+84 236 3873 168', NULL),
         (N'Bún chả cá 109', N'+84 94 571 31 71', NULL),
         (N'Hải sản Mộc Quán', N'+84 905 665 058', NULL),
-        (N'Morning Glory Signature', N'+84 944 210 210', NULL))
+        (N'Morning Glory Signature', N'+84 944 210 210', NULL),
+        -- Official websites, read 2026-12-13 (phone as published on the same site).
+        (N'Da Nang Museum of Cham Sculpture', N'+84 236 3572 935', N'https://chammuseum.vn/'),
+        (N'Da Nang Museum', N'+84 236 3886 236', N'https://baotangdanang.vn/'),
+        (N'Than Tai Hot Spring Park', N'+84 898 181 777', N'https://nuithantai.vn/'),
+        (N'VinWonders Nam Hội An', N'1900 6677', N'https://vinwonders.com/vi/vinwonders-nam-hoi-an/'),
+        (N'Suoi Luong Ecotourism Area', N'+84 935 449 344', N'https://suoiluong.vn/'))
         AS contact(name, phone_number, website_url)
     INNER JOIN @Target AS target ON target.name = contact.name COLLATE Latin1_General_100_CI_AI;
 
