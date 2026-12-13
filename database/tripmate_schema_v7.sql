@@ -2004,7 +2004,10 @@ CREATE TABLE social.TravelGroups (
     itinerary_id        BIGINT NOT NULL REFERENCES planning.Itineraries(itinerary_id),
     host_user_id           BIGINT NOT NULL REFERENCES dbo.Users(user_id),
     name                      NVARCHAR(150) NULL,
-    created_at                  DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    created_at                  DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    trip_id                     BIGINT NULL,
+    CONSTRAINT FK_TravelGroups_Trip
+        FOREIGN KEY (trip_id) REFERENCES planning.Trips(trip_id)
 );
 GO
 

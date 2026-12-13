@@ -85,5 +85,30 @@ BEGIN
 END;
 GO
 
+IF COL_LENGTH(N'social.TravelGroups', N'trip_id') IS NULL
+    ALTER TABLE social.TravelGroups ADD trip_id BIGINT NULL;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.foreign_keys
+    WHERE parent_object_id = OBJECT_ID(N'social.TravelGroups')
+      AND name = N'FK_TravelGroups_Trip')
+BEGIN
+    ALTER TABLE social.TravelGroups
+        ADD CONSTRAINT FK_TravelGroups_Trip FOREIGN KEY (trip_id) REFERENCES planning.Trips(trip_id);
+END;
+
+/* One active group per trip. Single-itinerary groups (trip_id NULL) keep their current behaviour.
+   Only here, not in tripmate_schema_v7.sql: status comes from the UC-21 migration. */
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'social.TravelGroups')
+      AND name = N'UX_TravelGroups_Trip_Active')
+BEGIN
+    CREATE UNIQUE INDEX UX_TravelGroups_Trip_Active
+        ON social.TravelGroups(trip_id) WHERE trip_id IS NOT NULL AND status = 'Active';
+END;
+GO
+
 COMMIT TRANSACTION;
 GO

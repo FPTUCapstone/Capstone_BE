@@ -153,6 +153,40 @@ public sealed class MultiDayTripsMigrationSqlServerTests
         await singleDay.Should().NotThrowAsync();
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task TravelGroups_OneActiveGroupPerTrip()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var travelerId = await InsertTravelerAsync(database);
+        var tripId = await InsertTripAsync(database, travelerId);
+        var itineraryId = await InsertItineraryAsync(database, travelerId);
+        var firstGroupId = await InsertGroupAsync(database, itineraryId, travelerId, tripId);
+
+        var secondActive = () => InsertGroupAsync(database, itineraryId, travelerId, tripId);
+        await secondActive.Should().ThrowAsync<SqlException>().WithMessage("*UX_TravelGroups_Trip_Active*");
+
+        await database.ExecuteNonQueryAsync($"""
+            UPDATE social.TravelGroups SET status = 'Closed', closed_at = SYSUTCDATETIME()
+            WHERE group_id = {firstGroupId};
+            """);
+        await secondActive.Should().NotThrowAsync();
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task TravelGroups_WithoutTrip_KeepSeveralActiveGroups()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var travelerId = await InsertTravelerAsync(database);
+        var itineraryId = await InsertItineraryAsync(database, travelerId);
+        await InsertGroupAsync(database, itineraryId, travelerId);
+
+        var second = () => InsertGroupAsync(database, itineraryId, travelerId);
+
+        await second.Should().NotThrowAsync();
+    }
+
     private static Task<long> InsertTravelerAsync(SqlServerTestDatabase database) =>
         database.ExecuteScalarAsync<long>($"""
             INSERT dbo.Users(role, email, full_name)
@@ -192,6 +226,29 @@ public sealed class MultiDayTripsMigrationSqlServerTests
             VALUES (
                 {travelerId}, NEWID(), REPLICATE('a', 64), '2027-01-10T01:00:00', 16.06, 108.22,
                 16.06, 108.22, 480, 10{tripValues});
+            SELECT CONVERT(BIGINT, SCOPE_IDENTITY());
+            """);
+    }
+
+    private static Task<long> InsertItineraryAsync(SqlServerTestDatabase database, long travelerId) =>
+        database.ExecuteScalarAsync<long>($"""
+            INSERT planning.Itineraries(traveler_user_id, source_type, title, status)
+            VALUES ({travelerId}, 'Manual', N'Trip day', 'Draft');
+            SELECT CONVERT(BIGINT, SCOPE_IDENTITY());
+            """);
+
+    private static Task<long> InsertGroupAsync(
+        SqlServerTestDatabase database,
+        long itineraryId,
+        long hostId,
+        long? tripId = null)
+    {
+        var tripColumn = tripId is null ? string.Empty : ", trip_id";
+        var tripValue = tripId is null ? string.Empty : $", {tripId}";
+
+        return database.ExecuteScalarAsync<long>($"""
+            INSERT social.TravelGroups(itinerary_id, host_user_id, name{tripColumn})
+            VALUES ({itineraryId}, {hostId}, N'Trip group'{tripValue});
             SELECT CONVERT(BIGINT, SCOPE_IDENTITY());
             """);
     }
