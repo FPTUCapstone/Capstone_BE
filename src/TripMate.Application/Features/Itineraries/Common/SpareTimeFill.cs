@@ -66,6 +66,38 @@ public static class SpareTimeFill
         return null;
     }
 
+    private static readonly IReadOnlyDictionary<string, int> EmptyGroupCounts =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly IReadOnlySet<string> EmptyLovedCategories =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Counts existing stops by canonical diversity group.</summary>
+    public static Dictionary<string, int> CountDiversityGroups(IEnumerable<string?> categoryNames)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var categoryName in categoryNames)
+        {
+            var group = PoiCategoryNames.GetDiversityGroup(categoryName);
+            counts[group] = counts.GetValueOrDefault(group) + 1;
+        }
+
+        return counts;
+    }
+
+    /// <summary>Returns true when adding a POI in <paramref name="categoryName"/> stays below its diversity cap.</summary>
+    public static bool CanAddUnderDiversityCap(
+        string? categoryName,
+        IReadOnlyDictionary<string, int> groupCounts,
+        DiversityCapOptions diversityCaps,
+        IReadOnlySet<string> lovedCategories)
+    {
+        var group = PoiCategoryNames.GetDiversityGroup(categoryName);
+        var isLoved = PoiCategoryNames.IsDiversityGroupLoved(group, lovedCategories);
+        var cap = diversityCaps.GetBaseCap(group, isLoved);
+        return groupCounts.GetValueOrDefault(group) < cap;
+    }
+
     /// <summary>
     /// Tries the ranked places one by one, each at the position that adds the least distance, and keeps one when the
     /// whole trip still returns before the window ends. Stops once less than <see cref="MinSpareMinutes"/> is left.
@@ -82,13 +114,26 @@ public static class SpareTimeFill
         IReadOnlyDictionary<long, RoutePoint> locations,
         int maxStops,
         Func<IReadOnlyList<ItineraryStop>, CancellationToken, Task<GeneratedItineraryPlan?>> schedule,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<long, string?>? categoryByPoiId = null,
+        DiversityCapOptions? diversityCaps = null,
+        IReadOnlySet<string>? lovedCategories = null,
+        int? maxAdditions = null)
     {
         var current = stops.ToList();
         var added = new HashSet<long>();
+        var addedOrder = new List<long>();
+        var detourMinutesByPoiId = new Dictionary<long, int>();
+        var groupCounts = categoryByPoiId is not null
+            ? CountDiversityGroups(stops.Select(stop => categoryByPoiId.GetValueOrDefault(stop.PoiId)))
+            : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var effectiveLoved = lovedCategories ?? EmptyLovedCategories;
+
         foreach (var placeId in rankedPlaceIds)
         {
-            if ((windowEndUtc - plan.EndAtUtc).TotalMinutes < MinSpareMinutes || current.Count >= maxStops)
+            if ((windowEndUtc - plan.EndAtUtc).TotalMinutes < MinSpareMinutes
+                || current.Count >= maxStops
+                || (maxAdditions.HasValue && added.Count >= maxAdditions.Value))
             {
                 break;
             }
@@ -98,6 +143,17 @@ public static class SpareTimeFill
                 continue;
             }
 
+            string? candidateCategory = null;
+            if (categoryByPoiId is not null)
+            {
+                candidateCategory = categoryByPoiId.GetValueOrDefault(placeId);
+                if (diversityCaps is not null
+                    && !CanAddUnderDiversityCap(candidateCategory, groupCounts, diversityCaps, effectiveLoved))
+                {
+                    continue;
+                }
+            }
+
             var index = BestInsertIndex(current, locations, start, end, location);
             var trial = current.ToList();
             // The new stop continues the leg it splits, so it keeps that leg's transport.
@@ -105,16 +161,25 @@ public static class SpareTimeFill
             var trialPlan = await schedule(trial, cancellationToken);
             if (trialPlan is not null && trialPlan.EndAtUtc <= windowEndUtc)
             {
+                detourMinutesByPoiId[placeId] = (int)Math.Round((trialPlan.EndAtUtc - plan.EndAtUtc).TotalMinutes);
                 current = trial;
                 plan = trialPlan;
                 added.Add(placeId);
+                addedOrder.Add(placeId);
+                if (categoryByPoiId is not null)
+                {
+                    var group = PoiCategoryNames.GetDiversityGroup(candidateCategory);
+                    groupCounts[group] = groupCounts.GetValueOrDefault(group) + 1;
+                }
             }
         }
 
-        return added.Count == 0 ? null : new FillResult(current, plan, added);
+        return added.Count == 0
+            ? null
+            : new FillResult(current, plan, added, addedOrder, detourMinutesByPoiId);
     }
 
-    private static int BestInsertIndex(
+    internal static int BestInsertIndex(
         IReadOnlyList<ItineraryStop> stops,
         IReadOnlyDictionary<long, RoutePoint> locations,
         RoutePoint start,
@@ -155,7 +220,10 @@ public static class SpareTimeFill
         IReadOnlySet<long> excludedPoiIds,
         double corridorKm,
         int limit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, int>? existingGroupCounts = null,
+        DiversityCapOptions? diversityCaps = null,
+        IReadOnlySet<string>? lovedCategories = null)
     {
         if (limit <= 0 || route.Count < 2)
         {
@@ -213,13 +281,25 @@ public static class SpareTimeFill
                 : null;
         }
 
-        return alongRoute
+        var ordered = alongRoute
             .Select(entry => (entry.Poi, entry.Tier, Score: score(entry.Poi)))
             .Where(entry => entry.Score.HasValue)
             .OrderBy(entry => entry.Tier)
             .ThenByDescending(entry => entry.Score)
             .ThenBy(entry => entry.Poi.Id)
-            .Take(limit)
+            .ToArray();
+
+        if (diversityCaps is not null)
+        {
+            var counts = existingGroupCounts ?? EmptyGroupCounts;
+            var loved = lovedCategories ?? EmptyLovedCategories;
+            ordered = ordered
+                .Where(entry => CanAddUnderDiversityCap(entry.Poi.Category?.Name, counts, diversityCaps, loved))
+                .ToArray();
+        }
+
+        return DiversityStratifiedSelector
+            .Select(ordered, limit, entry => entry.Poi.Category?.Name)
             .Select(entry => entry.Poi)
             .ToArray();
     }
@@ -228,4 +308,6 @@ public static class SpareTimeFill
 public sealed record FillResult(
     IReadOnlyList<ItineraryStop> Stops,
     GeneratedItineraryPlan Plan,
-    IReadOnlySet<long> AddedPoiIds);
+    IReadOnlySet<long> AddedPoiIds,
+    IReadOnlyList<long>? AddedOrder = null,
+    IReadOnlyDictionary<long, int>? DetourMinutesByPoiId = null);

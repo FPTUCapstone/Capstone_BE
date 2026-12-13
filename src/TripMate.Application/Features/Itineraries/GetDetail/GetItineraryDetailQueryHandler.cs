@@ -72,12 +72,14 @@ public sealed class GetItineraryDetailQueryHandler(
                 cancellationToken);
         var context = await ItineraryDetailContext.LoadAsync(dbContext, access.SchedulingRequestId, cancellationToken);
 
+        var thumbnails = await LoadThumbnailsAsync(dbContext, itinerary, cancellationToken);
         var response = ToResponse(
             itinerary,
             access.CanManage,
             context.Request,
             context.EndPoi,
-            isNavigationInProgress);
+            isNavigationInProgress,
+            thumbnails);
         if (isRouteFinished)
         {
             response = response with { Status = Domain.Entities.Itinerary.CompletedStatus };
@@ -93,18 +95,46 @@ public sealed class GetItineraryDetailQueryHandler(
         return Result.Success(response);
     }
 
+    internal static async Task<IReadOnlyDictionary<long, string>> LoadThumbnailsAsync(
+        IApplicationDbContext dbContext,
+        Domain.Entities.Itinerary itinerary,
+        CancellationToken cancellationToken)
+    {
+        var poiIds = itinerary.Items
+            .Where(item => item.PointOfInterestId.HasValue)
+            .Select(item => item.PointOfInterestId!.Value)
+            .Distinct()
+            .ToArray();
+        if (poiIds.Length == 0)
+        {
+            return new Dictionary<long, string>();
+        }
+
+        return (await dbContext.PoiPhotos
+                .AsNoTracking()
+                .Where(photo => poiIds.Contains(photo.PointOfInterestId))
+                .Select(photo => new { photo.PointOfInterestId, photo.SortOrder, photo.Id, photo.Url })
+                .ToListAsync(cancellationToken))
+            .GroupBy(photo => photo.PointOfInterestId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.OrderBy(photo => photo.SortOrder).ThenBy(photo => photo.Id).First().Url);
+    }
+
     internal static ItineraryDetailResponse ToResponse(
         Domain.Entities.Itinerary itinerary,
         bool canManage,
         Domain.Entities.SchedulingRequest? request,
         Domain.Entities.PointOfInterest? endPoi,
-        bool isNavigationInProgress = false)
+        bool isNavigationInProgress = false,
+        IReadOnlyDictionary<long, string>? thumbnails = null)
     {
         var response = ToResponse(
             itinerary,
             canManage,
             request?.Id ?? itinerary.SchedulingRequestId ?? 0,
-            isNavigationInProgress);
+            isNavigationInProgress,
+            thumbnails);
         if (request is null)
         {
             return response;
@@ -130,7 +160,8 @@ public sealed class GetItineraryDetailQueryHandler(
         Domain.Entities.Itinerary itinerary,
         bool canManage,
         long schedulingRequestId,
-        bool isNavigationInProgress = false)
+        bool isNavigationInProgress = false,
+        IReadOnlyDictionary<long, string>? thumbnails = null)
     {
         var orderedItems = itinerary.Items.OrderBy(item => item.SequenceNo).ToArray();
         var items = orderedItems
@@ -164,7 +195,10 @@ public sealed class GetItineraryDetailQueryHandler(
                     && item.PointOfInterest is not null
                     && item.StayDurationMinutes < item.PointOfInterest.AverageVisitDurationMinutes,
                 item.IsStayCustom,
-                item.AddedByFill))
+                item.AddedByFill,
+                item.PointOfInterestId is { } poiId && thumbnails is not null
+                    ? thumbnails.GetValueOrDefault(poiId)
+                    : null))
             .ToArray();
 
         return new ItineraryDetailResponse(

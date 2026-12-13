@@ -87,7 +87,7 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
     }
 
     [Fact]
-    public async Task CreateAdjustedVersion_AfterAShorterStay_FillsSpareTimeWithAPlaceAlongTheRoute()
+    public async Task CreateAdjustedVersion_AfterAShorterStay_DoesNotAutoFill_AndSuggestSpareTimeFillReturnsPlaceAlongRoute()
     {
         await using var dbContext = TestDbContext.Create();
         var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum", visitMinutes: 240);
@@ -95,19 +95,31 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         var farAway = await AddPoiAsync(dbContext, "Nature", "Far Island", 16.2000m, 108.5000m);
         var request = await AddRequestAsync(dbContext, availableMinutes: 300);
         var original = await AddItineraryAsync(dbContext, request, (museum.Id, 240, false));
+        var service = new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions);
 
-        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
-            .CreateAdjustedVersionAsync(
-                original,
-                request,
-                [new ItineraryStop(museum.Id, StayMinutes: 45)],
-                CancellationToken.None);
+        var adjusted = await service.CreateAdjustedVersionAsync(
+            original,
+            request,
+            [new ItineraryStop(museum.Id, StayMinutes: 45)],
+            CancellationToken.None);
 
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        Visit(result.Value, nearby.Id).AddedByFill.Should().BeTrue();
-        Visit(result.Value, museum.Id).AddedByFill.Should().BeFalse();
-        result.Value.Items.Should().NotContain(item => item.PointOfInterestId == farAway.Id);
-        result.Value.ValidToUtc.Should().BeOnOrBefore(request.StartAtUtc.AddMinutes(300));
+        adjusted.IsSuccess.Should().BeTrue(adjusted.ErrorMessage);
+        Visit(adjusted.Value, museum.Id).AddedByFill.Should().BeFalse();
+        adjusted.Value.Items.Should().NotContain(item => item.PointOfInterestId == nearby.Id);
+        adjusted.Value.Items.Should().NotContain(item => item.PointOfInterestId == farAway.Id);
+        adjusted.Value.ValidToUtc.Should().BeOnOrBefore(request.StartAtUtc.AddMinutes(300));
+
+        await dbContext.SaveChangesAsync();
+        var suggestions = await service.SuggestSpareTimeFillAsync(
+            adjusted.Value,
+            request,
+            [new ItineraryStop(museum.Id, StayMinutes: 45)],
+            CancellationToken.None);
+
+        suggestions.SpareMinutes.Should().BeGreaterThanOrEqualTo(SpareTimeFill.MinSpareMinutes);
+        suggestions.Candidates.Select(candidate => candidate.Poi.Id).Should().Equal(nearby.Id);
+        suggestions.Candidates[0].InsertIndex.Should().BeInRange(0, 1);
+        suggestions.Candidates[0].StayDurationMinutes.Should().Be(60);
     }
 
     [Fact]
@@ -145,7 +157,7 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
     }
 
     [Fact]
-    public async Task CreateAdjustedVersion_ADismissedPlaceIsNeverAddedAgain()
+    public async Task SuggestSpareTimeFill_ADismissedPlaceIsNeverSuggestedAgain()
     {
         await using var dbContext = TestDbContext.Create();
         var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum", visitMinutes: 240);
@@ -154,21 +166,28 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         var request = await AddRequestAsync(dbContext, availableMinutes: 300);
         request.DismissFillPois([dismissed.Id]);
         var original = await AddItineraryAsync(dbContext, request, (museum.Id, 240, false));
+        var service = new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions);
 
-        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
-            .CreateAdjustedVersionAsync(
-                original,
-                request,
-                [new ItineraryStop(museum.Id, StayMinutes: 45)],
-                CancellationToken.None);
+        var adjusted = await service.CreateAdjustedVersionAsync(
+            original,
+            request,
+            [new ItineraryStop(museum.Id, StayMinutes: 45)],
+            CancellationToken.None);
+        adjusted.IsSuccess.Should().BeTrue(adjusted.ErrorMessage);
+        await dbContext.SaveChangesAsync();
 
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        result.Value.Items.Should().NotContain(item => item.PointOfInterestId == dismissed.Id);
-        Visit(result.Value, other.Id).AddedByFill.Should().BeTrue();
+        var suggestions = await service.SuggestSpareTimeFillAsync(
+            adjusted.Value,
+            request,
+            [new ItineraryStop(museum.Id, StayMinutes: 45)],
+            CancellationToken.None);
+
+        suggestions.Candidates.Select(candidate => candidate.Poi.Id).Should().NotContain(dismissed.Id);
+        suggestions.Candidates.Select(candidate => candidate.Poi.Id).Should().Contain(other.Id);
     }
 
     [Fact]
-    public async Task CreateAdjustedVersion_FillsWithThePlaceThatMatchesTheTravelersInterestsFirst()
+    public async Task SuggestSpareTimeFill_SuggestsThePlaceThatMatchesTheTravelersInterestsFirst()
     {
         await using var dbContext = TestDbContext.Create();
         var museum = await AddPoiAsync(dbContext, "Nature", "Son Tra Viewpoint", visitMinutes: 240);
@@ -178,18 +197,89 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         dbContext.TravelerProfiles.Add(TravelerProfile.Create(request.TravelerUserId, "[\"culture\"]", Now));
         await dbContext.SaveChangesAsync();
         var original = await AddItineraryAsync(dbContext, request, (museum.Id, 240, false));
+        var service = new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions);
 
         // 30 + 2 legs = 50 minutes leaves 100; one more place (60 + 1 leg) fits, a second does not.
-        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
-            .CreateAdjustedVersionAsync(
-                original,
+        var adjusted = await service.CreateAdjustedVersionAsync(
+            original,
+            request,
+            [new ItineraryStop(museum.Id, StayMinutes: 30)],
+            CancellationToken.None);
+        adjusted.IsSuccess.Should().BeTrue(adjusted.ErrorMessage);
+        await dbContext.SaveChangesAsync();
+
+        var suggestions = await service.SuggestSpareTimeFillAsync(
+            adjusted.Value,
+            request,
+            [new ItineraryStop(museum.Id, StayMinutes: 30)],
+            CancellationToken.None);
+
+        suggestions.Candidates.Select(candidate => candidate.Poi.Id).Should().Equal(pagoda.Id);
+        suggestions.Candidates.Select(candidate => candidate.Poi.Id).Should().NotContain(bar.Id);
+    }
+
+    [Fact]
+    public async Task SuggestSpareTimeFill_EnforcesDiversityCaps_SkipsSecondBeachAndExtraHeritage()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var temple1 = await AddPoiAsync(dbContext, "Danh lam & Di sản", "Chùa Linh Ứng", visitMinutes: 30);
+        var temple2 = await AddPoiAsync(dbContext, "Danh lam & Di sản", "Chùa Đà Sơn", 16.0475m, 108.2069m, visitMinutes: 30);
+        var extraTemple = await AddPoiAsync(dbContext, "Danh lam & Di sản", "Chùa Tam Thai", 16.0476m, 108.2069m, visitMinutes: 30);
+        var beach1 = await AddPoiAsync(dbContext, "Bãi biển", "Bãi Tắm Tân Trà", 16.0477m, 108.2070m, visitMinutes: 30);
+        var beach2 = await AddPoiAsync(dbContext, "Bãi biển", "Bãi biển Non Nước", 16.0478m, 108.2071m, visitMinutes: 30);
+        var park = await AddPoiAsync(dbContext, "Thiên nhiên", "Công viên Biển Đông", 16.0479m, 108.2072m, visitMinutes: 30);
+        var request = await AddRequestAsync(
+            dbContext,
+            availableMinutes: 480,
+            mandatoryPoiIdsJson: $"[{temple1.Id},{temple2.Id}]");
+        var draft = Itinerary.CreateCspGenerated(
+            request,
+            "Draft trip",
+            request.StartAtUtc,
+            request.StartAtUtc.AddMinutes(90),
+            1);
+        draft.AddItem(ItineraryItem.CreateVisit(1, temple1.Id, request.StartAtUtc.AddMinutes(10), request.StartAtUtc.AddMinutes(40), true, null, "Chosen"));
+        draft.AddItem(ItineraryItem.CreateVisit(2, temple2.Id, request.StartAtUtc.AddMinutes(50), request.StartAtUtc.AddMinutes(80), true, null, "Chosen"));
+        dbContext.Itineraries.Add(draft);
+        await dbContext.SaveChangesAsync();
+
+        var suggestions = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
+            .SuggestSpareTimeFillAsync(
+                draft,
                 request,
-                [new ItineraryStop(museum.Id, StayMinutes: 30)],
+                [new ItineraryStop(temple1.Id, StayMinutes: 30), new ItineraryStop(temple2.Id, StayMinutes: 30)],
                 CancellationToken.None);
 
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        Visit(result.Value, pagoda.Id).AddedByFill.Should().BeTrue();
-        result.Value.Items.Should().NotContain(item => item.PointOfInterestId == bar.Id);
+        var suggestedIds = suggestions.Candidates.Select(candidate => candidate.Poi.Id).ToArray();
+        suggestedIds.Should().NotContain(extraTemple.Id);
+        suggestedIds.Count(id => id == beach1.Id || id == beach2.Id).Should().Be(1);
+        suggestedIds.Should().Contain(park.Id);
+    }
+
+    [Fact]
+    public async Task SuggestSpareTimeFill_WhenActive_OrUnderSixtyMinutesSpare_ReturnsEmpty()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum", visitMinutes: 60);
+        await AddPoiAsync(dbContext, "Nature", "Riverside Park", 16.0480m, 108.2070m, visitMinutes: 30);
+        var request = await AddRequestAsync(dbContext, availableMinutes: 120);
+        var tightDraft = Itinerary.CreateCspGenerated(
+            request, "Tight", request.StartAtUtc, request.StartAtUtc.AddMinutes(80), 1);
+        tightDraft.AddItem(ItineraryItem.CreateVisit(1, museum.Id, request.StartAtUtc.AddMinutes(10), request.StartAtUtc.AddMinutes(70), true, null, "Chosen"));
+        var active = Itinerary.CreateCspGenerated(
+            request, "Active", request.StartAtUtc, request.StartAtUtc.AddMinutes(40), 2);
+        active.AddItem(ItineraryItem.CreateVisit(1, museum.Id, request.StartAtUtc.AddMinutes(10), request.StartAtUtc.AddMinutes(30), true, null, "Chosen"));
+        active.Accept(Now);
+        dbContext.Itineraries.AddRange(tightDraft, active);
+        await dbContext.SaveChangesAsync();
+        var service = new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions);
+
+        var tightResult = await service.SuggestSpareTimeFillAsync(tightDraft, request, [new ItineraryStop(museum.Id)], CancellationToken.None);
+        var activeResult = await service.SuggestSpareTimeFillAsync(active, request, [new ItineraryStop(museum.Id)], CancellationToken.None);
+
+        tightResult.SpareMinutes.Should().Be(40);
+        tightResult.Candidates.Should().BeEmpty();
+        activeResult.Candidates.Should().BeEmpty();
     }
 
     [Fact]
@@ -360,27 +450,35 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
     }
 
     [Fact]
-    public async Task CreateAdjustedVersion_Filling_AsksOnceForTheStopsAndThePlacesAlongTheRoute()
+    public async Task SuggestSpareTimeFill_AsksOnceForTheStopsAndThePlacesAlongTheRoute()
     {
         await using var dbContext = TestDbContext.Create();
         var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum", visitMinutes: 240);
         var park = await AddPoiAsync(dbContext, "Nature", "Riverside Park", 16.0480m, 108.2070m);
-        var garden = await AddPoiAsync(dbContext, "Nature", "River Garden", 16.0485m, 108.2072m);
+        var garden = await AddPoiAsync(dbContext, "Adventure", "Asia Park", 16.0485m, 108.2072m);
         // Inside the 10 km search radius, outside the 2 km corridor.
         await AddPoiAsync(dbContext, "Nature", "North Hill", 16.1000m, StartLongitude);
         var request = await AddRequestAsync(dbContext, availableMinutes: 300);
         var original = await AddItineraryAsync(dbContext, request, (museum.Id, 240, false));
         var routes = new RecordingRouteDurationProvider();
+        var service = new ItineraryVersionService(dbContext, routes, NoBufferOptions);
 
-        var result = await new ItineraryVersionService(dbContext, routes, NoBufferOptions).CreateAdjustedVersionAsync(
+        var adjusted = await service.CreateAdjustedVersionAsync(
             original,
             request,
             [new ItineraryStop(museum.Id, StayMinutes: 45)],
             CancellationToken.None);
+        adjusted.IsSuccess.Should().BeTrue(adjusted.ErrorMessage);
+        await dbContext.SaveChangesAsync();
 
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        result.Value.Items.Where(item => item.AddedByFill).Select(item => item.PointOfInterestId)
-            .Should().BeEquivalentTo(new long?[] { park.Id, garden.Id });
+        var suggestions = await service.SuggestSpareTimeFillAsync(
+            adjusted.Value,
+            request,
+            [new ItineraryStop(museum.Id, StayMinutes: 45)],
+            CancellationToken.None);
+
+        suggestions.Candidates.Select(candidate => candidate.Poi.Id)
+            .Should().BeEquivalentTo([park.Id, garden.Id]);
         routes.Requests.Should().HaveCount(2);
         PoiIds(routes.Requests[0]).Should().BeEquivalentTo([museum.Id]);
         PoiIds(routes.Requests[1]).Should().BeEquivalentTo([museum.Id, park.Id, garden.Id]);

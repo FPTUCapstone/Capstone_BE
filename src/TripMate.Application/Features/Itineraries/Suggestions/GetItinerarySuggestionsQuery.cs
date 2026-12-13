@@ -24,7 +24,8 @@ public sealed record GetItinerarySuggestionsQuery(
 {
     public const string KindFood = "Food";
     public const string KindReplace = "Replace";
-    public static readonly string[] AllowedKinds = [KindFood, KindReplace];
+    public const string KindFill = "Fill";
+    public static readonly string[] AllowedKinds = [KindFood, KindReplace, KindFill];
 
     /// <summary>Nearest places scheduled per request; the best are returned.</summary>
     public const int CandidatesToEvaluate = 10;
@@ -36,7 +37,8 @@ public sealed record ItinerarySuggestionsDto(
     long ItineraryId,
     string Kind,
     decimal SearchRadiusKm,
-    IReadOnlyList<ItinerarySuggestionDto> Items);
+    IReadOnlyList<ItinerarySuggestionDto> Items,
+    int? SpareMinutes = null);
 
 /// <summary>
 /// <see cref="FitsItinerary"/> is null when routing was unavailable and only straight-line distance is known.
@@ -63,7 +65,9 @@ public sealed record ItinerarySuggestionDto(
     long? UnfitPoiId,
     int? OverflowMinutes,
     decimal? OverflowVnd,
-    TripadvisorRating? Tripadvisor);
+    TripadvisorRating? Tripadvisor,
+    int? InsertIndex = null,
+    int? StayDurationMinutes = null);
 
 public static class SuggestionDistanceSources
 {

@@ -10,7 +10,7 @@ public sealed class GetItinerarySuggestionsQueryValidator : AbstractValidator<Ge
         RuleFor(query => query.TravelerUserId).GreaterThan(0);
         RuleFor(query => query.Kind)
             .Must(kind => GetItinerarySuggestionsQuery.AllowedKinds.Contains(kind))
-            .WithMessage("Kind must be Food or Replace.");
+            .WithMessage("Kind must be Food, Replace, or Fill.");
         RuleFor(query => query.AfterItemId)
             .NotNull()
             .GreaterThan(0)

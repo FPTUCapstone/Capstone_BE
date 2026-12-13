@@ -286,4 +286,31 @@ public sealed class GetItineraryDetailQueryHandlerTests
 
         response.Items.Single().IsDurationCompressed.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task LoadThumbnailsAsync_ReturnsFirstPhotoBySortOrderAndNullWhenMissing()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var cat = PoiCategory.Create("Nature", null);
+        var withPhotos = PointOfInterest.Create(cat, "APEC Park", 16.058m, 108.223m, 1, StartAtUtc);
+        var withoutPhotos = PointOfInterest.Create(cat, "Dragon Bridge", 16.061m, 108.230m, 1, StartAtUtc);
+        dbContext.PointsOfInterest.AddRange(withPhotos, withoutPhotos);
+        dbContext.PoiPhotos.AddRange(
+            PoiPhoto.Create(withPhotos, "https://cdn.example/second.jpg", sortOrder: 2),
+            PoiPhoto.Create(withPhotos, "https://cdn.example/first.jpg", sortOrder: 0));
+        await dbContext.SaveChangesAsync();
+
+        var itinerary = Itinerary.CreateManual(1, "Thumbnails", Itinerary.DraftStatus, StartAtUtc);
+        itinerary.AddItem(ItineraryItem.CreateVisit(1, withPhotos.Id, StartAtUtc, StartAtUtc.AddMinutes(45), false, 0m, null));
+        itinerary.AddItem(ItineraryItem.CreateVisit(2, withoutPhotos.Id, StartAtUtc.AddMinutes(55), StartAtUtc.AddMinutes(85), false, 0m, null));
+        dbContext.Itineraries.Add(itinerary);
+        await dbContext.SaveChangesAsync();
+
+        var thumbnails = await GetItineraryDetailQueryHandler.LoadThumbnailsAsync(dbContext, itinerary, CancellationToken.None);
+        var response = GetItineraryDetailQueryHandler.ToResponse(itinerary, true, 1, thumbnails: thumbnails);
+
+        var items = response.Items.ToList();
+        items[0].ThumbnailUrl.Should().Be("https://cdn.example/first.jpg");
+        items[1].ThumbnailUrl.Should().BeNull();
+    }
 }
