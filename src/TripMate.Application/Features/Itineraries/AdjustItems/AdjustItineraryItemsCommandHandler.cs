@@ -187,11 +187,17 @@ public sealed class AdjustItineraryItemsCommandHandler(
             .ThenInclude(poi => poi!.Category)
             .SingleAsync(item => item.Id == itineraryId, cancellationToken);
         var context = await ItineraryDetailContext.LoadAsync(dbContext, itinerary.SchedulingRequestId, cancellationToken);
+        var thumbnails = await GetDetail.GetItineraryDetailQueryHandler.LoadThumbnailsAsync(
+            dbContext,
+            itinerary,
+            cancellationToken);
         return Result.Success(GetDetail.GetItineraryDetailQueryHandler.ToResponse(
             itinerary,
             true,
             context.Request,
-            context.EndPoi, tripReturn: context.TripReturn));
+            context.EndPoi,
+            thumbnails: thumbnails,
+            tripReturn: context.TripReturn));
     }
 
     private static Result<ItineraryDetailResponse> Failure(Result<ItineraryAccess> result) =>

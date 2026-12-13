@@ -34,6 +34,12 @@ public interface IItineraryVersionService
         int? availableMinutesOverride = null,
         EvaluationAnchor? anchor = null);
 
+    Task<SpareTimeFillSuggestions> SuggestSpareTimeFillAsync(
+        Itinerary itinerary,
+        SchedulingRequest request,
+        IReadOnlyList<ItineraryStop> stops,
+        CancellationToken cancellationToken);
+
     /// <summary>
     /// UC-15: builds the successor version of a trip that is being navigated, in the same scheduling series, without
     /// saving. It holds copies of <paramref name="keptItems"/> (stops already reached or skipped, original numbers
@@ -49,3 +55,14 @@ public interface IItineraryVersionService
         DateTimeOffset nowUtc,
         CancellationToken cancellationToken);
 }
+
+public sealed record SpareTimeFillCandidate(
+    PointOfInterest Poi,
+    int InsertIndex,
+    int StayDurationMinutes,
+    int? DetourMinutes,
+    DateTimeOffset? EstimatedArrival);
+
+public sealed record SpareTimeFillSuggestions(
+    int SpareMinutes,
+    IReadOnlyList<SpareTimeFillCandidate> Candidates);

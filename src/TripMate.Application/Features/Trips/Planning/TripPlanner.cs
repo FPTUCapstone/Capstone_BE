@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Geo;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
-using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Create;
@@ -255,8 +254,6 @@ public sealed class TripPlanner(
                 effective.Options,
                 timeOfDayOptions ?? new TimeOfDayOptions(),
                 candidates.Select(candidate => poisById[candidate.Id]).ToArray(),
-                (shortened, overtime, token) =>
-                    FillOvertimeDraftAsync(shortened, overtime, routing, effective.Options, token),
                 cancellationToken);
             if (day.Plan.IsFailure)
             {
@@ -362,73 +359,6 @@ public sealed class TripPlanner(
             mandatoryIds,
             lovedCategories,
             command.LunchBreak);
-
-    /// <summary>
-    /// As for a single-day draft that left places out: its spare time is filled, here only from the day's own pool,
-    /// so a place never turns up on two days.
-    /// </summary>
-    private static async Task<GeneratedItineraryPlan> FillOvertimeDraftAsync(
-        GenerationInput input,
-        OvertimeDraft.Outcome overtime,
-        IRouteDurationProvider routing,
-        SchedulingGenerationOptions options,
-        CancellationToken cancellationToken)
-    {
-        var windowEnd = input.StartAtUtc.AddMinutes(input.AvailableMinutes);
-        if ((windowEnd - overtime.Plan.EndAtUtc).TotalMinutes < SpareTimeFill.MinSpareMinutes)
-        {
-            return overtime.Plan;
-        }
-
-        var stops = overtime.Plan.Items
-            .Where(item => item.Kind == ItineraryItemKind.Visit && item.PointOfInterestId.HasValue)
-            .OrderBy(item => item.SequenceNo)
-            .Select(item => new ItineraryStop(item.PointOfInterestId!.Value))
-            .ToArray();
-        var places = input.Candidates
-            .Where(candidate => !input.MandatoryPoiIds.Contains(candidate.Id)
-                && stops.All(stop => stop.PoiId != candidate.Id))
-            .Take(SpareTimeFill.MaxFillCandidates)
-            .ToArray();
-        if (places.Length == 0)
-        {
-            return overtime.Plan;
-        }
-
-        var fillInput = input with { MandatoryPoiIds = stops.Select(stop => stop.PoiId).ToArray() };
-        var generation = new ItineraryGenerationService(routing, options);
-        var filled = await SpareTimeFill.FillAsync(
-            windowEnd,
-            input.Start,
-            input.End,
-            stops,
-            overtime.Plan,
-            places.Select(place => place.Id).ToArray(),
-            input.Candidates.ToDictionary(candidate => candidate.Id, candidate => candidate.Location),
-            AdjustItineraryItemsCommand.MaxStops,
-            async (trial, ct) =>
-            {
-                var result = await generation.GenerateFixedOrderAsync(
-                    fillInput,
-                    trial.Select(stop => stop.PoiId).ToArray(),
-                    ct);
-                return result.IsSuccess ? result.Value : null;
-            },
-            cancellationToken);
-        if (filled is null)
-        {
-            return overtime.Plan;
-        }
-
-        return filled.Plan with
-        {
-            Items = filled.Plan.Items
-                .Select(item => item.PointOfInterestId is { } poiId && filled.AddedPoiIds.Contains(poiId)
-                    ? item with { AddedByFill = true, IsMandatory = false }
-                    : item)
-                .ToArray(),
-        };
-    }
 
     private static Result<TripPlan> LeaseLost() =>
         Result.Failure<TripPlan>(

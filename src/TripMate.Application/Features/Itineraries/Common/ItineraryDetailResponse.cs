@@ -115,7 +115,8 @@ public sealed record ItineraryDetailItemDto(
     string? Address,
     bool IsDurationCompressed = false,
     bool IsStayCustom = false,
-    bool AddedByFill = false);
+    bool AddedByFill = false,
+    string? ThumbnailUrl = null);
 
 public sealed record ItineraryAccess(
     ItineraryDetailAccessKind AccessKind,

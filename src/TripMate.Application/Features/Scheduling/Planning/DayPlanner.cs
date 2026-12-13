@@ -16,7 +16,6 @@ internal static class DayPlanner
     internal sealed record Outcome(Result<GeneratedItineraryPlan> Plan, GenerationInput Input, bool IsOvertimeDraft);
 
     /// <param name="traitPois">The places of <paramref name="input"/>, read by the time-of-day pass.</param>
-    /// <param name="fillOvertime">Fills the spare time an over-time draft that left places out may have.</param>
     public static async Task<Outcome> PlanAsync(
         GenerationInput input,
         bool allowShorterVisits,
@@ -25,7 +24,6 @@ internal static class DayPlanner
         SchedulingGenerationOptions options,
         TimeOfDayOptions timeOfDayOptions,
         IReadOnlyCollection<PointOfInterest> traitPois,
-        Func<GenerationInput, OvertimeDraft.Outcome, CancellationToken, Task<GeneratedItineraryPlan>> fillOvertime,
         CancellationToken cancellationToken)
     {
         if (allowShorterVisits)
@@ -45,7 +43,7 @@ internal static class DayPlanner
             {
                 // An over-time draft keeps the order it was planned in: the time-of-day pass works inside the window.
                 return new Outcome(
-                    Result.Success(await fillOvertime(input, overtime, cancellationToken)),
+                    Result.Success(overtime.Plan),
                     input,
                     IsOvertimeDraft: true);
             }

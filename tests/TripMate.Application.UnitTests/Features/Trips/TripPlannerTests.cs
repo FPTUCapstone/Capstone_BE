@@ -156,6 +156,29 @@ public sealed class TripPlannerTests
     }
 
     [Fact]
+    public async Task OvertimeDraftWithSpareTime_IsNotFilledWithSuggestions()
+    {
+        await using var dbContext = TestDbContext.Create();
+        // Both chosen places open only on the first day; one of them cannot fit before midnight and is left out.
+        byte[] firstDayOnly = [(byte)TripTestData.StartDate.DayOfWeek];
+        var tooLong = await SeedAsync(dbContext, 1, visitMinutes: 1000, openDays: firstDayOnly);
+        var brief = await SeedAsync(dbContext, 1, openDays: firstDayOnly);
+        await SeedAsync(dbContext, 12);
+        var command = TripTestData.Command() with { MandatoryPoiIds = [.. tooLong, .. brief] };
+
+        var result = await Planner(dbContext, new TripTestData.RecordingRouting())
+            .PlanAsync(command, KeepLease, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var firstDay = result.Value.Days[0].Plan;
+        // As for a single day: spare time is offered to the traveler, never filled by itself.
+        firstDay.Items.Should().NotContain(item => item.AddedByFill);
+        firstDay.Items.Where(item => item.Kind == ItineraryItemKind.Visit)
+            .Select(item => item.PointOfInterestId!.Value)
+            .Should().Equal(brief);
+    }
+
+    [Fact]
     public async Task ChosenPlaceClosedAllDays_IsOnNoDay()
     {
         await using var dbContext = TestDbContext.Create();

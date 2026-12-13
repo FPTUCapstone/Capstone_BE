@@ -34,4 +34,23 @@ public sealed class GetItinerarySuggestionsQueryValidatorTests
 
         validator.Validate(query).IsValid.Should().BeTrue();
     }
+
+    [Fact]
+    public void Fill_WithoutAnchorIds_IsValid()
+    {
+        var query = new GetItinerarySuggestionsQuery(1, 2, GetItinerarySuggestionsQuery.KindFill, null, null);
+
+        validator.Validate(query).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Fill_WithIndoorOnly_IsRejected()
+    {
+        var query = new GetItinerarySuggestionsQuery(1, 2, GetItinerarySuggestionsQuery.KindFill, null, null, IndoorOnly: true);
+
+        var result = validator.Validate(query);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error => error.PropertyName == nameof(GetItinerarySuggestionsQuery.IndoorOnly));
+    }
 }
