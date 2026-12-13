@@ -4,17 +4,25 @@
 
 ## Trạng thái
 
-- Nhánh `feature/uc10-multi-day-trips-create-read`, từ `origin/develop` `54547c58`. Đã push. **Chưa mở PR, chưa merge.**
-- 10 task trong kế hoạch: Task 1–9 xong (mỗi task một commit), Task 10 xong phần tài liệu và kịch bản UAT; **phần review cả nhánh và chạy kiểm tra cuối giao cho người nhận.**
+- Nhánh `feature/uc10-multi-day-trips-create-read`, từ `origin/develop` `54547c58`. Đã push, **đã mở PR vào `develop`, chưa merge.**
+- 10 task trong kế hoạch đã xong. Một reviewer độc lập đã soát cả nhánh: không có lỗi Critical hay High.
 - Không có migration, không file nào trong `database/`.
 - Cờ `Trips__Enabled` mặc định tắt. Chưa đổi biến nào trên Railway.
 
-## Việc người nhận cần làm
+## Việc còn lại
 
-1. Chạy `dotnet test TripMate.slnx -c Release` với `TRIPMATE_SQLSERVER_TEST_CONNECTION` (xem README). Ghi pass, fail, skip. Golden test ghi đè vài file JSON trong `tests/.../Features/Scheduling/Golden`; **không commit**, khôi phục bằng `git checkout -- tests/TripMate.Application.UnitTests/Features/Scheduling/Golden`.
-2. Review cả nhánh (`git diff origin/develop...HEAD`) bằng `.ai/pr-review-skill/SKILL.md`, theo mục "Review Focus" của kế hoạch và mục "Chỗ nên soi kỹ" bên dưới. Sửa Critical, High.
-3. Mở PR vào `develop` (không thêm dòng ghi công).
-4. Sau merge và deploy: hỏi Trúc trước khi bật `Trips__Enabled`, rồi chạy kịch bản UAT `Handoff/UC-10-BE2-kich-ban-UAT.md` (có phần đo thời gian trên Railway), đo xong tắt cờ.
+1. Member review PR; CI phải xanh trước khi merge.
+2. Sau merge và deploy: hỏi Trúc trước khi bật `Trips__Enabled`, rồi chạy kịch bản UAT `Handoff/UC-10-BE2-kich-ban-UAT.md` (có phần đo thời gian trên Railway), đo xong tắt cờ.
+3. Chạy test trên máy dev ghi đè vài file JSON trong `tests/.../Features/Scheduling/Golden`; không commit.
+
+## Kết quả review độc lập (4 lỗi Low)
+
+| Lỗi | Xử lý |
+| --- | --- |
+| Lúc lưu không kiểm tra điểm kết thúc còn `Active` | Đã sửa, test `Create_EndPlaceDeactivatedWhilePlanning_DoesNotSave` (RED rồi GREEN) |
+| Lỗi ngắn hạn của một ngày có thể bị lưu thành `Failed` | Không xảy ra: bộ xếp chỉ trả `ConstraintsInfeasible` hoặc `GenerationTimedOut`, lỗi Mapbox là exception và được xử lý riêng |
+| Gửi lại cùng key nhưng viết số khác (`500000.0` thay `500000`) bị 409 | Để nguyên: client gửi lại đúng body cũ. Nếu muốn, chuẩn hóa số thập phân trước khi băm |
+| `GET /trips/{id}` của người khác trả 403, không tồn tại trả 404 | Để nguyên theo hợp đồng API; đổi nếu team muốn 404 cho cả hai |
 
 ## Đã kiểm tra
 
@@ -30,8 +38,8 @@ Số liệu ở mục "Kết quả kiểm tra" cuối file.
 3. Dòng gộp `groupTrips=true` được sắp xếp theo ngày đại diện, không theo trạng thái gộp.
 4. `GET /trips/{id}` tính "đã đi hết" theo mọi phiên của lịch (như chi tiết lịch); danh sách chỉ tính phiên của chính người xem (như danh sách cũ).
 5. Đổi tuyến (rerouting) trên ngày của chuyến chưa có test riêng (dùng chung `TripDayEnd` và giữ nguyên request của ngày); sửa điểm, làm lại, chấp nhận trên ngày cuối đã có test SQL.
-7. Trước BE 3: làm lại hoặc sửa một ngày **có thể lấy điểm đang dùng ở ngày khác** (đã thấy trên SQL khi làm lại Ngày 1). Đúng phạm vi, nhưng không bật cờ cho người dùng thật trước BE 3. Giới hạn đa dạng cũng làm ngày có điểm tự chọn hay báo `itinerary.no_alternative` khi ít danh mục.
 6. Test SQL "lưu lỗi ở ngày 2" tạo sẵn một request trùng `DayKey` để làm hỏng giao dịch; API trả lỗi 500 trong tình huống này.
+7. Trước BE 3: làm lại hoặc sửa một ngày **có thể lấy điểm đang dùng ở ngày khác** (đã thấy trên SQL khi làm lại Ngày 1). Đúng phạm vi, nhưng không bật cờ cho người dùng thật trước BE 3. Giới hạn đa dạng cũng làm ngày có điểm tự chọn hay báo `itinerary.no_alternative` khi ít danh mục.
 
 ## Đã sửa và kiểm thêm sau khi 10 task xong (16:20–16:30)
 
@@ -67,5 +75,10 @@ Số liệu ở mục "Kết quả kiểm tra" cuối file.
 | Toàn bộ Release trên `a8212afc`: Application.UnitTests | 8205 | 0 | 0 |
 | Sau bản sửa khóa giữ chỗ: Application `Features.Trips` (Debug) | 90 | 0 | 0 |
 | Api.IntegrationTests `Trips` (Debug, SQL cục bộ, gồm 2 test SQL mới) | 12 | 0 | 0 |
-
-Toàn bộ test Release bắt đầu lúc 16:11 trên commit `a8212afc` (trước các commit sửa deadlock, sửa khóa giữ chỗ và thêm test); Api.IntegrationTests **chưa có kết quả lúc ghi dòng này**.
+| Toàn bộ Release trên `a8212afc`: Api.IntegrationTests | 2577 | 0 | 42 |
+| Release trên `22c07ad8`: CandidatePoolReplay | 13 | 0 | 0 |
+| Release trên `22c07ad8`: Infrastructure.UnitTests | 1513 | 0 | 5 |
+| Release trên `22c07ad8`: Application.UnitTests | 8209 | 0 | 0 |
+| Release trên `22c07ad8`: Api.IntegrationTests phần Trips, Itineraries, Scheduling | 174 | 0 | 9 |
+| Sau bản sửa cuối `4b12539a` (Debug): Application `Features.Trips` | 91 | 0 | 0 |
+| Sau bản sửa cuối `4b12539a` (Debug): Api.IntegrationTests `Trips` | 12 | 0 | 0 |

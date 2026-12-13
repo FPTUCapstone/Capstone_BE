@@ -1,6 +1,6 @@
 # UC-10 multi-day trips: Backend API contract
 
-Status: **implemented on `feature/uc10-multi-day-trips-create-read`, not merged, behind the flag `Trips__Enabled`
+Status: **implemented on `feature/uc10-multi-day-trips-create-read`, in review, not merged, behind the flag `Trips__Enabled`
 (off by default).** Authority: `specs/UC-10-multi-day-trips-spec.md`. For Capstone_FE and Capstone_Mobile.
 JSON is camelCase and enums are strings. Traveler role only.
 
