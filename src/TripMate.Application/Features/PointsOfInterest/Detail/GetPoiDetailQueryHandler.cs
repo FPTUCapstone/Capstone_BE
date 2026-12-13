@@ -46,6 +46,8 @@ public sealed class GetPoiDetailQueryHandler(
                 p.CreatedAtUtc,
                 p.UpdatedAtUtc,
                 IsVerified = p.VerifiedAtUtc != null,
+                p.PhoneNumber,
+                p.WebsiteUrl,
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -135,7 +137,9 @@ public sealed class GetPoiDetailQueryHandler(
             tags,
             poi.CreatedAtUtc,
             poi.UpdatedAtUtc,
-            poi.IsVerified);
+            poi.IsVerified,
+            poi.PhoneNumber,
+            poi.WebsiteUrl);
 
         return Result.Success(detailDto);
     }

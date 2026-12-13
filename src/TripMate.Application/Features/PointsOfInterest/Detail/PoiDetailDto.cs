@@ -34,4 +34,6 @@ public sealed record PoiDetailDto(
     IReadOnlyCollection<PoiTagDto> Tags,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    bool IsVerified = false);
+    bool IsVerified = false,
+    string? PhoneNumber = null,
+    string? WebsiteUrl = null);

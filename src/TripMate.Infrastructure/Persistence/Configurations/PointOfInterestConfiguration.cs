@@ -55,6 +55,12 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
             .HasMaxLength(PointOfInterest.SourceUrlMaxLength);
         builder.Property(poi => poi.TripadvisorLocationId)
             .HasColumnName("tripadvisor_location_id");
+        builder.Property(poi => poi.PhoneNumber)
+            .HasColumnName("phone_number")
+            .HasMaxLength(PointOfInterest.PhoneNumberMaxLength);
+        builder.Property(poi => poi.WebsiteUrl)
+            .HasColumnName("website_url")
+            .HasMaxLength(PointOfInterest.WebsiteUrlMaxLength);
         builder.Property(poi => poi.VerifiedAtUtc)
             .HasColumnName("verified_at")
             .AsUtcDateTime2();
