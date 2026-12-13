@@ -29,13 +29,15 @@ Số liệu ở mục "Kết quả kiểm tra" cuối file.
 2. Tạo chuyến chưa có kiểm tra snapshot hash như lịch một ngày; lúc lưu chỉ kiểm tra POI đã dùng còn `Active` (đã ghi trong kế hoạch).
 3. Dòng gộp `groupTrips=true` được sắp xếp theo ngày đại diện, không theo trạng thái gộp.
 4. `GET /trips/{id}` tính "đã đi hết" theo mọi phiên của lịch (như chi tiết lịch); danh sách chỉ tính phiên của chính người xem (như danh sách cũ).
-5. `Regenerate`, `Accept` và đổi tuyến trên ngày của chuyến chưa có test riêng (cùng dùng `TripDayEnd` và giữ nguyên request của ngày; sửa điểm trên ngày cuối đã có test SQL).
+5. Đổi tuyến (rerouting) trên ngày của chuyến chưa có test riêng (dùng chung `TripDayEnd` và giữ nguyên request của ngày); sửa điểm, làm lại, chấp nhận trên ngày cuối đã có test SQL.
+7. Trước BE 3: làm lại hoặc sửa một ngày **có thể lấy điểm đang dùng ở ngày khác** (đã thấy trên SQL khi làm lại Ngày 1). Đúng phạm vi, nhưng không bật cờ cho người dùng thật trước BE 3. Giới hạn đa dạng cũng làm ngày có điểm tự chọn hay báo `itinerary.no_alternative` khi ít danh mục.
 6. Test SQL "lưu lỗi ở ngày 2" tạo sẵn một request trùng `DayKey` để làm hỏng giao dịch; API trả lỗi 500 trong tình huống này.
 
 ## Đã sửa và kiểm thêm sau khi 10 task xong (16:20–16:30)
 
 - Sửa lỗi: khóa giữ chỗ 60 giây có thể hết trước lần gia hạn đầu tiên (xếp hạng AI + bảng chia lại + xếp thử), khi đó khách nhận 503 "đang được tạo bởi yêu cầu khác" dù không có ai. Nay gia hạn thêm sau khi xếp hạng (`TripPlanner.PlanAsync`). Test RED rồi GREEN: `Create_SlowRankingAndRebalance_KeepsTheLease`.
-- Thêm test SQL đầu-cuối: chuyến có nơi ở, điểm tự chọn, ngân sách, nghỉ tự động, nghỉ trưa; đọc chuyến, đọc chi tiết, gộp danh sách; sửa ngày cuối vẫn về đúng điểm xuất phát và `GET /trips/{id}` trỏ sang phiên bản mới.
+- Thêm test SQL đầu-cuối: chuyến có nơi ở, điểm tự chọn, ngân sách, nghỉ tự động, nghỉ trưa; đọc chuyến, đọc chi tiết, gộp danh sách; sửa ngày cuối vẫn về đúng điểm xuất phát và `GET /trips/{id}` trỏ sang phiên bản mới; rồi chấp nhận ngày đó.
+- Thêm test SQL: làm lại ngày cuối xuất phát từ nơi ở vẫn về điểm xuất phát của chuyến.
 
 ## Quyết định khác kế hoạch
 
@@ -64,6 +66,6 @@ Số liệu ở mục "Kết quả kiểm tra" cuối file.
 | Toàn bộ Release trên `a8212afc`: Infrastructure.UnitTests | 1513 | 0 | 5 |
 | Toàn bộ Release trên `a8212afc`: Application.UnitTests | 8205 | 0 | 0 |
 | Sau bản sửa khóa giữ chỗ: Application `Features.Trips` (Debug) | 90 | 0 | 0 |
-| Test SQL đầu-cuối mới (Debug) | 1 | 0 | 0 |
+| Api.IntegrationTests `Trips` (Debug, SQL cục bộ, gồm 2 test SQL mới) | 12 | 0 | 0 |
 
 Toàn bộ test Release bắt đầu lúc 16:11 trên commit `a8212afc` (trước các commit sửa deadlock, sửa khóa giữ chỗ và thêm test); Api.IntegrationTests **chưa có kết quả lúc ghi dòng này**.
