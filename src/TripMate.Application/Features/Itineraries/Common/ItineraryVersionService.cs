@@ -86,8 +86,11 @@ public sealed class ItineraryVersionService(
         // pois is already materialized in memory here, so the accommodation lookup is pre-fetched
         // once into a set rather than letting IsAutoSchedulable issue one query per POI.
         var accommodationPoiIds = await PlanningPoiEligibility.AccommodationPoiIdsAsync(dbContext, cancellationToken);
+        var reservedIds = await TripDayPlaces.ReservedAsync(dbContext, request, cancellationToken);
         var eligiblePois = pois
             .Where(PlanningPoiEligibility.IsPlanningReady)
+            // UC-10 multi-day: a day never takes a place another day of the trip holds.
+            .Where(poi => mandatoryIds.Contains(poi.Id) || !reservedIds.Contains(poi.Id))
             .Where(poi => PlanningPoiEligibility.IsAutoSchedulable(poi, accommodationPoiIds) || mandatoryIds.Contains(poi.Id))
             // The search radius only bounds what the system suggests, as in create.
             .Where(poi => mandatoryIds.Contains(poi.Id) || GeoDistance.EquirectangularKilometers(

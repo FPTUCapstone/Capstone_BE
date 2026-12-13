@@ -1,7 +1,11 @@
 using FluentAssertions;
 
+using Microsoft.EntityFrameworkCore;
+
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.Regenerate;
+using TripMate.Application.Features.Trips.Create;
+using TripMate.Domain.Entities;
 
 namespace TripMate.Application.UnitTests.Features.Trips;
 
@@ -33,6 +37,90 @@ public sealed class TripDayEditTests
 
         mutationLock.TripLocks.Should().Equal(days[0].TripId);
         mutationLock.DayLocks.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Regenerate_ADay_NeverTakesAPlaceOfAnotherDay()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var (days, _) = await TripWithFreePlacesAsync(harness, TripTestData.Command());
+
+        // The other day's places were never suggested to day 1, so they would rank first.
+        var result = await RegenerateAsync(harness, days[0].ItineraryId);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var visits = await CurrentVisitsAsync(harness, days[0]);
+        visits.Should().NotBeEquivalentTo(days[0].VisitIds).And.NotIntersectWith(days[1].VisitIds);
+    }
+
+    [Fact]
+    public async Task Regenerate_WhenOnlyOtherDaysPlacesRemain_KeepsTheDay()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        await harness.SeedAsync(2);
+        var days = await TripDays.CreateAsync(harness, TripTestData.Command());
+        days.Should().OnlyContain(day => day.VisitIds.Length == 1);
+
+        var result = await RegenerateAsync(harness, days[0].ItineraryId);
+
+        result.ErrorCode.Should().Be(ItineraryErrorCodes.NoAlternative);
+        (await CurrentVisitsAsync(harness, days[0])).Should().Equal(days[0].VisitIds);
+    }
+
+    [Fact]
+    public async Task Regenerate_MayReuseThePlaceOfACancelledDay()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        await harness.SeedAsync(2);
+        var days = await TripDays.CreateAsync(harness, TripTestData.Command());
+        await SetStatusAsync(harness, days[1].ItineraryId, Itinerary.CancelledStatus);
+
+        var result = await RegenerateAsync(harness, days[0].ItineraryId);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        (await CurrentVisitsAsync(harness, days[0])).Should().Contain(days[1].VisitIds);
+    }
+
+    [Fact]
+    public async Task Regenerate_DayOne_DoesNotSuggestTheTripEndPlace()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var endPlace = await TripTestData.SeedPoiAsync(harness.DbContext, "End place", latitude: 16.052m);
+        var (days, _) = await TripWithFreePlacesAsync(
+            harness, TripTestData.Command() with { EndPoiId = endPlace.Id });
+
+        var result = await RegenerateAsync(harness, days[0].ItineraryId);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        (await CurrentVisitsAsync(harness, days[0])).Should().NotContain(endPlace.Id);
+    }
+
+    /// <summary>Two places are planned, one per day; two more appear afterwards, so no day holds them.</summary>
+    private static async Task<(TripDays.TripDay[] Days, long[] FreeIds)> TripWithFreePlacesAsync(
+        CreateTripCommandHandlerTests.Harness harness,
+        CreateTripCommand command)
+    {
+        await harness.SeedAsync(2);
+        var days = await TripDays.CreateAsync(harness, command);
+        days.Should().OnlyContain(day => day.VisitIds.Length == 1);
+        var first = await TripTestData.SeedPoiAsync(harness.DbContext, "Free place A", latitude: 16.053m);
+        var second = await TripTestData.SeedPoiAsync(harness.DbContext, "Free place B", latitude: 16.054m);
+        return (days, [first.Id, second.Id]);
+    }
+
+    private static async Task<long[]> CurrentVisitsAsync(
+        CreateTripCommandHandlerTests.Harness harness,
+        TripDays.TripDay day) =>
+        TripDays.VisitIds(await TripDays.CurrentAsync(harness.DbContext, day.RequestId));
+
+    private static async Task SetStatusAsync(
+        CreateTripCommandHandlerTests.Harness harness,
+        long itineraryId,
+        string status)
+    {
+        var itinerary = await harness.DbContext.Itineraries.SingleAsync(item => item.Id == itineraryId);
+        harness.DbContext.Entry(itinerary).Property(item => item.Status).CurrentValue = status;
+        await harness.DbContext.SaveChangesAsync();
     }
 
     private static Task<TripMate.Application.Common.Models.Result<ItineraryDetailResponse>> RegenerateAsync(
