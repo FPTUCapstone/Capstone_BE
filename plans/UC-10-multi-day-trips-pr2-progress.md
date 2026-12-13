@@ -45,3 +45,15 @@ Số liệu ở mục "Kết quả kiểm tra" cuối file.
 ## Kết quả kiểm tra
 
 (chạy trên máy dev, SQL Server cục bộ)
+
+| Lần chạy | Pass | Fail | Skip |
+| --- | --- | --- | --- |
+| Mốc trước khi sửa (Release): CandidatePoolReplay | 13 | 0 | 0 |
+| Mốc trước khi sửa: Infrastructure.UnitTests | 1513 | 0 | 5 |
+| Mốc trước khi sửa: Application.UnitTests | 8119 | 0 | 0 |
+| Mốc trước khi sửa: Api.IntegrationTests | chưa chạy xong | | |
+| Sau khi sửa: Application `Features.Trips` (Debug) | 88 | 0 | 0 |
+| Sau khi sửa: Api.IntegrationTests phần Itineraries, Scheduling, Trips (trước bản sửa deadlock) | 172 | 0 | 9 |
+| Sau bản sửa deadlock: Api.IntegrationTests `Trips` | 10 | 0 | 0 |
+
+Toàn bộ test Release bắt đầu lúc 16:11 trên commit `a8212afc` (trước 3 commit sửa deadlock, thêm assert HTTP, ghi chú): CandidatePoolReplay 13/13, Infrastructure 1513 pass 5 skip; Application và Api **chưa có kết quả lúc ghi dòng này**.
