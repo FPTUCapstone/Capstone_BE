@@ -40,7 +40,7 @@ public sealed class RegenerateItineraryCommandHandler(
         return await dbContext.ExecuteInSerializableTransactionAsync(
             async transactionCancellationToken =>
             {
-                await itineraryMutationLock.AcquireAsync(
+                await itineraryMutationLock.AcquireForAsync(
                     lockResource.Value,
                     transactionCancellationToken);
 

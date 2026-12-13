@@ -33,7 +33,7 @@ public sealed class AcceptItineraryCommandHandler(
         return await dbContext.ExecuteInSerializableTransactionAsync(
             async transactionCancellationToken =>
             {
-                await itineraryMutationLock.AcquireAsync(
+                await itineraryMutationLock.AcquireForAsync(
                     lockResource.Value,
                     transactionCancellationToken);
 

@@ -58,7 +58,7 @@ public sealed class AcceptReroutingProposalCommandHandler(
                 return await dbContext.ExecuteInSerializableTransactionAsync(
                     async transactionCancellationToken =>
                     {
-                        await mutationLock.AcquireAsync(lockResource.Value, transactionCancellationToken);
+                        await mutationLock.AcquireForAsync(lockResource.Value, transactionCancellationToken);
                         return await AttemptAsync(request, transactionCancellationToken);
                     },
                     cancellationToken);

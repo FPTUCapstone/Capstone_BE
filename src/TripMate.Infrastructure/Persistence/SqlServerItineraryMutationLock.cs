@@ -7,12 +7,16 @@ namespace TripMate.Infrastructure.Persistence;
 public sealed class SqlServerItineraryMutationLock(ApplicationDbContext dbContext)
     : IItineraryMutationLock
 {
-    public async Task AcquireAsync(
+    public Task AcquireAsync(
         long mutationResourceId,
-        CancellationToken cancellationToken)
-    {
-        var resource = $"TripMate:ItineraryMutation:{mutationResourceId}";
+        CancellationToken cancellationToken) =>
+        AcquireResourceAsync($"TripMate:ItineraryMutation:{mutationResourceId}", cancellationToken);
 
+    public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) =>
+        AcquireResourceAsync($"TripMate:TripMutation:{tripId}", cancellationToken);
+
+    private async Task AcquireResourceAsync(string resource, CancellationToken cancellationToken)
+    {
         await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
             DECLARE @lockResult INT;
             EXEC @lockResult = sys.sp_getapplock
