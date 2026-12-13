@@ -241,6 +241,24 @@ public sealed class CreateTripCommandHandlerTests
     }
 
     [Fact]
+    public async Task Create_EndPlaceDeactivatedWhilePlanning_DoesNotSave()
+    {
+        await using var harness = new Harness();
+        var ids = await harness.SeedAsync(8);
+        var command = TripTestData.Command() with { EndPoiId = ids[7] };
+        harness.Routing.OnCall = () =>
+        {
+            harness.DbContext.PointsOfInterest.Single(poi => poi.Id == ids[7]).TryDeactivate(TripTestData.Now);
+            harness.DbContext.SaveChanges();
+        };
+
+        var result = await harness.Handler().Handle(command, CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationTemporarilyUnavailable);
+        (await harness.DbContext.SchedulingRequests.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Create_PlanningRunsOutsideTransactions()
     {
         await using var harness = new Harness();

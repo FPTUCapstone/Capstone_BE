@@ -467,6 +467,7 @@ public sealed class CreateTripCommandHandler(
                 .Where(item => item.PointOfInterestId.HasValue)
                 .Select(item => item.PointOfInterestId!.Value)
                 .Concat(trip.LodgingPoiId is { } lodgingId ? [lodgingId] : Array.Empty<long>())
+                .Concat(command.EndPoiId is { } endPoiId ? [endPoiId] : Array.Empty<long>())
                 .Distinct()
                 .ToArray();
             var activeCount = await dbContext.PointsOfInterest.CountAsync(
