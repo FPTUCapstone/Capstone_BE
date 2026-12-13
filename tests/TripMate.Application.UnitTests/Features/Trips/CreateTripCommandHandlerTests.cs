@@ -19,13 +19,13 @@ namespace TripMate.Application.UnitTests.Features.Trips;
 
 public sealed class CreateTripCommandHandlerTests
 {
-    private sealed class NoOpLock : ISchedulingRequestLock
+    internal sealed class NoOpLock : ISchedulingRequestLock
     {
         public Task AcquireAsync(long travelerUserId, Guid idempotencyKey, CancellationToken cancellationToken) =>
             Task.CompletedTask;
     }
 
-    private sealed class CountingLimiter(bool allowed = true) : IGenerateRateLimiter
+    internal sealed class CountingLimiter(bool allowed = true) : IGenerateRateLimiter
     {
         public int Calls { get; private set; }
 
@@ -41,7 +41,7 @@ public sealed class CreateTripCommandHandlerTests
         }
     }
 
-    private sealed class Harness : IAsyncDisposable
+    internal sealed class Harness : IAsyncDisposable
     {
         public TestDbContext DbContext { get; } = TestDbContext.Create();
 

@@ -37,6 +37,7 @@ public sealed class ItinerariesController(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = ListMyItinerariesQuery.DefaultPageSize,
         [FromQuery] string? sort = null,
+        [FromQuery] bool groupTrips = false,
         CancellationToken cancellationToken = default)
     {
         if (!currentUserService.UserId.HasValue)
@@ -45,7 +46,7 @@ public sealed class ItinerariesController(
         }
 
         var result = await Sender.Send(
-            new ListMyItinerariesQuery(currentUserService.UserId.Value, page, pageSize, sort),
+            new ListMyItinerariesQuery(currentUserService.UserId.Value, page, pageSize, sort, groupTrips),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }

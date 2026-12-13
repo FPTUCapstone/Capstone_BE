@@ -125,6 +125,9 @@ public sealed class GetItineraryDetailQueryHandler(
             InitialLeg = ItineraryBoundaryLegDto.From(itinerary.InitialBoundaryLeg, request.TransportMode),
             ReturnLeg = ItineraryBoundaryLegDto.From(itinerary.ReturnBoundaryLeg, request.TransportMode),
             Overflow = ItineraryOverflowDto.From(itinerary, request),
+            TripId = request.TripId,
+            DayNo = request.DayNo,
+            DayCount = request.Trip?.DayCount,
         };
     }
 
