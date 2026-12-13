@@ -156,6 +156,15 @@ public sealed class TripsEndpointTests
             .Be(new DateTimeOffset(2026, 12, 22, 2, 0, 0, TimeSpan.Zero));
         using var read = await client.GetAsync($"/api/v1/trips/{created.RootElement.GetProperty("tripId").GetInt64()}");
         read.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var detail = JsonDocument.Parse(await client.GetStringAsync(
+            $"/api/v1/itineraries/{days[1].GetProperty("itineraryId").GetInt64()}"));
+        detail.RootElement.GetProperty("dayNo").GetInt32().Should().Be(2);
+        detail.RootElement.GetProperty("dayCount").GetInt32().Should().Be(2);
+        using var list = JsonDocument.Parse(await client.GetStringAsync("/api/v1/itineraries?groupTrips=true"));
+        list.RootElement.GetProperty("totalCount").GetInt32().Should().Be(1);
+        list.RootElement.GetProperty("items")[0].GetProperty("tripId").GetInt64()
+            .Should().Be(created.RootElement.GetProperty("tripId").GetInt64());
     }
 
     [Fact]
