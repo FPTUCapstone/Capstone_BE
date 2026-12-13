@@ -1,4 +1,4 @@
-# UC-10 BE 2: bàn giao (cập nhật 13/12/2026, 17:08)
+# UC-10 BE 2: bàn giao (cập nhật 13/12/2026, 17:05)
 
 Đọc file này trước, rồi đến hợp đồng API `docs/UC-10-multi-day-trips-api-contract.md` và kế hoạch `plans/UC-10-multi-day-trips-pr2-create-read-plan.md`.
 
