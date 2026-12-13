@@ -872,6 +872,36 @@ GO
    Covers UC-10, UC-11
    ===================================================================== */
 
+CREATE TABLE planning.Trips (
+    trip_id            BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Trips PRIMARY KEY,
+    traveler_user_id   BIGINT NOT NULL CONSTRAINT FK_Trips_Traveler REFERENCES dbo.Users(user_id),
+    title              NVARCHAR(200) NULL,
+    start_date         DATE NOT NULL,
+    day_count          INT NOT NULL CONSTRAINT CK_Trips_DayCount CHECK (day_count BETWEEN 2 AND 4),
+    time_zone_id       VARCHAR(100) NOT NULL CONSTRAINT DF_Trips_TimeZoneId DEFAULT 'Asia/Ho_Chi_Minh',
+    lodging_poi_id     BIGINT NULL CONSTRAINT FK_Trips_LodgingPoi REFERENCES catalog.POIs(poi_id),
+    budget             DECIMAL(12,2) NULL,
+    mandatory_poi_ids_json NVARCHAR(500) NOT NULL CONSTRAINT DF_Trips_MandatoryPoiIds DEFAULT (N'[]'),
+    idempotency_key    UNIQUEIDENTIFIER NOT NULL,
+    request_hash       CHAR(64) NOT NULL,
+    status             VARCHAR(12) NOT NULL
+        CONSTRAINT CK_Trips_Status CHECK (status IN ('Processing','Completed','Failed')),
+    generation_owner_id UNIQUEIDENTIFIER NULL,
+    generation_lease_expires_at DATETIME2 NULL,
+    generation_attempt INT NOT NULL CONSTRAINT DF_Trips_GenerationAttempt DEFAULT 0,
+    failure_code       VARCHAR(100) NULL,
+    failure_message    NVARCHAR(500) NULL,
+    created_at         DATETIME2 NOT NULL CONSTRAINT DF_Trips_CreatedAt DEFAULT SYSUTCDATETIME(),
+    completed_at       DATETIME2 NULL,
+    CONSTRAINT UQ_Trips_Traveler_Key UNIQUE (traveler_user_id, idempotency_key),
+    CONSTRAINT CK_Trips_GenerationReservation CHECK (
+        (status = 'Processing' AND generation_owner_id IS NOT NULL
+            AND generation_lease_expires_at IS NOT NULL AND generation_attempt > 0)
+        OR (status <> 'Processing' AND generation_owner_id IS NULL
+            AND generation_lease_expires_at IS NULL AND generation_attempt >= 0))
+);
+GO
+
 CREATE TABLE planning.SchedulingRequests (
     request_id                 BIGINT IDENTITY(1,1) PRIMARY KEY,
     traveler_user_id            BIGINT NOT NULL REFERENCES dbo.Users(user_id),
@@ -913,16 +943,25 @@ CREATE TABLE planning.SchedulingRequests (
     completed_at                        DATETIME2 NULL,
     failure_code                       VARCHAR(100) NULL,
     failure_message                    NVARCHAR(500) NULL,
+    trip_id                            BIGINT NULL,
+    day_no                             INT NULL,
     CONSTRAINT FK_SchedulingRequests_EndPoi
         FOREIGN KEY (end_poi_id) REFERENCES catalog.POIs(poi_id),
     CONSTRAINT CK_SchedulingRequests_EndChoice CHECK (
         (return_to_start = 1 AND end_poi_id IS NULL)
-        OR (return_to_start = 0 AND end_poi_id IS NOT NULL))
+        OR (return_to_start = 0 AND end_poi_id IS NOT NULL)),
+    CONSTRAINT FK_SchedulingRequests_Trip
+        FOREIGN KEY (trip_id) REFERENCES planning.Trips(trip_id),
+    CONSTRAINT CK_SchedulingRequests_TripDay CHECK (
+        (trip_id IS NULL AND day_no IS NULL)
+        OR (trip_id IS NOT NULL AND day_no IS NOT NULL AND day_no BETWEEN 1 AND 4))
 );
 GO
 CREATE INDEX IX_SchedulingRequests_Traveler ON planning.SchedulingRequests(traveler_user_id);
 CREATE UNIQUE INDEX UX_SchedulingRequests_Traveler_Key
     ON planning.SchedulingRequests(traveler_user_id, idempotency_key);
+CREATE UNIQUE INDEX UX_SchedulingRequests_Trip_Day
+    ON planning.SchedulingRequests(trip_id, day_no) WHERE trip_id IS NOT NULL;
 GO
 
 CREATE TABLE planning.Itineraries (
@@ -1972,7 +2011,10 @@ CREATE TABLE social.TravelGroups (
     itinerary_id        BIGINT NOT NULL REFERENCES planning.Itineraries(itinerary_id),
     host_user_id           BIGINT NOT NULL REFERENCES dbo.Users(user_id),
     name                      NVARCHAR(150) NULL,
-    created_at                  DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    created_at                  DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    trip_id                     BIGINT NULL,
+    CONSTRAINT FK_TravelGroups_Trip
+        FOREIGN KEY (trip_id) REFERENCES planning.Trips(trip_id)
 );
 GO
 
