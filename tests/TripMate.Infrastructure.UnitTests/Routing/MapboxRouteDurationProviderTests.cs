@@ -7,6 +7,10 @@ using System.Web;
 
 using FluentAssertions;
 
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using TripMate.Application.Features.Scheduling.Common;
@@ -478,6 +482,195 @@ public class MapboxRouteDurationProviderTests
         Func<Task> act = () => CreateProvider(client).GetMatrixAsync(Grid(30), TransportMode.Car, cancellation.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    // ---- element log: one line per request sent to Mapbox ----
+
+    private const string TwoPointReply = """
+        { "code": "Ok", "durations": [[0, 600], [600, 0]], "distances": [[0, 900], [900, 0]] }
+        """;
+
+    [Fact]
+    public async Task GetMatrixAsync_LogsTheElementCountOfTheRequest()
+    {
+        var logger = new CapturingLogger<MapboxRouteDurationProvider>();
+        using var handler = new StubHttpMessageHandler(TwoPointReply);
+        using var client = CreateClient(handler);
+
+        await CreateLoggingProvider(client, logger).GetMatrixAsync(
+            ValidPoints(), TransportMode.Car, CancellationToken.None);
+
+        logger.Messages.Should().ContainSingle()
+            .Which.Should().StartWith("Mapbox matrix call: elements=4 points=2 profile=driving")
+            .And.EndWith("succeeded=True");
+    }
+
+    [Fact]
+    public async Task GetMatrixAsync_LogsOneLinePerRequestOfASplitMatrix()
+    {
+        var logger = new CapturingLogger<MapboxRouteDurationProvider>();
+        var points = Grid(42);
+        using var handler = new GroundTruthHandler(points);
+        using var client = CreateClient(handler);
+
+        await CreateLoggingProvider(client, logger).GetMatrixAsync(points, TransportMode.Car, CancellationToken.None);
+
+        logger.Messages
+            .Select(message => int.Parse(message.Split("elements=")[1].Split(' ')[0], CultureInfo.InvariantCulture))
+            .Should().BeEquivalentTo([484, 441, 441, 441, 441, 400]);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, "{}")]
+    [InlineData(HttpStatusCode.OK, """{ "code": "InvalidInput" }""")]
+    public async Task GetMatrixAsync_WhenTheRequestIsNotUsable_LogsItAsFailed(HttpStatusCode status, string body)
+    {
+        var logger = new CapturingLogger<MapboxRouteDurationProvider>();
+        using var handler = new DelegateHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(status)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        }));
+        using var client = CreateClient(handler);
+
+        Func<Task> act = () => CreateLoggingProvider(client, logger)
+            .GetMatrixAsync(ValidPoints(), TransportMode.Car, CancellationToken.None);
+
+        await act.Should().ThrowAsync<RouteDurationProviderException>();
+        logger.Messages.Should().ContainSingle().Which.Should().EndWith("succeeded=False");
+    }
+
+    [Fact]
+    public async Task GetMatrixAsync_WhenOneChunkFails_LogsEveryRequestThatWasSent()
+    {
+        var logger = new CapturingLogger<MapboxRouteDurationProvider>();
+        var sent = 0;
+        using var handler = new DelegateHttpMessageHandler((_, _) =>
+        {
+            Interlocked.Increment(ref sent);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+        });
+        using var client = CreateClient(handler);
+
+        Func<Task> act = () => CreateLoggingProvider(client, logger)
+            .GetMatrixAsync(Grid(42), TransportMode.Car, CancellationToken.None);
+
+        await act.Should().ThrowAsync<RouteDurationProviderException>();
+        logger.Messages.Should().HaveCount(sent);
+    }
+
+    [Fact]
+    public async Task GetMatrixAsync_WhenTheCallerHasAlreadyCancelled_LogsNothing()
+    {
+        var logger = new CapturingLogger<MapboxRouteDurationProvider>();
+        using var handler = new StubHttpMessageHandler(TwoPointReply);
+        using var client = CreateClient(handler);
+
+        Func<Task> act = () => CreateLoggingProvider(client, logger)
+            .GetMatrixAsync(ValidPoints(), TransportMode.Car, new CancellationToken(canceled: true));
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        logger.Messages.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetMatrixAsync_NeverLogsTheTokenOrTheCoordinates()
+    {
+        var logger = new CapturingLogger<MapboxRouteDurationProvider>();
+        var points = ValidPoints();
+        using var handler = new StubHttpMessageHandler(TwoPointReply);
+        using var client = CreateClient(handler);
+
+        await CreateLoggingProvider(client, logger).GetMatrixAsync(points, TransportMode.Car, CancellationToken.None);
+
+        logger.Messages.Should().NotBeEmpty().And.OnlyContain(message =>
+            !message.Contains(Token) && !message.Contains(points[0].Longitude.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    [Fact]
+    public async Task GetMatrixAsync_LogsTheRouteTemplateAndRequestIdOfTheCaller()
+    {
+        var context = new DefaultHttpContext { TraceIdentifier = "req-1" };
+        context.Request.Method = "PUT";
+        context.Request.Path = "/api/v1/itineraries/1662/items";
+        context.SetEndpoint(new RouteEndpoint(
+            _ => Task.CompletedTask,
+            RoutePatternFactory.Parse("api/v1/itineraries/{id:long}/items"),
+            0,
+            EndpointMetadataCollection.Empty,
+            "test"));
+
+        var line = await LogLineAsync(new HttpContextAccessor { HttpContext = context });
+
+        line.Should().Contain("operation=PUT api/v1/itineraries/{id:long}/items requestId=req-1")
+            .And.NotContain("1662");
+    }
+
+    [Fact]
+    public async Task GetMatrixAsync_WithoutAnHttpRequest_LogsBackground() =>
+        (await LogLineAsync(new HttpContextAccessor())).Should().Contain("operation=background requestId=-");
+
+    [Fact]
+    public async Task GetMatrixAsync_WithoutAMatchedEndpoint_NeverLogsThePath()
+    {
+        var context = new DefaultHttpContext { TraceIdentifier = "req-2" };
+        context.Request.Method = "GET";
+        context.Request.Path = "/api/v1/itineraries/1662";
+
+        var line = await LogLineAsync(new HttpContextAccessor { HttpContext = context });
+
+        line.Should().Contain("operation=GET unknown requestId=req-2").And.NotContain("1662");
+    }
+
+    [Fact]
+    public async Task GetMatrixAsync_WhenReadingTheHttpContextFails_StillReturnsTheMatrix() =>
+        (await LogLineAsync(new DisposedContextAccessor())).Should().Contain("operation=background requestId=-");
+
+    private static async Task<string> LogLineAsync(IHttpContextAccessor accessor)
+    {
+        var logger = new CapturingLogger<MapboxRouteDurationProvider>();
+        using var handler = new StubHttpMessageHandler(TwoPointReply);
+        using var client = CreateClient(handler);
+
+        var matrix = await CreateLoggingProvider(client, logger, accessor)
+            .GetMatrixAsync(ValidPoints(), TransportMode.Car, CancellationToken.None);
+
+        matrix.GetMinutes(0, 1).Should().Be(10);
+        return logger.Messages.Single();
+    }
+
+    private static MapboxRouteDurationProvider CreateLoggingProvider(
+        HttpClient client,
+        CapturingLogger<MapboxRouteDurationProvider> logger,
+        IHttpContextAccessor? accessor = null) => new(
+            client,
+            Options.Create(new MapboxRoutingOptions { AccessToken = Token }),
+            logger,
+            accessor);
+
+    private sealed class DisposedContextAccessor : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext
+        {
+            get => throw new ObjectDisposedException(nameof(HttpContext));
+            set { }
+        }
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public ConcurrentQueue<string> Messages { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Enqueue(formatter(state, exception));
     }
 
     private static HttpClient CreateClient(HttpMessageHandler handler) => new(handler)
