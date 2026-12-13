@@ -1,4 +1,4 @@
-# UC-10 BE 2: bàn giao (cập nhật 13/12/2026, 17:05)
+# UC-10 BE 2: bàn giao (cập nhật 14/12/2026)
 
 Đọc file này trước, rồi đến hợp đồng API `docs/UC-10-multi-day-trips-api-contract.md` và kế hoạch `plans/UC-10-multi-day-trips-pr2-create-read-plan.md`.
 
@@ -7,12 +7,18 @@
 | Mục | Tình trạng |
 | --- | --- |
 | PR | [BE #327](https://github.com/FPTUCapstone/Capstone_BE/pull/327) vào `develop`, **đang mở, chưa merge**, chưa ai approve |
-| Nhánh | `feature/uc10-multi-day-trips-create-read`, tách từ `develop` `54547c58`; lúc 17:05 `develop` chưa có commit mới |
-| CI | `gate` đạt; `test` đang chạy lúc ghi (thường 25–32 phút). Commit cập nhật file này làm CI chạy lại. Xem: `gh pr checks 327` |
-| Code | 10 task trong kế hoạch đã xong; commit code cuối `4b12539a` |
+| Nhánh | `feature/uc10-multi-day-trips-create-read`, tách từ `develop` `54547c58`; ngày 14/12 đã ghép `develop` `39bcf1a9` (PR #326) |
+| CI | Lần chạy 13/12 đỏ 1 test chập chờn (xem mục dưới); đã sửa, CI chạy lại sau khi push. Xem: `gh pr checks 327` |
+| Code | 10 task trong kế hoạch đã xong; đã ghép thêm `develop` ngày 14/12 |
 | Review | Một reviewer độc lập soát cả nhánh: không có lỗi Critical hay High |
 | Migration | Không có, không file nào trong `database/`, nên merge xong không phải chạy `db-migrate` |
 | Cờ | `Trips__Enabled` mặc định tắt; chưa đổi biến nào trên Railway |
+
+## Ngày 14/12: CI đỏ và xung đột với `develop`
+
+- **CI đỏ** vì 1 test chập chờn có sẵn trên `develop`, không do code chuyến: `Handle_UnexpectedPreparationFailure_...` đếm số liệu của một `Meter` dùng chung, còn `PreviewSchedulingRequestQueryHandlerTests` chạy song song và cũng tạo lịch. Đã tái hiện đúng thông báo của CI, rồi đưa test Preview vào collection `SchedulingFunnelTelemetry`.
+- **Ghép `develop`** (PR #326): xung đột 5 file, giữ cả `thumbnails` của `develop` lẫn điểm về của chuyến.
+- **Đổi hành vi theo #326:** không còn tự chèn điểm khi dư giờ, kể cả ngày của chuyến. Test: `OvertimeDraftWithSpareTime_IsNotFilledWithSuggestions`. `DayPlanner` bỏ tham số chèn điểm.
 
 ## Việc tiếp theo
 
@@ -25,6 +31,7 @@
    - Chấp nhận một ngày thì chấp nhận cả chuyến. Hiện chỉ chấp nhận ngày đó.
    - Dùng một khóa chung mức chuyến cho các thao tác ghi.
    - Khách tự xóa điểm bắt buộc thì cập nhật `Trips.mandatory_poi_ids_json`, để điểm đó không hiện là "chưa xếp được".
+   - Gợi ý lấp giờ dư (`suggestions?kind=Fill`, mới từ PR #326) trên một ngày cũng phải loại điểm của ngày khác.
 
 ## Code nằm ở đâu
 
@@ -44,6 +51,10 @@ Máy dev, SQL Server cục bộ. CI trên PR là căn cứ cuối.
 
 | Commit | Bộ test | Pass | Fail | Skip |
 | --- | --- | --- | --- | --- |
+| Sau ghép `develop` 14/12 (Release) | CandidatePoolReplay | 13 | 0 | 0 |
+| Sau ghép `develop` 14/12 (Release) | Infrastructure.UnitTests | 1513 | 0 | 5 |
+| Sau ghép `develop` 14/12 (Release) | Application.UnitTests | 8217 | 0 | 0 |
+| Sau ghép `develop` 14/12 (Release) | Api.IntegrationTests: Trips, Itineraries, Scheduling, Routes, Rerouting, Navigation | 350 | 0 | 10 |
 | `22c07ad8` (Release) | CandidatePoolReplay | 13 | 0 | 0 |
 | `22c07ad8` (Release) | Infrastructure.UnitTests | 1513 | 0 | 5 |
 | `22c07ad8` (Release) | Application.UnitTests | 8209 | 0 | 0 |

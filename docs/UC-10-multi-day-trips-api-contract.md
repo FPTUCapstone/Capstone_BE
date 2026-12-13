@@ -98,6 +98,8 @@ budget is never below `0.01`, so once the trip budget is used up, later days onl
 - `days` show the newest version of each day. `status` is `Completed` once the day's route was finished.
 - `lateMinutes > 0` means the day is an over-time draft: its chosen places need more than its hours.
 - `unplacedPlaces` are chosen places on no day, for example closed on every day of the trip.
+- Spare time is never filled automatically. As for a single day, `GET /itineraries/{id}/suggestions?kind=Fill` offers
+  places for it; until BE 3 it may offer a place that another day already uses.
 
 ## Errors
 
