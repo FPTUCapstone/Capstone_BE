@@ -9,6 +9,8 @@ using Microsoft.Extensions.Options;
 
 using TripMate.Api.Authorization;
 using TripMate.Api.Common;
+using TripMate.Application.Features.PointsOfInterest.AdminDetail;
+using TripMate.Application.Features.PointsOfInterest.Contact;
 using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Application.Features.PointsOfInterest.Deactivate;
 using TripMate.Application.Features.PointsOfInterest.Update;
@@ -49,6 +51,24 @@ public sealed class PoiUpdateController(ISender sender, ILogger<PoiUpdateControl
                 statusCode: StatusCodes.Status503ServiceUnavailable,
                 extensions: new Dictionary<string, object?> { ["errorCode"] = PoiDeactivationErrors.Unavailable });
         }
+    }
+
+    /// <summary>Replaces the public phone and website of a POI; blank values clear them.</summary>
+    [HttpPut("{id:long}/contact")]
+    [TypeFilter(typeof(ManagedPoiAuthorizationFilter))]
+    [ProducesResponseType(typeof(AdminPoiDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorCodeProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorCodeProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> PutContact(
+        [FromRoute] long id,
+        [FromBody] UpdatePoiContactCommand command,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(command with { PoiId = id }, cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 
     [HttpPut("{id:long}/with-photos")]

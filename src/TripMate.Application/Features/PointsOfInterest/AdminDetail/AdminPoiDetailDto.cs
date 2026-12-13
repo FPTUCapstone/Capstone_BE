@@ -28,7 +28,9 @@ public sealed record AdminPoiDetailDto(
     DateTimeOffset UpdatedAtUtc,
     AdminPoiCommercialLinksDto CommercialLinks,
     AdminPoiReferencesDto References,
-    IReadOnlyCollection<PoiPhotoDto> Photos);
+    IReadOnlyCollection<PoiPhotoDto> Photos,
+    string? PhoneNumber = null,
+    string? WebsiteUrl = null);
 
 public sealed record AdminPoiCommercialLinksDto(bool HasProviderLink, int CommercialServiceCount);
 

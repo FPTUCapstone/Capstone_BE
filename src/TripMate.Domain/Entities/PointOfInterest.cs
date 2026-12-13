@@ -10,6 +10,8 @@ public class PointOfInterest : BaseEntity
     public const int DescriptionMaxLength = 2_000;
     public const int SourceUrlMaxLength = 500;
     public const int CityMaxLength = 100;
+    public const int PhoneNumberMaxLength = 30;
+    public const int WebsiteUrlMaxLength = 500;
     public const int DefaultAverageVisitDurationMinutes = 60;
 
     private readonly List<PoiOpeningHour> _openingHours = [];
@@ -55,6 +57,12 @@ public class PointOfInterest : BaseEntity
 
     /// <summary>Tripadvisor (Terra) location id used to show its rating and reviews; null when not linked.</summary>
     public long? TripadvisorLocationId { get; private set; }
+
+    /// <summary>Public phone number shown on the detail page; null when unknown.</summary>
+    public string? PhoneNumber { get; private set; }
+
+    /// <summary>Official website (absolute HTTP(S) URL) shown on the detail page; null when unknown.</summary>
+    public string? WebsiteUrl { get; private set; }
 
     public PointOfInterestStatus Status { get; private set; }
 
@@ -173,6 +181,71 @@ public class PointOfInterest : BaseEntity
     public void SetCity(string? city)
     {
         City = NormalizeOptional(city, CityMaxLength, nameof(city));
+    }
+
+    /// <summary>
+    /// Replaces the public contact details. Blank values clear a field. The phone keeps the digits and the
+    /// usual separators (+, space, dot, dash, parentheses) and needs 6 to 15 digits; the website must be an
+    /// absolute HTTP(S) URL. Returns false when nothing changed, so callers can skip the audit row.
+    /// </summary>
+    public bool UpdateContact(string? phoneNumber, string? websiteUrl, DateTimeOffset updatedAtUtc)
+    {
+        if (Status != PointOfInterestStatus.Active)
+        {
+            throw new InvalidOperationException("An inactive point of interest cannot be updated.");
+        }
+
+        var phone = NormalizePhoneNumber(phoneNumber);
+        var website = NormalizeWebsiteUrl(websiteUrl);
+        if (phone == PhoneNumber && website == WebsiteUrl)
+        {
+            return false;
+        }
+
+        PhoneNumber = phone;
+        WebsiteUrl = website;
+        UpdatedAtUtc = updatedAtUtc.ToUniversalTime();
+        return true;
+    }
+
+    public static string? NormalizePhoneNumber(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var normalized = string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var digits = normalized.Count(char.IsAsciiDigit);
+        if (normalized.Length > PhoneNumberMaxLength
+            || digits is < 6 or > 15
+            || normalized.Any(character => !char.IsAsciiDigit(character) && !"+ .-()".Contains(character))
+            || normalized.IndexOf('+', 1) >= 0)
+        {
+            throw new ArgumentException("Phone number is invalid.", nameof(value));
+        }
+
+        return normalized;
+    }
+
+    public static string? NormalizeWebsiteUrl(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var normalized = value.Trim();
+        if (normalized.Length > WebsiteUrlMaxLength
+            || !Uri.TryCreate(normalized, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || string.IsNullOrEmpty(uri.Host)
+            || !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw new ArgumentException("Website must be an absolute HTTP(S) URL.", nameof(value));
+        }
+
+        return normalized;
     }
 
     public void LinkTripadvisorLocation(long? locationId)

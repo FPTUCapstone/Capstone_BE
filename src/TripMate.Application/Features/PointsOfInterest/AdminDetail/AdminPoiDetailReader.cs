@@ -33,6 +33,8 @@ internal static class AdminPoiDetailReader
                 p.Status,
                 p.CreatedAtUtc,
                 p.UpdatedAtUtc,
+                p.PhoneNumber,
+                p.WebsiteUrl,
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -101,6 +103,8 @@ internal static class AdminPoiDetailReader
             poi.UpdatedAtUtc,
             new AdminPoiCommercialLinksDto(hasProviderLink, commercialServiceCount),
             references,
-            photos);
+            photos,
+            poi.PhoneNumber,
+            poi.WebsiteUrl);
     }
 }
