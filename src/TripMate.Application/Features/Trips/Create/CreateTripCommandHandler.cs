@@ -62,6 +62,26 @@ public sealed class CreateTripCommandHandler(
         CreateTripCommand command,
         CancellationToken cancellationToken)
     {
+        try
+        {
+            return await HandleCoreAsync(command, cancellationToken);
+        }
+        catch (Exception exception) when (dbContext.IsDeadlock(exception))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            dbContext.ClearTrackedEntities();
+            logger?.LogWarning(exception, "Trip generation DB contention exhausted its bounded recovery.");
+            return Result.Failure<TripResponse>(
+                SchedulingErrorCodes.GenerationContended,
+                "Itinerary generation is busy. Please retry with the same Idempotency-Key.",
+                new Dictionary<string, object?> { ["retryAfterSeconds"] = 1 });
+        }
+    }
+
+    private async Task<Result<TripResponse>> HandleCoreAsync(
+        CreateTripCommand command,
+        CancellationToken cancellationToken)
+    {
         // The trip row references the lodging, so a place that does not exist is refused before anything is written.
         if (command.LodgingPoiId is { } lodgingId
             && !await dbContext.PointsOfInterest.AnyAsync(poi => poi.Id == lodgingId, cancellationToken))
@@ -173,17 +193,34 @@ public sealed class CreateTripCommandHandler(
         }
     }
 
-    private Task<T> InTransactionAsync<T>(
+    private async Task<T> InTransactionAsync<T>(
         CreateTripCommand command,
         Func<CancellationToken, Task<T>> operation,
-        CancellationToken cancellationToken) =>
-        dbContext.ExecuteInSerializableTransactionAsync(
-            async token =>
+        CancellationToken cancellationToken)
+    {
+        // Retry only the database phase, as for a single-day request: planning stays outside this callback.
+        const int maximumAttempts = 3;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
             {
-                await requestLock.AcquireAsync(command.TravelerUserId, command.IdempotencyKey, token);
-                return await operation(token);
-            },
-            cancellationToken);
+                return await dbContext.ExecuteInSerializableTransactionAsync(
+                    async token =>
+                    {
+                        await requestLock.AcquireAsync(command.TravelerUserId, command.IdempotencyKey, token);
+                        return await operation(token);
+                    },
+                    cancellationToken);
+            }
+            catch (Exception exception) when (attempt < maximumAttempts && dbContext.IsDeadlock(exception))
+            {
+                // The SQL transaction is rolled back before the tracked entities are dropped.
+                dbContext.ClearTrackedEntities();
+                logger?.LogWarning(exception, "Retrying a trip DB phase after deadlock. Attempt={Attempt}.", attempt);
+                await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt), cancellationToken);
+            }
+        }
+    }
 
     private Task<Trip?> FindTripAsync(long tripId, CancellationToken cancellationToken) =>
         dbContext.Trips.SingleOrDefaultAsync(trip => trip.Id == tripId, cancellationToken);

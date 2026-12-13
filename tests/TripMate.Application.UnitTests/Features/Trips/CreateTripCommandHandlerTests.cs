@@ -41,6 +41,17 @@ public sealed class CreateTripCommandHandlerTests
         }
     }
 
+    /// <summary>Fails the first <paramref name="failures"/> transactions as SQL Server does for a deadlock victim.</summary>
+    private sealed class DeadlockingLock(int failures) : ISchedulingRequestLock
+    {
+        private int _calls;
+
+        public Task AcquireAsync(long travelerUserId, Guid idempotencyKey, CancellationToken cancellationToken) =>
+            ++_calls <= failures
+                ? Task.FromException(new SimulatedDeadlockException())
+                : Task.CompletedTask;
+    }
+
     internal sealed class Harness : IAsyncDisposable
     {
         public TestDbContext DbContext { get; } = TestDbContext.Create();
@@ -50,6 +61,8 @@ public sealed class CreateTripCommandHandlerTests
         public FakeDateTimeProvider Clock { get; } = new() { UtcNow = TripTestData.Now };
 
         public CountingLimiter Limiter { get; init; } = new();
+
+        public ISchedulingRequestLock Lock { get; init; } = new NoOpLock();
 
         public async Task<long[]> SeedAsync(int count)
         {
@@ -67,7 +80,7 @@ public sealed class CreateTripCommandHandlerTests
         public CreateTripCommandHandler Handler() => new(
             DbContext,
             Clock,
-            new NoOpLock(),
+            Lock,
             new TripPlanner(
                 DbContext,
                 Routing,
@@ -203,6 +216,29 @@ public sealed class CreateTripCommandHandlerTests
         await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
 
         insideTransaction.Should().NotBeEmpty().And.OnlyContain(inside => !inside);
+    }
+
+    [Fact]
+    public async Task Create_DeadlockedTransaction_IsRetried()
+    {
+        await using var harness = new Harness { Lock = new DeadlockingLock(1) };
+        await harness.SeedAsync(8);
+
+        var result = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Create_DeadlockThatPersists_ReportsContention()
+    {
+        await using var harness = new Harness { Lock = new DeadlockingLock(100) };
+        await harness.SeedAsync(8);
+
+        var result = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationContended);
+        result.ErrorMetadata!["retryAfterSeconds"].Should().Be(1);
     }
 
     [Fact]
