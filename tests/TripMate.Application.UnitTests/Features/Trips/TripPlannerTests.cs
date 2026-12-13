@@ -17,7 +17,7 @@ namespace TripMate.Application.UnitTests.Features.Trips;
 
 public sealed class TripPlannerTests
 {
-    private sealed class CountingRankingProvider : IPoiRankingProvider
+    internal sealed class CountingRankingProvider : IPoiRankingProvider
     {
         public int Calls { get; private set; }
 

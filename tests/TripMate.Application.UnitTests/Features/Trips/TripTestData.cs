@@ -78,6 +78,8 @@ internal static class TripTestData
 
         public Exception? Failure { get; set; }
 
+        public Action? OnCall { get; set; }
+
         public Task<RouteDurationMatrix> GetMatrixAsync(
             IReadOnlyList<RoutePoint> points,
             TransportMode transportMode,
@@ -89,6 +91,7 @@ internal static class TripTestData
             }
 
             PointCounts.Add(points.Count);
+            OnCall?.Invoke();
             var minutes = new int[points.Count, points.Count];
             for (var row = 0; row < points.Count; row++)
             {

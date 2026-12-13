@@ -1,0 +1,275 @@
+using FluentAssertions;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+
+using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.RecommendationFeedback.Derived;
+using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Application.Features.Scheduling.Personalization;
+using TripMate.Application.Features.Trips.Common;
+using TripMate.Application.Features.Trips.Create;
+using TripMate.Application.Features.Trips.Get;
+using TripMate.Application.Features.Trips.Planning;
+using TripMate.Application.UnitTests.TestUtilities;
+using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
+
+namespace TripMate.Application.UnitTests.Features.Trips;
+
+public sealed class CreateTripCommandHandlerTests
+{
+    private sealed class NoOpLock : ISchedulingRequestLock
+    {
+        public Task AcquireAsync(long travelerUserId, Guid idempotencyKey, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class CountingLimiter(bool allowed = true) : IGenerateRateLimiter
+    {
+        public int Calls { get; private set; }
+
+        public ValueTask<GenerateRateLimitDecision> TryAcquireAsync(long userId, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return ValueTask.FromResult(allowed
+                ? new GenerateRateLimitDecision(Allowed: true)
+                : new GenerateRateLimitDecision(
+                    Allowed: false,
+                    ErrorCode: SchedulingErrorCodes.GenerationRateLimited,
+                    RetryAfterSeconds: 30));
+        }
+    }
+
+    private sealed class Harness : IAsyncDisposable
+    {
+        public TestDbContext DbContext { get; } = TestDbContext.Create();
+
+        public TripTestData.RecordingRouting Routing { get; } = new();
+
+        public FakeDateTimeProvider Clock { get; } = new() { UtcNow = TripTestData.Now };
+
+        public CountingLimiter Limiter { get; init; } = new();
+
+        public async Task<long[]> SeedAsync(int count)
+        {
+            var ids = new long[count];
+            for (var index = 0; index < count; index++)
+            {
+                var poi = await TripTestData.SeedPoiAsync(
+                    DbContext, $"Place {index}", latitude: 16.05m + (index * 0.001m));
+                ids[index] = poi.Id;
+            }
+
+            return ids;
+        }
+
+        public CreateTripCommandHandler Handler() => new(
+            DbContext,
+            Clock,
+            new NoOpLock(),
+            new TripPlanner(
+                DbContext,
+                Routing,
+                new PoiRankingOrchestrator(
+                    new PersonalBehaviorFeatureAggregator(DbContext),
+                    new TripPlannerTests.CountingRankingProvider(),
+                    new PersonalizationRankingOptions(),
+                    false,
+                    NullLogger<PoiRankingOrchestrator>.Instance)),
+            generateRateLimiter: Limiter);
+
+        public ValueTask DisposeAsync() => DbContext.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Create_SavesTripAndOneRequestAndItineraryPerDay()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(12);
+
+        var result = await harness.Handler().Handle(TripTestData.Command(3), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.Value.Days.Select(day => day.DayNo).Should().Equal(1, 2, 3);
+        result.Value.Days.Select(day => day.Date).Should().Equal(
+            TripTestData.StartDate, TripTestData.StartDate.AddDays(1), TripTestData.StartDate.AddDays(2));
+        (await harness.DbContext.Trips.SingleAsync()).Status.Should().Be(TripStatus.Completed);
+        var requests = await harness.DbContext.SchedulingRequests.ToListAsync();
+        requests.Should().HaveCount(3).And.OnlyContain(request => request.TripId == result.Value.TripId);
+        (await harness.DbContext.Itineraries.CountAsync()).Should().Be(3);
+        (await harness.DbContext.ItineraryItems.ToListAsync())
+            .Should().OnlyContain(item => item.FriendlyExplanation != null);
+    }
+
+    [Fact]
+    public async Task Create_SameKeyAgain_ReturnsSameTrip_WithoutRoutingCalls()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(8);
+        var command = TripTestData.Command();
+        var first = await harness.Handler().Handle(command, CancellationToken.None);
+        var calls = harness.Routing.PointCounts.Count;
+
+        var second = await harness.Handler().Handle(command, CancellationToken.None);
+
+        second.Value.TripId.Should().Be(first.Value.TripId);
+        harness.Routing.PointCounts.Should().HaveCount(calls);
+        harness.Limiter.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Create_SameKeyOtherBody_ReturnsPayloadMismatch()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(8);
+        var command = TripTestData.Command();
+        await harness.Handler().Handle(command, CancellationToken.None);
+
+        var result = await harness.Handler().Handle(command with { Title = "Other" }, CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.IdempotencyKeyPayloadMismatch);
+    }
+
+    [Fact]
+    public async Task Create_InfeasibleDay_LeavesOnlyFailedTrip_AndReplaysTheSameError()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(1);
+        var command = TripTestData.Command();
+
+        var first = await harness.Handler().Handle(command, CancellationToken.None);
+        var second = await harness.Handler().Handle(command, CancellationToken.None);
+
+        first.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        second.ErrorCode.Should().Be(first.ErrorCode);
+        second.ErrorMessage.Should().Be(first.ErrorMessage);
+        second.ErrorMetadata!["dayNo"].Should().Be(2);
+        (await harness.DbContext.Trips.SingleAsync()).Status.Should().Be(TripStatus.Failed);
+        (await harness.DbContext.SchedulingRequests.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Create_RoutingFailure_CanBeRetriedWithSameKey()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(8);
+        var command = TripTestData.Command();
+        harness.Routing.Failure = new RouteDurationProviderException(
+            "test", RouteDurationProviderFailureKind.Unavailable, "down", new InvalidOperationException());
+
+        var failed = await harness.Handler().Handle(command, CancellationToken.None);
+        harness.Routing.Failure = null;
+        var retried = await harness.Handler().Handle(command, CancellationToken.None);
+
+        failed.ErrorCode.Should().Be(SchedulingErrorCodes.RoutingProviderUnavailable);
+        retried.IsSuccess.Should().BeTrue(retried.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Create_RateLimited_LeavesNoRow()
+    {
+        await using var harness = new Harness { Limiter = new CountingLimiter(allowed: false) };
+        await harness.SeedAsync(8);
+
+        var result = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationRateLimited);
+        (await harness.DbContext.Trips.CountAsync()).Should().Be(0);
+        harness.Routing.PointCounts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Create_LeaseLostDuringPlanning_DoesNotSave()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(8);
+        harness.Routing.OnCall = () => harness.Clock.UtcNow = harness.Clock.UtcNow.AddMinutes(5);
+
+        var result = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationTemporarilyUnavailable);
+        (await harness.DbContext.SchedulingRequests.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Create_PlanningRunsOutsideTransactions()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(8);
+        var insideTransaction = new List<bool>();
+        harness.Routing.OnCall = () => insideTransaction.Add(harness.DbContext.IsExecutingSerializableTransaction);
+
+        await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+
+        insideTransaction.Should().NotBeEmpty().And.OnlyContain(inside => !inside);
+    }
+
+    [Fact]
+    public void DayKey_IsStableAndDiffersByDay()
+    {
+        var key = Guid.NewGuid();
+
+        CreateTripCommandHandler.DayKey(key, 1).Should().Be(CreateTripCommandHandler.DayKey(key, 1));
+        CreateTripCommandHandler.DayKey(key, 1).Should().NotBe(CreateTripCommandHandler.DayKey(key, 2));
+    }
+
+    [Fact]
+    public async Task Get_UnplacedIsMandatoryMinusVisitsOfAllDays()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(8);
+        var closed = await TripTestData.SeedPoiAsync(harness.DbContext, "Closed", openDays: [6]);
+
+        var result = await harness.Handler().Handle(
+            TripTestData.Command() with { MandatoryPoiIds = [closed.Id] }, CancellationToken.None);
+
+        result.Value.UnplacedPlaces.Should().Equal(new TripPlaceDto(closed.Id, "Closed"));
+    }
+
+    [Fact]
+    public async Task Get_OtherTraveler_ReturnsAccessDenied_AndFailedTripIsNotFound()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(1);
+        await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+        var tripId = (await harness.DbContext.Trips.SingleAsync()).Id;
+        var handler = new GetTripQueryHandler(harness.DbContext);
+
+        var other = await handler.Handle(new GetTripQuery(tripId, 6), CancellationToken.None);
+        var failed = await handler.Handle(new GetTripQuery(tripId, 5), CancellationToken.None);
+
+        other.ErrorCode.Should().Be(TripErrorCodes.AccessDenied);
+        failed.ErrorCode.Should().Be(TripErrorCodes.NotFound);
+    }
+
+    [Fact]
+    public async Task Get_FinishedDay_ReportsCompleted_AndShowsTheNewestVersion()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(8);
+        var created = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+        var day = created.Value.Days[0];
+        var item = await harness.DbContext.ItineraryItems.FirstAsync(row => row.ItineraryId == day.ItineraryId);
+        var session = TripSession.Start(
+            day.ItineraryId,
+            day.ItineraryId,
+            5,
+            Guid.NewGuid(),
+            TripTestData.Now,
+            TripTestData.Now.AddHours(8),
+            [TripSessionItem.Snapshot(
+                item.Id, 1, 1, "Place", 16.05m, 108.2m, TripTestData.Now, TripTestData.Now.AddHours(1), false)]);
+        harness.DbContext.TripSessions.Add(session);
+        var entry = harness.DbContext.Entry(session);
+        entry.Property(nameof(TripSession.EndedAtUtc)).CurrentValue = (DateTimeOffset?)TripTestData.Now;
+        entry.Property(nameof(TripSession.CompletionReason)).CurrentValue = TripSession.RouteFinishedReason;
+        await harness.DbContext.SaveChangesAsync();
+
+        var result = await new GetTripQueryHandler(harness.DbContext)
+            .Handle(new GetTripQuery(created.Value.TripId, 5), CancellationToken.None);
+
+        result.Value.Days[0].Status.Should().Be(Itinerary.CompletedStatus);
+        result.Value.Days[1].Status.Should().Be(Itinerary.DraftStatus);
+    }
+}
