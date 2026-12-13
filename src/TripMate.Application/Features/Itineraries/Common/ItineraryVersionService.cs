@@ -701,6 +701,12 @@ public sealed class ItineraryVersionService(
                 HasShelter: poi.HasShelter,
                 IndoorOutdoor: poi.IndoorOutdoor,
                 Tags: poi.PoiTags.Select(mapping => mapping.Tag.Name).ToArray())), keepIds);
+        // A fixed order schedules only the chosen stops and rest places; every other place would still be a row and a
+        // column of the route matrix. Filtered after the limit, so the rest places considered stay the same.
+        candidates = candidates
+            .Where(candidate => keepIds.Contains(candidate.Id)
+                || ItineraryScheduleEvaluator.IsQualifiedRestCandidate(candidate))
+            .ToArray();
         var effectiveAvailableMinutes = anchor?.AvailableMinutes ?? availableMinutesOverride ?? request.AvailableMinutes;
         var input = new GenerationInput(
             anchor?.StartAtUtc ?? request.StartAtUtc,
