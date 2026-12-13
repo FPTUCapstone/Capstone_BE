@@ -111,6 +111,7 @@ The body is a problem document with `errorCode`; a failure of one day also has `
 | 404 | (none) | `POST` while the flag is off. |
 | 404 | `trip.not_found` | No such trip, or it was never completed. |
 | 409 | `planning.idempotency_key_payload_mismatch` | Same key, different body. |
+| 409 | `planning.generation_contended` | The database was busy. Retry with the same key. |
 | 422 | `trip.lodging_unavailable` | The lodging is missing, inactive, not a hotel, or also a chosen place. |
 | 422 | `planning.constraints_infeasible` | A chosen place cannot be used, the budget is too low, or a day has no place to visit. Nothing is saved; reduce the days or widen the radius. |
 | 429 | `planning.generation_rate_limited`, `planning.generation_cooldown` | With `Retry-After`. |

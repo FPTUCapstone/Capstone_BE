@@ -1,0 +1,47 @@
+# UC-10 BE 2: bàn giao (13/12/2026)
+
+Đọc file này trước, rồi đến kế hoạch `plans/UC-10-multi-day-trips-pr2-create-read-plan.md` và hợp đồng API `docs/UC-10-multi-day-trips-api-contract.md`.
+
+## Trạng thái
+
+- Nhánh `feature/uc10-multi-day-trips-create-read`, từ `origin/develop` `54547c58`. Đã push. **Chưa mở PR, chưa merge.**
+- 10 task trong kế hoạch: Task 1–9 xong (mỗi task một commit), Task 10 xong phần tài liệu và kịch bản UAT; **phần review cả nhánh và chạy kiểm tra cuối giao cho người nhận.**
+- Không có migration, không file nào trong `database/`.
+- Cờ `Trips__Enabled` mặc định tắt. Chưa đổi biến nào trên Railway.
+
+## Việc người nhận cần làm
+
+1. Chạy `dotnet test TripMate.slnx -c Release` với `TRIPMATE_SQLSERVER_TEST_CONNECTION` (xem README). Ghi pass, fail, skip. Golden test ghi đè vài file JSON trong `tests/.../Features/Scheduling/Golden`; **không commit**, khôi phục bằng `git checkout -- tests/TripMate.Application.UnitTests/Features/Scheduling/Golden`.
+2. Review cả nhánh (`git diff origin/develop...HEAD`) bằng `.ai/pr-review-skill/SKILL.md`, theo mục "Review Focus" của kế hoạch và mục "Chỗ nên soi kỹ" bên dưới. Sửa Critical, High.
+3. Mở PR vào `develop` (không thêm dòng ghi công).
+4. Sau merge và deploy: hỏi Trúc trước khi bật `Trips__Enabled`, rồi chạy kịch bản UAT `Handoff/UC-10-BE2-kich-ban-UAT.md` (có phần đo thời gian trên Railway), đo xong tắt cờ.
+
+## Đã kiểm tra
+
+Số liệu ở mục "Kết quả kiểm tra" cuối file.
+
+- Phần lớn test mới được viết cùng lúc với code, **không chạy bước RED riêng** (thiếu thời gian vì lịch mất điện).
+- `dotnet format --verify-no-changes` trên file đã đổi: máy Windows báo 13 lỗi xuống dòng ở 3 file (`ItineraryVersionService.cs`, `GetItineraryDetailQueryHandler.cs`, `CreateSchedulingRequestCommandHandler.cs`), đều ở **dòng cũ có sẵn** quanh chú thích trong chuỗi LINQ, file lưu LF đúng `.gitattributes`. CI Linux là căn cứ.
+
+## Chỗ nên soi kỹ (người viết tự thấy, chưa có test hoặc chưa làm)
+
+1. Lúc chờ một request khác cùng key, `CreateTripCommandHandler` mở lại giao dịch giữ chỗ mỗi 100 ms (API một ngày chỉ đọc không khóa). Đúng nhưng tốn khóa hơn.
+2. Tạo chuyến chưa có kiểm tra snapshot hash như lịch một ngày; lúc lưu chỉ kiểm tra POI đã dùng còn `Active` (đã ghi trong kế hoạch).
+3. Dòng gộp `groupTrips=true` được sắp xếp theo ngày đại diện, không theo trạng thái gộp.
+4. `GET /trips/{id}` tính "đã đi hết" theo mọi phiên của lịch (như chi tiết lịch); danh sách chỉ tính phiên của chính người xem (như danh sách cũ).
+5. Chưa có test riêng cho `AdjustItems` trên ngày cuối có nơi ở (điểm về lấy qua `TripDayEnd`, đã test hàm và context).
+6. Test SQL "lưu lỗi ở ngày 2" tạo sẵn một request trùng `DayKey` để làm hỏng giao dịch; API trả lỗi 500 trong tình huống này.
+
+## Quyết định khác kế hoạch
+
+| Quyết định | Lý do | Nếu sai thì |
+| --- | --- | --- |
+| `DayPlanner` nằm ở `Scheduling/Planning`, không ở `Scheduling/Common` | `Common` nằm trong hash của báo cáo so sánh solver đã commit, thêm file ở đó làm đỏ test | Chuyển một file |
+| Chia lại điểm chọn dùng một bảng Mapbox chung; trên 24 điểm (chọn + điểm đầu/cuối) thì bỏ bước chia lại | Giữ ≤ 3.000 element mỗi chuyến | Chuyến khoảng 22 điểm chọn trở lên có ngày vượt giờ thay vì được chuyển điểm |
+| Khi không có điểm gợi ý nào, mỗi ngày giữ ít nhất 1 điểm chọn | Thành bản nháp vượt giờ thay vì báo lỗi | Thêm một ngày vượt giờ |
+| Điểm kết thúc chuyến không được gợi ý làm điểm tham quan | Tránh vừa ghé vừa về cùng một chỗ | Bớt một gợi ý |
+| `lodgingPoiId` không tồn tại bị từ chối trước khi giữ chỗ | `Trips.lodging_poi_id` có khóa ngoại | Lần gọi đó không được lưu để trả lại |
+
+## Kết quả kiểm tra
+
+(chạy trên máy dev, SQL Server cục bộ)
