@@ -11,6 +11,7 @@ using TripMate.Application.Features.Scheduling.Csp;
 using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
+using TripMate.Application.Features.Trips.Common;
 using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -133,9 +134,7 @@ public sealed class ItineraryVersionService(
 
         candidates = WithStays(candidates, customStays);
 
-        var end = endPoi is null
-            ? new RoutePoint(request.StartLatitude, request.StartLongitude)
-            : new RoutePoint(endPoi.Latitude, endPoi.Longitude, endPoi.Id);
+        var end = (await TripDayEnd.ResolveAsync(dbContext, request, cancellationToken)).Point;
         var inputsFactory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
         var lovedCategories = inputsFactory.DeriveLovedCategories(travelerProfile);
         var input = new GenerationInput(
@@ -430,7 +429,7 @@ public sealed class ItineraryVersionService(
         }
 
         var start = new RoutePoint(request.StartLatitude, request.StartLongitude);
-        var end = request.EndPointOfInterestId is { } endId ? coordinates[endId] : start;
+        var end = (await TripDayEnd.ResolveAsync(dbContext, request, cancellationToken)).Point;
         RoutePoint[] route = [start, .. stops.Select(stop => coordinates[stop.PoiId]), end];
         var options = generationOptions ?? new SchedulingGenerationOptions();
         var keepCount = StopIds(stops).Concat(mandatoryIds).Distinct().Count();
@@ -712,9 +711,7 @@ public sealed class ItineraryVersionService(
             anchor?.StartAtUtc ?? request.StartAtUtc,
             timeZone,
             anchor?.Start ?? new RoutePoint(request.StartLatitude, request.StartLongitude),
-            endPoi is null
-                ? new RoutePoint(request.StartLatitude, request.StartLongitude)
-                : new RoutePoint(endPoi.Latitude, endPoi.Longitude, endPoi.Id),
+            (await TripDayEnd.ResolveAsync(dbContext, request, cancellationToken)).Point,
             effectiveAvailableMinutes,
             request.TransportMode,
             request.RestPreference,
