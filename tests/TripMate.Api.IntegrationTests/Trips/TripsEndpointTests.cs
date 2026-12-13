@@ -293,4 +293,107 @@ public sealed class TripsEndpointTests
         (await reader.Itineraries.CountAsync()).Should().Be(0);
         (await reader.Trips.SingleAsync()).Status.Should().Be(TripStatus.Processing);
     }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Create_WithLodgingAndChosenPlaces_ReadsBackGroupsAndKeepsTheReturnAfterAnEdit()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var userId = await SeedSqlAsync(database);
+        long lodgingId;
+        long[] chosenIds;
+        await using (var context = database.CreateDbContext())
+        {
+            var now = new Clock().UtcNow;
+            var lodging = PointOfInterest.Create(
+                PoiCategory.Create("Hotel", null), "Trip hotel", 16.0600m, 108.2100m, userId, now,
+                averageVisitDurationMinutes: 60);
+            lodging.ConfigurePlanningMetadata(0m, "https://example.com/trip", now);
+            context.PointsOfInterest.Add(lodging);
+            await context.SaveChangesAsync();
+            lodgingId = lodging.Id;
+            chosenIds = await context.PointsOfInterest
+                .Where(poi => poi.Name == "Trip place 0" || poi.Name == "Trip place 7")
+                .Select(poi => poi.Id)
+                .ToArrayAsync();
+        }
+
+        using var factory = Factory(connectionString: database.ConnectionString);
+        using var client = factory.CreateAuthenticatedClient(userId, UserRole.Traveler);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/trips")
+        {
+            Content = JsonContent.Create(new
+            {
+                title = "Da Nang",
+                startDate = "2026-12-21",
+                days = new object[] { new { }, new { } },
+                timeZoneId = "Asia/Ho_Chi_Minh",
+                startLatitude = 16.0544m,
+                startLongitude = 108.2022m,
+                startLocationName = "Station",
+                explorationLatitude = 16.0471m,
+                explorationLongitude = 108.2068m,
+                searchRadiusKm = 10m,
+                transportMode = "Motorbike",
+                restPreference = "Auto",
+                lodgingPoiId = lodgingId,
+                budgetVnd = 1_000_000m,
+                mandatoryPoiIds = chosenIds,
+                lunchBreak = true,
+            }),
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        using var created = await ReadAsync(response);
+        var tripId = created.RootElement.GetProperty("tripId").GetInt64();
+        created.RootElement.GetProperty("lodging").GetProperty("poiId").GetInt64().Should().Be(lodgingId);
+        created.RootElement.GetProperty("unplacedPlaces").GetArrayLength().Should().Be(0);
+        var days = created.RootElement.GetProperty("days").EnumerateArray().ToArray();
+        var first = await DetailAsync(client, days[0].GetProperty("itineraryId").GetInt64());
+        var last = await DetailAsync(client, days[1].GetProperty("itineraryId").GetInt64());
+        Latitude(first, "startLocation").Should().Be(16.0544m);
+        Latitude(first, "endLocation").Should().Be(16.0600m);
+        Latitude(last, "startLocation").Should().Be(16.0600m);
+        Latitude(last, "endLocation").Should().Be(16.0544m);
+
+        using var grouped = JsonDocument.Parse(await client.GetStringAsync("/api/v1/itineraries?groupTrips=true"));
+        grouped.RootElement.GetProperty("totalCount").GetInt32().Should().Be(1);
+        using var flat = JsonDocument.Parse(await client.GetStringAsync("/api/v1/itineraries"));
+        flat.RootElement.GetProperty("totalCount").GetInt32().Should().Be(2);
+
+        var stops = last.GetProperty("items").EnumerateArray()
+            .Where(item => item.GetProperty("poiId").ValueKind == JsonValueKind.Number)
+            .Select(item => item.GetProperty("poiId").GetInt64())
+            .Reverse()
+            .ToArray();
+        using var adjust = new HttpRequestMessage(
+            HttpMethod.Put, $"/api/v1/itineraries/{days[1].GetProperty("itineraryId").GetInt64()}/items")
+        {
+            Content = JsonContent.Create(new { orderedVisitPoiIds = stops }),
+        };
+        adjust.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        using var adjusted = await client.SendAsync(adjust);
+
+        adjusted.StatusCode.Should().Be(HttpStatusCode.OK, await adjusted.Content.ReadAsStringAsync());
+        using var version = await ReadAsync(adjusted);
+        Latitude(version.RootElement, "endLocation").Should().Be(16.0544m);
+        version.RootElement.GetProperty("dayNo").GetInt32().Should().Be(2);
+        version.RootElement.GetProperty("tripId").GetInt64().Should().Be(tripId);
+        using var reread = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/trips/{tripId}"));
+        reread.RootElement.GetProperty("days")[1].GetProperty("itineraryId").GetInt64()
+            .Should().Be(version.RootElement.GetProperty("itineraryId").GetInt64());
+    }
+
+    private static async Task<JsonElement> DetailAsync(HttpClient client, long itineraryId)
+    {
+        using var document = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/itineraries/{itineraryId}"));
+        return document.RootElement.Clone();
+    }
+
+    private static decimal Latitude(JsonElement detail, string place) =>
+        detail.GetProperty(place).GetProperty("latitude").GetDecimal();
 }
