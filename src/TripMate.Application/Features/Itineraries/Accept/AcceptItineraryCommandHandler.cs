@@ -88,7 +88,16 @@ public sealed class AcceptItineraryCommandHandler(
             .SingleAsync(item => item.Id == itineraryId, cancellationToken);
 
         var context = await ItineraryDetailContext.LoadAsync(dbContext, itinerary.SchedulingRequestId, cancellationToken);
+        var thumbnails = await GetDetail.GetItineraryDetailQueryHandler.LoadThumbnailsAsync(
+            dbContext,
+            itinerary,
+            cancellationToken);
         return Result.Success(
-            GetDetail.GetItineraryDetailQueryHandler.ToResponse(itinerary, true, context.Request, context.EndPoi));
+            GetDetail.GetItineraryDetailQueryHandler.ToResponse(
+                itinerary,
+                true,
+                context.Request,
+                context.EndPoi,
+                thumbnails: thumbnails));
     }
 }

@@ -283,6 +283,12 @@ public sealed class ReroutingProposalGeneratorTests
             EvaluationAnchor? anchor = null) =>
             throw new InvalidOperationException("the routing provider is down");
 
+        public Task<SpareTimeFillSuggestions> SuggestSpareTimeFillAsync(
+            Itinerary itinerary,
+            SchedulingRequest request,
+            IReadOnlyList<ItineraryStop> stops,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<TripMate.Application.Common.Models.Result<Itinerary>> CreateReroutedVersionAsync(
             Itinerary source,
             SchedulingRequest request,

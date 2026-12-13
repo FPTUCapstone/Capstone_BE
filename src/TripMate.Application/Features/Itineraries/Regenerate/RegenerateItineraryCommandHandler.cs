@@ -144,11 +144,16 @@ public sealed class RegenerateItineraryCommandHandler(
             .ThenInclude(poi => poi!.Category)
             .SingleAsync(item => item.Id == itineraryId, cancellationToken);
         var context = await ItineraryDetailContext.LoadAsync(dbContext, itinerary.SchedulingRequestId, cancellationToken);
+        var thumbnails = await GetDetail.GetItineraryDetailQueryHandler.LoadThumbnailsAsync(
+            dbContext,
+            itinerary,
+            cancellationToken);
         return Result.Success(GetDetail.GetItineraryDetailQueryHandler.ToResponse(
             itinerary,
             true,
             context.Request,
-            context.EndPoi));
+            context.EndPoi,
+            thumbnails: thumbnails));
     }
 
     private static Result<ItineraryDetailResponse> Failure(Result<ItineraryAccess> result) =>

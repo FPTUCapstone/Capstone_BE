@@ -92,24 +92,18 @@ Each element of `stops` accepts an optional `stayMinutes`:
 - `Idempotency-Key`: the request hash changes only when `stayMinutes` is sent; ids-only and mode-only payloads hash as
   before.
 
-### "New" places
+### Opt-in spare-time suggestions (`GET /api/v1/itineraries/{id}/suggestions?kind=Fill`)
 
-After an edit that **frees time**: a typed stay shorter than the stay the item had, or a removed place that was not
-"New". Never on open, never after removing a "New" place, never while the plan is late.
+Creating or editing an itinerary no longer auto-inserts corridor places into saved versions. Instead, when a `Draft`
+itinerary ends at least 60 minutes before `windowEndUtc` (`lateMinutes == 0`):
 
-1. Spare = `windowEndUtc − plannedReturnUtc`. Below 60 minutes, nothing is added.
-2. Candidates lie within **2 km** of a leg of the route (start → stops → end), the first leg first, then the next legs.
-   Server config: `SchedulingGeneration:FillCorridorKm`. The `searchRadiusKm` circle is not used.
-3. Ranked like suggestions (saved interests, hearts, behavior; a place removed in the last 14 days is skipped). Never a
-   hotel, food and drink, a place already in the plan, a chosen place, a place removed in this edit, or a place in the
-   request's dismissed list.
-4. Tried one by one at the position that adds the least distance; kept when the trip still returns before
-   `windowEndUtc`. At most 20 candidates are tried and an itinerary keeps at most 20 stops.
-5. The chosen stops keep their order.
-
-Removing a "New" place (leaving it out of `stops`) adds it to the request's dismissed list: it is never added again for
-this request. A "New" place that stays keeps `addedByFill: true` in later versions. Removal reasons (`removedStops`)
-work as before.
+1. Client calls `GET /api/v1/itineraries/{id}/suggestions?kind=Fill`.
+2. Backend computes `spareMinutes = windowEndUtc - plannedReturnUtc` and runs read-only corridor fill simulation:
+   - Candidates lie within **2 km** of a leg of the route (`SchedulingGeneration:FillCorridorKm`).
+   - Ranked by traveler preferences & behavior, honoring `SchedulingGeneration:DiversityCaps` against all existing stops in the itinerary (including mandatory stops, so e.g. at most 1 `Beach` is suggested and no `Heritage` is suggested when 2 mandatory temples are already present).
+   - Excludes hotels, food & drink, stops already in the itinerary, mandatory POIs, and `fillDismissedPoiIds`.
+3. Returns `ItinerarySuggestionsDto` with `spareMinutes` and up to 5 fitting items, each carrying `insertIndex` and `stayDurationMinutes`.
+4. Client prompts the traveler to confirm which suggested POIs to add, then calls `PUT /api/v1/itineraries/{id}/items`.
 
 ## Accept
 

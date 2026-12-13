@@ -75,6 +75,11 @@ public sealed class GetItinerarySuggestionsQueryHandler(
                 item.IsStayCustom ? item.StayDurationMinutes : null))
             .ToArray();
 
+        if (query.Kind == GetItinerarySuggestionsQuery.KindFill)
+        {
+            return Result.Success(await HandleFillAsync(itinerary, request, query, currentStops, cancellationToken));
+        }
+
         var anchorResult = ResolveAnchor(query, items, visits);
         if (anchorResult.IsFailure)
         {
@@ -136,15 +141,7 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         }
 
         var nearestIds = nearest.Select(entry => entry.Poi.Id).ToArray();
-        var thumbnails = (await dbContext.PoiPhotos
-                .AsNoTracking()
-                .Where(photo => nearestIds.Contains(photo.PointOfInterestId))
-                .Select(photo => new { photo.PointOfInterestId, photo.SortOrder, photo.Id, photo.Url })
-                .ToListAsync(cancellationToken))
-            .GroupBy(photo => photo.PointOfInterestId)
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderBy(photo => photo.SortOrder).ThenBy(photo => photo.Id).First().Url);
+        var thumbnails = await LoadThumbnailsAsync(nearestIds, cancellationToken);
         var baselineEnd = evaluations?[0].Plan?.EndAtUtc ?? itinerary.ValidToUtc;
 
         var suggestions = nearest
@@ -161,32 +158,141 @@ public sealed class GetItinerarySuggestionsQueryHandler(
             .Take(GetItinerarySuggestionsQuery.MaxSuggestions)
             .ToArray();
 
-        var linked = nearest
-            .Where(entry => entry.Poi.TripadvisorLocationId.HasValue
-                && suggestions.Any(suggestion => suggestion.PoiId == entry.Poi.Id))
-            .ToDictionary(entry => entry.Poi.Id, entry => entry.Poi.TripadvisorLocationId!.Value);
-        if (linked.Count > 0 && tripadvisor.IsEnabled)
-        {
-            var ratings = new Dictionary<long, TripadvisorRating>(
-                await tripadvisor.GetRatingsAsync(linked.Values.ToArray(), cancellationToken));
-
-            // The rating counts every review ever written, but Tripadvisor only serves recent ones; check the
-            // (cached, one call per location) recent pool so clients offer "Xem đánh giá" only when there is one.
-            foreach (var (locationId, rating) in ratings.ToArray())
-            {
-                var recent = await tripadvisor.GetReviewsAsync(locationId, 1, cancellationToken);
-                ratings[locationId] = rating with { HasRecentReviews = recent.Count > 0 };
-            }
-
-            suggestions = suggestions
-                .Select(suggestion => linked.TryGetValue(suggestion.PoiId, out var locationId)
-                    && ratings.TryGetValue(locationId, out var rating)
-                        ? suggestion with { Tripadvisor = rating }
-                        : suggestion)
-                .ToArray();
-        }
+        suggestions = await EnrichTripadvisorAsync(
+            nearest.Select(entry => entry.Poi),
+            suggestions,
+            cancellationToken);
 
         return Result.Success(new ItinerarySuggestionsDto(itinerary.Id, query.Kind, request.SearchRadiusKm, suggestions));
+    }
+
+    private async Task<ItinerarySuggestionsDto> HandleFillAsync(
+        Itinerary itinerary,
+        SchedulingRequest request,
+        GetItinerarySuggestionsQuery query,
+        IReadOnlyList<ItineraryStop> currentStops,
+        CancellationToken cancellationToken)
+    {
+        var windowEndUtc = request.StartAtUtc.AddMinutes(request.AvailableMinutes);
+        SpareTimeFillSuggestions fill;
+        try
+        {
+            fill = await versionService.SuggestSpareTimeFillAsync(
+                itinerary,
+                request,
+                currentStops,
+                cancellationToken);
+        }
+        catch (RouteDurationProviderException)
+        {
+            var fallbackSpare = itinerary.ValidToUtc.HasValue
+                ? Math.Max(0, (int)Math.Floor((windowEndUtc - itinerary.ValidToUtc.Value).TotalMinutes))
+                : 0;
+            return new ItinerarySuggestionsDto(
+                itinerary.Id,
+                query.Kind,
+                request.SearchRadiusKm,
+                [],
+                fallbackSpare);
+        }
+
+        if (fill.Candidates.Count == 0)
+        {
+            return new ItinerarySuggestionsDto(
+                itinerary.Id,
+                query.Kind,
+                request.SearchRadiusKm,
+                [],
+                fill.SpareMinutes);
+        }
+
+        var candidateIds = fill.Candidates.Select(candidate => candidate.Poi.Id).ToArray();
+        var thumbnails = await LoadThumbnailsAsync(candidateIds, cancellationToken);
+        var timeZone = TimeZoneInfo.FindSystemTimeZoneById(request.TimeZoneId);
+
+        var items = fill.Candidates
+            .Select(candidate => new ItinerarySuggestionDto(
+                candidate.Poi.Id,
+                candidate.Poi.Name,
+                candidate.Poi.Category?.Name,
+                thumbnails.GetValueOrDefault(candidate.Poi.Id),
+                candidate.Poi.Address,
+                CostKindPolicy.FromCategory(candidate.Poi.Category?.Name),
+                candidate.Poi.EstimatedVisitCost,
+                null,
+                candidate.DetourMinutes,
+                SuggestionDistanceSources.Road,
+                candidate.EstimatedArrival,
+                OpenAtArrival: true,
+                ClosesAt(candidate.Poi, candidate.EstimatedArrival, timeZone),
+                FitsItinerary: true,
+                UnfitReason: null,
+                UnfitPoiId: null,
+                OverflowMinutes: null,
+                OverflowVnd: null,
+                Tripadvisor: null,
+                InsertIndex: candidate.InsertIndex,
+                StayDurationMinutes: candidate.StayDurationMinutes))
+            .ToArray();
+
+        items = await EnrichTripadvisorAsync(
+            fill.Candidates.Select(candidate => candidate.Poi),
+            items,
+            cancellationToken);
+
+        return new ItinerarySuggestionsDto(
+            itinerary.Id,
+            query.Kind,
+            request.SearchRadiusKm,
+            items,
+            fill.SpareMinutes);
+    }
+
+    private async Task<Dictionary<long, string>> LoadThumbnailsAsync(
+        IReadOnlyCollection<long> poiIds,
+        CancellationToken cancellationToken) =>
+        (await dbContext.PoiPhotos
+                .AsNoTracking()
+                .Where(photo => poiIds.Contains(photo.PointOfInterestId))
+                .Select(photo => new { photo.PointOfInterestId, photo.SortOrder, photo.Id, photo.Url })
+                .ToListAsync(cancellationToken))
+            .GroupBy(photo => photo.PointOfInterestId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.OrderBy(photo => photo.SortOrder).ThenBy(photo => photo.Id).First().Url);
+
+    private async Task<ItinerarySuggestionDto[]> EnrichTripadvisorAsync(
+        IEnumerable<PointOfInterest> pois,
+        ItinerarySuggestionDto[] suggestions,
+        CancellationToken cancellationToken)
+    {
+        var linked = pois
+            .Where(poi => poi.TripadvisorLocationId.HasValue
+                && suggestions.Any(suggestion => suggestion.PoiId == poi.Id))
+            .GroupBy(poi => poi.Id)
+            .ToDictionary(group => group.Key, group => group.First().TripadvisorLocationId!.Value);
+        if (linked.Count == 0 || !tripadvisor.IsEnabled)
+        {
+            return suggestions;
+        }
+
+        var ratings = new Dictionary<long, TripadvisorRating>(
+            await tripadvisor.GetRatingsAsync(linked.Values.ToArray(), cancellationToken));
+
+        // The rating counts every review ever written, but Tripadvisor only serves recent ones; check the
+        // (cached, one call per location) recent pool so clients offer "Xem đánh giá" only when there is one.
+        foreach (var (locationId, rating) in ratings.ToArray())
+        {
+            var recent = await tripadvisor.GetReviewsAsync(locationId, 1, cancellationToken);
+            ratings[locationId] = rating with { HasRecentReviews = recent.Count > 0 };
+        }
+
+        return suggestions
+            .Select(suggestion => linked.TryGetValue(suggestion.PoiId, out var locationId)
+                && ratings.TryGetValue(locationId, out var rating)
+                    ? suggestion with { Tripadvisor = rating }
+                    : suggestion)
+            .ToArray();
     }
 
     private static Result<(ItineraryItem Anchor, int InsertIndex, int ReplaceIndex, string? Category)> ResolveAnchor(

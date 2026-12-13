@@ -626,14 +626,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 if (overtime is not null)
                 {
                     isOvertimeDraft = true;
-                    plan = Result.Success(await FillOvertimeDraftAsync(
-                        canonical,
-                        input,
-                        overtime,
-                        preferenceTokens,
-                        measuredRouteProvider,
-                        effectiveGenerationOptions,
-                        cancellationToken));
+                    plan = Result.Success(overtime.Plan);
                 }
             }
         }
@@ -713,91 +706,6 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 explanationMetadata,
                 plan.Value,
                 ranking);
-    }
-
-    /// <summary>
-    /// UC-10 draft overflow (5.4): a draft that left places out may end well before the window; its spare time is
-    /// filled with places along the route, as after an edit.
-    /// </summary>
-    private async Task<GeneratedItineraryPlan> FillOvertimeDraftAsync(
-        CanonicalSchedulingRequest canonical,
-        GenerationInput input,
-        OvertimeDraft.Outcome overtime,
-        HashSet<string> preferenceTokens,
-        IRouteDurationProvider routing,
-        SchedulingGenerationOptions options,
-        CancellationToken cancellationToken)
-    {
-        var windowEnd = input.StartAtUtc.AddMinutes(input.AvailableMinutes);
-        if ((windowEnd - overtime.Plan.EndAtUtc).TotalMinutes < SpareTimeFill.MinSpareMinutes)
-        {
-            return overtime.Plan;
-        }
-
-        var stops = overtime.Plan.Items
-            .Where(item => item.Kind == ItineraryItemKind.Visit && item.PointOfInterestId.HasValue)
-            .OrderBy(item => item.SequenceNo)
-            .Select(item => new ItineraryStop(item.PointOfInterestId!.Value))
-            .ToArray();
-        var chosen = input.Candidates.Where(candidate => stops.Any(stop => stop.PoiId == candidate.Id)).ToArray();
-        RoutePoint[] route =
-        [
-            input.Start,
-            .. stops.Select(stop => chosen.Single(candidate => candidate.Id == stop.PoiId).Location),
-            input.End,
-        ];
-        var places = await SpareTimeFill.LoadRankedCorridorPlacesAsync(
-            dbContext,
-            poiRankingOrchestrator,
-            canonical.TravelerUserId,
-            preferenceTokens,
-            route,
-            input.MandatoryPoiIds.Concat(canonical.EndPoiId.HasValue ? [canonical.EndPoiId.Value] : []).ToHashSet(),
-            options.FillCorridorKm,
-            Math.Min(SpareTimeFill.MaxFillCandidates, options.EffectiveMaxMatrixCandidates - chosen.Length),
-            cancellationToken);
-        if (places.Count == 0)
-        {
-            return overtime.Plan;
-        }
-
-        var fillInput = input with
-        {
-            Candidates = [.. chosen, .. places.Select(poi => ToCandidate(poi, preferenceTokens, rankingEntry: null))],
-            MandatoryPoiIds = stops.Select(stop => stop.PoiId).ToArray(),
-        };
-        var generation = new ItineraryGenerationService(routing, options);
-        var filled = await SpareTimeFill.FillAsync(
-            windowEnd,
-            input.Start,
-            input.End,
-            stops,
-            overtime.Plan,
-            places.Select(poi => poi.Id).ToArray(),
-            fillInput.Candidates.ToDictionary(candidate => candidate.Id, candidate => candidate.Location),
-            AdjustItineraryItemsCommand.MaxStops,
-            async (trial, ct) =>
-            {
-                var result = await generation.GenerateFixedOrderAsync(
-                    fillInput,
-                    trial.Select(stop => stop.PoiId).ToArray(),
-                    ct);
-                return result.IsSuccess ? result.Value : null;
-            },
-            cancellationToken);
-        if (filled is null)
-        {
-            return overtime.Plan;
-        }
-
-        return filled.Plan with
-        {
-            Items = filled.Plan.Items
-                .Select(item => item.PointOfInterestId is { } poiId && filled.AddedPoiIds.Contains(poiId)
-                    ? item with { AddedByFill = true, IsMandatory = false }
-                    : item)
-                .ToArray(),
-        };
     }
 
     private async Task<FinalizeDecision> FinalizeAsync(

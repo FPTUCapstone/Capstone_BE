@@ -88,19 +88,15 @@ Chi tiết lịch trả thêm (tính khi đọc, không lưu):
 - Xếp lại theo luật 5.1 (vượt giờ vẫn lưu, không qua 24:00). Bỏ trần 16 giờ của đường sửa lịch; giới hạn là 24:00.
 - Phiên bản lịch mới như mọi lần sửa (giữ `Idempotency-Key`, khóa khi đang dẫn đường).
 
-### 5.4. Chèn điểm "Mới" khi dư giờ (D4, D5, D6)
+### 5.4. Gợi ý điểm dọc đường khi dư giờ (opt-in, tôn trọng DiversityCaps)
 
-Chạy sau một lần sửa lịch **làm giảm thời gian** (giảm số phút, bỏ một điểm đã chọn) hoặc sau khi tạo lịch ở 5.1:
+Khi bản nháp (`Draft`) chưa trễ và còn dư `windowEndUtc − plannedReturnUtc >= 60` phút:
 
-1. Dư = `windowEndUtc − plannedReturnUtc`. Dưới 60 phút thì không làm gì.
-2. Tìm ứng viên **dọc đường** (5.5), xếp hạng theo sở thích và hành vi (D6), bỏ các điểm đã có, đã bỏ trong yêu cầu
-   này (`fillDismissedPoiIds`), khách sạn, quán ăn uống (giữ luật hiện nay: ăn uống do người dùng tự thêm).
-3. Thử chèn lần lượt theo hạng, mỗi lần xếp lại cả lịch (không đổi thứ tự điểm đã chọn ngoài vị trí chèn); giữ một điểm
-   khi lịch vẫn về **trước `windowEndUtc`**. Dừng khi dư dưới 60 phút hoặc hết ứng viên.
-4. Điểm chèn có `AddedByFill = true`. Client hiện nhãn "Mới" khi lịch còn là bản nháp.
-5. Người dùng bỏ một điểm "Mới" (×): thêm vào `fillDismissedPoiIds` của yêu cầu, không chèn lại trong yêu cầu này.
-   Bỏ điểm "Mới" **không** kích hoạt lần chèn mới.
-6. Không chèn khi lịch đang vượt giờ.
+1. Không tự động chèn điểm vào lịch trình khi tạo hoặc sửa lịch (`PUT /items` chỉ giữ các điểm người dùng chọn).
+2. Client gọi `GET /api/v1/itineraries/{id}/suggestions?kind=Fill` để lấy danh sách ứng viên **dọc đường** (5.5), xếp hạng theo sở thích và hành vi (D6), **áp dụng giới hạn đa dạng `DiversityCaps`** (tính cả các điểm đã có trong lịch như điểm bắt buộc), bỏ các điểm đã có, đã bỏ trong yêu cầu này (`fillDismissedPoiIds`), khách sạn, quán ăn uống.
+3. Mô phỏng lần lượt theo hạng để giữ các điểm thực sự nhét vừa trước `windowEndUtc` (tối đa 5 gợi ý), trả về kèm `spareMinutes`, `insertIndex`, `stayDurationMinutes`.
+4. Client hiển thị thông báo cho người dùng chọn điểm muốn thêm (hoặc từ chối); khi đồng ý, client chèn theo `insertIndex` và gọi `PUT /itineraries/{id}/items`.
+5. Không gợi ý khi lịch đang vượt giờ (`lateMinutes > 0`) hoặc không còn ở trạng thái `Draft`.
 
 ### 5.5. Tìm điểm dọc đường (D5)
 
