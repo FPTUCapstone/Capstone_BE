@@ -203,8 +203,9 @@ public sealed class ItinerariesController(
     }
 
     /// <summary>
-    /// Restaurants to add (<c>kind=Food&amp;afterItemId=</c>) or same-category places to swap in
-    /// (<c>kind=Replace&amp;replaceItemId=</c>), each checked against the itinerary before it is shown.
+    /// Restaurants to add (<c>kind=Food&amp;afterItemId=</c>), same-category places to swap in
+    /// (<c>kind=Replace&amp;replaceItemId=</c>), or opt-in corridor places to fill spare draft time
+    /// (<c>kind=Fill</c>), each checked against the itinerary before it is shown.
     /// With <c>kind=Replace&amp;indoorOnly=true</c> (TM-234) the places are reviewed Indoor attractions of any category.
     /// </summary>
     [HttpGet("{itineraryId:long}/suggestions")]
