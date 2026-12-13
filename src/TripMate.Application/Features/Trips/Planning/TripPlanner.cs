@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Geo;
@@ -31,7 +33,8 @@ internal sealed record TripDayPlan(
 internal sealed record TripPlan(
     IReadOnlyList<TripDayPlan> Days,
     IReadOnlyCollection<string> PreferenceTokens,
-    IReadOnlyDictionary<long, ExplanationPoiMetadata> PoiMetadata);
+    IReadOnlyDictionary<long, ExplanationPoiMetadata> PoiMetadata,
+    long RankingMilliseconds);
 
 /// <summary>
 /// The computing phase of a trip (spec 5.2): candidates are loaded and ranked once, chosen places and suggestions
@@ -152,6 +155,7 @@ public sealed class TripPlanner(
             return Infeasible("No selectable locations were found in the selected area.");
         }
 
+        var rankingStartedAt = Stopwatch.GetTimestamp();
         var ranking = await poiRankingOrchestrator.BuildRankingAsync(
             new PoiRankingInput(
                 command.TravelerUserId,
@@ -163,6 +167,7 @@ public sealed class TripPlanner(
                         command.ExplorationLongitude))
                     .ToArray()),
             cancellationToken);
+        var rankingMilliseconds = (long)Stopwatch.GetElapsedTime(rankingStartedAt).TotalMilliseconds;
         var pooled = suggestible
             .Where(poi => ranking.ProviderPoolPoiIds.Contains(poi.Id))
             .Select(poi => ranking.Entries[poi.Id])
@@ -266,7 +271,7 @@ public sealed class TripPlanner(
             days.Add(new TripDayPlan(frame, chosenByDay[frame.DayNo], dayBudget, day.Plan.Value));
         }
 
-        return Result.Success(new TripPlan(days, tokens, metadata));
+        return Result.Success(new TripPlan(days, tokens, metadata, rankingMilliseconds));
     }
 
     private async Task<IReadOnlyDictionary<int, IReadOnlyList<long>>> RebalanceAsync(

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -106,6 +107,7 @@ public sealed class CreateTripCommandHandler(
             }
         }
 
+        var startedAt = Stopwatch.GetTimestamp();
         try
         {
             var planned = await planner.PlanAsync(
@@ -122,6 +124,8 @@ public sealed class CreateTripCommandHandler(
                     planned.ErrorMetadata);
             }
 
+            var planMilliseconds = (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+            var saveStartedAt = Stopwatch.GetTimestamp();
             var saved = await SaveAsync(command, reservation.TripId, ownerId, planned.Value, cancellationToken);
             dbContext.ClearTrackedEntities();
             if (saved.IsFailure)
@@ -129,6 +133,14 @@ public sealed class CreateTripCommandHandler(
                 await TryAbandonAsync(command, reservation.TripId, ownerId);
                 return Result.Failure<TripResponse>(saved.ErrorCode!, saved.ErrorMessage!);
             }
+
+            logger?.LogInformation(
+                "Trip generation: days={Days} rankingMs={RankingMs} planMs={PlanMs} saveMs={SaveMs} totalMs={TotalMs}",
+                command.Days.Count,
+                planned.Value.RankingMilliseconds,
+                planMilliseconds,
+                (long)Stopwatch.GetElapsedTime(saveStartedAt).TotalMilliseconds,
+                (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
 
             // Only after the commit: a rolled-back itinerary must not wait for an explanation.
             foreach (var day in saved.Value)
