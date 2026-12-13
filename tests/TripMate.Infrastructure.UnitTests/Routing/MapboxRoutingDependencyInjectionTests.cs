@@ -3,6 +3,7 @@ using System.Text;
 
 using FluentAssertions;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,6 +58,8 @@ public sealed class MapboxRoutingDependencyInjectionTests
         using var handler = new ReplyHandler();
         using var provider = BuildProvider(logs, handler);
         using var scope = provider.CreateScope();
+        provider.GetRequiredService<IHttpContextAccessor>().HttpContext =
+            new DefaultHttpContext { TraceIdentifier = "req-di" };
 
         var matrix = await scope.ServiceProvider.GetRequiredService<IRouteDurationProvider>().GetMatrixAsync(
             [new RoutePoint(16.04m, 108.22m), new RoutePoint(16.05m, 108.23m)],
@@ -68,6 +71,8 @@ public sealed class MapboxRoutingDependencyInjectionTests
         handler.RequestedUri!.Query.Should().Contain(Token); // the token really is sent to Mapbox...
         logs.Messages.Should().Contain(message => message.Contains("directions-matrix")); // the call is logged at all
         logs.Messages.Should().OnlyContain(message => !message.Contains(Token)); // ...but never logged.
+        logs.Messages.Should().ContainSingle(message => message.StartsWith("Mapbox matrix call: elements=4"))
+            .Which.Should().Contain("requestId=req-di");
     }
 
     private static ServiceProvider BuildProvider(

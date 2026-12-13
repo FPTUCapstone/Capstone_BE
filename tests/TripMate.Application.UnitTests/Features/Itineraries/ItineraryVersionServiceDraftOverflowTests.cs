@@ -306,6 +306,151 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         SpareTimeFill.DistanceToSegmentKm(besideSecondLeg, route[1], route[2]).Should().BeApproximately(1d, 0.05d);
     }
 
+    // ---- routes are asked only for places a re-plan can use ----
+
+    [Fact]
+    public async Task CreateAdjustedVersion_AsksRoutesOnlyForTheStops()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum");
+        var lunch = await AddPoiAsync(dbContext, "Food & Drink", "Noodle House");
+        await AddPoiAsync(dbContext, "Nature", "Riverside Park");
+        var request = await AddRequestAsync(dbContext, availableMinutes: 480);
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false), (lunch.Id, 60, false));
+        var routes = new RecordingRouteDurationProvider();
+
+        var result = await new ItineraryVersionService(dbContext, routes, NoBufferOptions).CreateAdjustedVersionAsync(
+            original,
+            request,
+            [new ItineraryStop(museum.Id), new ItineraryStop(lunch.Id)],
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var asked = routes.Requests.Should().ContainSingle().Subject;
+        asked.Should().HaveCount(4); // start, two stops, end
+        PoiIds(asked).Should().BeEquivalentTo([museum.Id, lunch.Id]);
+    }
+
+    [Theory]
+    [InlineData("Rest area")]
+    [InlineData("Rest stop")]
+    [InlineData("Coffee shop")]
+    public async Task CreateAdjustedVersion_KeepsRestPlacesAndStillInsertsARest(string restCategory)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum", visitMinutes: 180);
+        var bridge = await AddPoiAsync(dbContext, "Culture", "Dragon Bridge");
+        var restPlace = await AddPoiAsync(dbContext, restCategory, "Break Spot", visitMinutes: 30);
+        await AddPoiAsync(dbContext, "Nature", "Riverside Park");
+        var request = await AddRequestAsync(dbContext, availableMinutes: 480, restPreference: RestPreference.Auto);
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 180, false), (bridge.Id, 60, false));
+        var routes = new RecordingRouteDurationProvider();
+
+        var result = await new ItineraryVersionService(dbContext, routes, NoBufferOptions).CreateAdjustedVersionAsync(
+            original,
+            request,
+            [new ItineraryStop(museum.Id), new ItineraryStop(bridge.Id)],
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.Value.Items.Should().ContainSingle(item => item.Kind == ItineraryItemKind.Rest)
+            .Which.PointOfInterestId.Should().Be(restPlace.Id);
+        PoiIds(routes.Requests.Should().ContainSingle().Subject)
+            .Should().BeEquivalentTo([museum.Id, bridge.Id, restPlace.Id]);
+    }
+
+    [Fact]
+    public async Task CreateAdjustedVersion_Filling_AsksOnceForTheStopsAndThePlacesAlongTheRoute()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum", visitMinutes: 240);
+        var park = await AddPoiAsync(dbContext, "Nature", "Riverside Park", 16.0480m, 108.2070m);
+        var garden = await AddPoiAsync(dbContext, "Nature", "River Garden", 16.0485m, 108.2072m);
+        // Inside the 10 km search radius, outside the 2 km corridor.
+        await AddPoiAsync(dbContext, "Nature", "North Hill", 16.1000m, StartLongitude);
+        var request = await AddRequestAsync(dbContext, availableMinutes: 300);
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 240, false));
+        var routes = new RecordingRouteDurationProvider();
+
+        var result = await new ItineraryVersionService(dbContext, routes, NoBufferOptions).CreateAdjustedVersionAsync(
+            original,
+            request,
+            [new ItineraryStop(museum.Id, StayMinutes: 45)],
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.Value.Items.Where(item => item.AddedByFill).Select(item => item.PointOfInterestId)
+            .Should().BeEquivalentTo(new long?[] { park.Id, garden.Id });
+        routes.Requests.Should().HaveCount(2);
+        PoiIds(routes.Requests[0]).Should().BeEquivalentTo([museum.Id]);
+        PoiIds(routes.Requests[1]).Should().BeEquivalentTo([museum.Id, park.Id, garden.Id]);
+    }
+
+    [Fact]
+    public async Task EvaluateStopVariants_AsksOnceForTheStopsOfEveryVariant()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum");
+        var bridge = await AddPoiAsync(dbContext, "Culture", "Dragon Bridge");
+        var pagoda = await AddPoiAsync(dbContext, "Culture", "Linh Ung Pagoda");
+        await AddPoiAsync(dbContext, "Nature", "Riverside Park");
+        var request = await AddRequestAsync(dbContext, availableMinutes: 480);
+        var routes = new RecordingRouteDurationProvider();
+
+        var result = await new ItineraryVersionService(dbContext, routes, NoBufferOptions).EvaluateStopVariantsAsync(
+            request,
+            [
+                [new ItineraryStop(museum.Id), new ItineraryStop(bridge.Id)],
+                [new ItineraryStop(museum.Id), new ItineraryStop(pagoda.Id)],
+            ],
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.Value.Should().OnlyContain(evaluation => evaluation.Plan != null);
+        PoiIds(routes.Requests.Should().ContainSingle().Subject)
+            .Should().BeEquivalentTo([museum.Id, bridge.Id, pagoda.Id]);
+    }
+
+    [Fact]
+    public async Task CreateAdjustedVersion_WithAnEndPlaceThatIsNotAStop_StillEndsThere()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum");
+        var station = await AddPoiAsync(dbContext, "Culture", "End Station", 16.0490m, 108.2080m);
+        await AddPoiAsync(dbContext, "Nature", "Riverside Park");
+        var request = await AddRequestAsync(dbContext, availableMinutes: 480, endPoiId: station.Id);
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false));
+        var routes = new RecordingRouteDurationProvider();
+
+        var result = await new ItineraryVersionService(dbContext, routes, NoBufferOptions)
+            .CreateAdjustedVersionAsync(original, request, [new ItineraryStop(museum.Id)], CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var asked = routes.Requests.Should().ContainSingle().Subject;
+        asked.Should().HaveCount(3);
+        asked[^1].PoiId.Should().Be(station.Id);
+    }
+
+    private static long[] PoiIds(IEnumerable<RoutePoint> asked) =>
+        asked.Where(point => point.PoiId.HasValue).Select(point => point.PoiId!.Value).Distinct().ToArray();
+
+    /// <summary>Same matrix as <see cref="FixedRouteDurationProvider"/>, remembering which points were asked for.</summary>
+    private sealed class RecordingRouteDurationProvider : IRouteDurationProvider
+    {
+        private readonly FixedRouteDurationProvider _fixed = new();
+
+        public List<RoutePoint[]> Requests { get; } = [];
+
+        public Task<RouteDurationMatrix> GetMatrixAsync(
+            IReadOnlyList<RoutePoint> points,
+            TransportMode transportMode,
+            CancellationToken cancellationToken)
+        {
+            Requests.Add(points.ToArray());
+            return _fixed.GetMatrixAsync(points, transportMode, cancellationToken);
+        }
+    }
+
     private sealed class NoOpMutationLock : IItineraryMutationLock
     {
         public Task AcquireAsync(long mutationResourceId, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -318,7 +463,9 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         TestDbContext dbContext,
         int availableMinutes,
         string mandatoryPoiIdsJson = "[]",
-        DateTimeOffset? startAtUtc = null)
+        DateTimeOffset? startAtUtc = null,
+        RestPreference restPreference = RestPreference.None,
+        long? endPoiId = null)
     {
         var request = SchedulingRequest.Create(
             42,
@@ -330,14 +477,14 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
             StartLongitude,
             StartLatitude,
             StartLongitude,
-            null,
-            true,
+            endPoiId,
+            endPoiId is null,
             availableMinutes,
             TransportMode.Motorbike,
             10m,
             800_000m,
             mandatoryPoiIdsJson,
-            RestPreference.None,
+            restPreference,
             Now.AddHours(-12));
         var generationOwnerId = Guid.NewGuid();
         request.ClaimGeneration(generationOwnerId, Now.AddHours(-11), Now.AddHours(-12));
