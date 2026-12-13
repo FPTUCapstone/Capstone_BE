@@ -7,6 +7,8 @@ namespace TripMate.Api.IntegrationTests.Infrastructure;
 [Collection(nameof(TripMateApiFactory))]
 public sealed class MultiDayTripsMigrationSqlServerTests
 {
+    private const string MigrationFile = "20261213_uc10_multi_day_trips.sql";
+
     [SqlServerTheory]
     [Trait("Category", "SqlServer")]
     [InlineData(1, false)]
@@ -187,6 +189,97 @@ public sealed class MultiDayTripsMigrationSqlServerTests
         await second.Should().NotThrowAsync();
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Migration_OnExistingRows_KeepsThem_AndIsSafeToRerun()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        await database.ExecuteScriptAsync(RollbackPath());
+        var travelerId = await InsertTravelerAsync(database);
+        var requestId = await InsertRequestAsync(database, travelerId, tripId: null, dayNo: null);
+        var itineraryId = await InsertItineraryAsync(database, travelerId);
+        var groupId = await InsertGroupAsync(database, itineraryId, travelerId);
+
+        await database.ExecuteScriptAsync(MigrationPath());
+        await database.ExecuteScriptAsync(MigrationPath());
+
+        (await database.ExecuteScalarAsync<int>($"""
+            SELECT COUNT(*) FROM planning.SchedulingRequests
+            WHERE request_id = {requestId} AND trip_id IS NULL AND day_no IS NULL;
+            """)).Should().Be(1);
+        (await database.ExecuteScalarAsync<int>($"""
+            SELECT COUNT(*) FROM planning.Itineraries WHERE itinerary_id = {itineraryId};
+            """)).Should().Be(1);
+        (await database.ExecuteScalarAsync<int>($"""
+            SELECT COUNT(*) FROM social.TravelGroups
+            WHERE group_id = {groupId} AND trip_id IS NULL AND status = 'Active';
+            """)).Should().Be(1);
+        (await database.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*) FROM (
+                SELECT name, is_disabled, is_not_trusted FROM sys.foreign_keys
+                UNION ALL
+                SELECT name, is_disabled, is_not_trusted FROM sys.check_constraints) AS c
+            WHERE c.name IN ('FK_SchedulingRequests_Trip', 'CK_SchedulingRequests_TripDay', 'FK_TravelGroups_Trip')
+              AND c.is_disabled = 0 AND c.is_not_trusted = 0;
+            """)).Should().Be(3);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Rollback_RemovesTripObjects_AndIsSafeToRerun()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+
+        await database.ExecuteScriptAsync(RollbackPath());
+        await database.ExecuteScriptAsync(RollbackPath());
+
+        (await database.ExecuteScalarAsync<int>("""
+            SELECT CASE WHEN OBJECT_ID(N'planning.Trips') IS NULL
+                AND COL_LENGTH(N'planning.SchedulingRequests', N'trip_id') IS NULL
+                AND COL_LENGTH(N'planning.SchedulingRequests', N'day_no') IS NULL
+                AND COL_LENGTH(N'social.TravelGroups', N'trip_id') IS NULL
+                THEN 1 ELSE 0 END;
+            """)).Should().Be(1);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Rollback_RefusesWhileTripsExist()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var travelerId = await InsertTravelerAsync(database);
+        var tripId = await InsertTripAsync(database, travelerId);
+        await InsertRequestAsync(database, travelerId, tripId, 1);
+
+        var rollback = () => database.ExecuteScriptAsync(RollbackPath());
+
+        (await rollback.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(51214);
+        (await database.ExecuteScalarAsync<int>($"""
+            SELECT COUNT(*) FROM planning.SchedulingRequests AS r
+            JOIN planning.Trips AS t ON t.trip_id = r.trip_id
+            WHERE t.trip_id = {tripId} AND r.day_no = 1;
+            """)).Should().Be(1);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task SchemaFile_AloneCreatesTripObjects()
+    {
+        await using var database = await SqlServerTestDatabase.CreateEmptyAsync();
+
+        await database.ExecuteScriptAsync(SqlServerTestDatabase.DefaultSchemaPath());
+
+        (await database.ExecuteScalarAsync<int>("""
+            SELECT CASE WHEN OBJECT_ID(N'planning.Trips') IS NOT NULL
+                AND COL_LENGTH(N'planning.SchedulingRequests', N'trip_id') IS NOT NULL
+                AND COL_LENGTH(N'planning.SchedulingRequests', N'day_no') IS NOT NULL
+                AND COL_LENGTH(N'social.TravelGroups', N'trip_id') IS NOT NULL
+                AND INDEXPROPERTY(
+                    OBJECT_ID(N'planning.SchedulingRequests'), N'UX_SchedulingRequests_Trip_Day', 'IndexID') IS NOT NULL
+                THEN 1 ELSE 0 END;
+            """)).Should().Be(1);
+    }
+
     private static Task<long> InsertTravelerAsync(SqlServerTestDatabase database) =>
         database.ExecuteScalarAsync<long>($"""
             INSERT dbo.Users(role, email, full_name)
@@ -252,4 +345,10 @@ public sealed class MultiDayTripsMigrationSqlServerTests
             SELECT CONVERT(BIGINT, SCOPE_IDENTITY());
             """);
     }
+
+    private static string MigrationPath() =>
+        Path.Combine(SqlServerTestDatabase.DefaultMigrationsDirectory(), MigrationFile);
+
+    private static string RollbackPath() =>
+        Path.Combine(SqlServerTestDatabase.DefaultMigrationsDirectory(), "rollback", MigrationFile);
 }
