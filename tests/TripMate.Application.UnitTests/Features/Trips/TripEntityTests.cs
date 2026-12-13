@@ -145,6 +145,16 @@ public sealed class TripEntityTests
         assign.Should().Throw<InvalidOperationException>();
     }
 
+    [Fact]
+    public void ForgetChosenPlaces_DropsOnlyTheRemovedOnes()
+    {
+        var trip = Reserve();
+
+        trip.ForgetChosenPlaces([9L, 123L]);
+
+        trip.MandatoryPoiIdsJson.Should().Be("[7]");
+    }
+
     private static Trip Reserve(int dayCount = 3) => Trip.Reserve(
         travelerUserId: 5,
         Guid.NewGuid(),

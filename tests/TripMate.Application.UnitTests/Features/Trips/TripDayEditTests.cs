@@ -2,9 +2,12 @@ using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
 
+using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.Regenerate;
+using TripMate.Application.Features.Trips.Common;
 using TripMate.Application.Features.Trips.Create;
+using TripMate.Application.Features.Trips.Get;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -140,6 +143,136 @@ public sealed class TripDayEditTests
                 CancellationToken.None);
 
         evaluations.Value[0].Plan!.Items.Select(item => item.PointOfInterestId).Should().NotContain(restArea.Id);
+    }
+
+    [Fact]
+    public async Task Adjust_AddingAPlaceOfAnotherDay_IsRejectedAndNamesTheDay()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        await harness.SeedAsync(2);
+        var days = await TripDays.CreateAsync(harness, TripTestData.Command());
+        var taken = days[1].VisitIds.Single();
+
+        var result = await AdjustAsync(harness, days[0].ItineraryId, [.. days[0].VisitIds, taken]);
+
+        result.ErrorCode.Should().Be(TripErrorCodes.PlaceUsedOnAnotherDay);
+        result.ErrorMessage.Should().Be("This place is already on Day 2 of this trip.");
+        result.ErrorMetadata["poiId"].Should().Be(taken);
+        result.ErrorMetadata["dayNo"].Should().Be(2);
+        (await TripDays.CurrentAsync(harness.DbContext, days[0].RequestId)).Version.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Adjust_AddingTwoPlacesOfOtherDays_ReportsTheFirstInTheSentOrder()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        await harness.SeedAsync(3);
+        var days = await TripDays.CreateAsync(harness, TripTestData.Command(3));
+        days.Should().OnlyContain(day => day.VisitIds.Length == 1);
+
+        var result = await AdjustAsync(
+            harness, days[0].ItineraryId, [days[2].VisitIds[0], days[1].VisitIds[0]]);
+
+        result.ErrorMetadata["poiId"].Should().Be(days[2].VisitIds[0]);
+        result.ErrorMetadata["dayNo"].Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Adjust_ADayThatAlreadyHoldsADuplicate_CanStillBeReordered()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        await harness.SeedAsync(2);
+        var days = await TripDays.CreateAsync(harness, TripTestData.Command());
+        var duplicate = days[1].VisitIds.Single();
+        var itinerary = await harness.DbContext.Itineraries
+            .Include(item => item.Items)
+            .SingleAsync(item => item.Id == days[0].ItineraryId);
+        var after = itinerary.Items.Max(item => item.PlannedDepartureUtc!.Value).AddMinutes(10);
+        itinerary.AddItem(ItineraryItem.CreateVisit(
+            itinerary.Items.Max(item => item.SequenceNo) + 1,
+            duplicate,
+            after,
+            after.AddMinutes(60),
+            isMandatory: false,
+            estimatedCost: 0m,
+            "Added before the trip rules"));
+        await harness.DbContext.SaveChangesAsync();
+
+        var result = await AdjustAsync(harness, days[0].ItineraryId, [duplicate, .. days[0].VisitIds]);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Adjust_RemovingAChosenPlace_DropsItFromTheTrip()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var chosen = await harness.SeedAsync(2);
+        var days = await TripDays.CreateAsync(
+            harness, TripTestData.Command() with { MandatoryPoiIds = chosen });
+        days.Should().OnlyContain(day => day.VisitIds.Length == 1);
+        var free = await TripTestData.SeedPoiAsync(harness.DbContext, "Free place", latitude: 16.053m);
+
+        var result = await AdjustAsync(harness, days[0].ItineraryId, [free.Id]);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        (await ChosenForTripAsync(harness)).Should().Equal(days[1].VisitIds);
+        var trip = await new GetTripQueryHandler(harness.DbContext)
+            .Handle(new GetTripQuery(days[0].TripId, TripTestData.Command().TravelerUserId), CancellationToken.None);
+        trip.Value.UnplacedPlaces.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Adjust_Failing_KeepsTheChosenPlacesOfTheTrip()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var chosen = await harness.SeedAsync(2);
+        var days = await TripDays.CreateAsync(
+            harness, TripTestData.Command() with { MandatoryPoiIds = chosen });
+
+        var result = await AdjustAsync(harness, days[0].ItineraryId, [9999L]);
+
+        result.ErrorCode.Should().Be(ItineraryErrorCodes.StopInfeasible);
+        (await ChosenForTripAsync(harness)).Should().BeEquivalentTo(chosen);
+    }
+
+    [Fact]
+    public async Task Adjust_ReplayedKey_ReturnsTheSavedVersion_EvenAfterAnotherDayTookThePlace()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var (days, free) = await TripWithFreePlacesAsync(harness, TripTestData.Command());
+        var key = Guid.NewGuid();
+        long[] withFree = [.. days[0].VisitIds, free[0]];
+        var first = await AdjustAsync(harness, days[0].ItineraryId, withFree, key);
+        first.IsSuccess.Should().BeTrue(first.ErrorMessage);
+        (await AdjustAsync(harness, days[0].ItineraryId, days[0].VisitIds)).IsSuccess.Should().BeTrue();
+        (await AdjustAsync(harness, days[1].ItineraryId, [.. days[1].VisitIds, free[0]])).IsSuccess.Should().BeTrue();
+
+        var replay = await AdjustAsync(harness, days[0].ItineraryId, withFree, key);
+
+        replay.IsSuccess.Should().BeTrue(replay.ErrorMessage);
+        replay.Value.ItineraryId.Should().Be(first.Value.ItineraryId);
+    }
+
+    private static Task<TripMate.Application.Common.Models.Result<ItineraryDetailResponse>> AdjustAsync(
+        CreateTripCommandHandlerTests.Harness harness,
+        long itineraryId,
+        long[] poiIds,
+        Guid? key = null) =>
+        new AdjustItineraryItemsCommandHandler(
+            harness.DbContext,
+            TripDays.Access(harness.DbContext),
+            new ItineraryVersionService(harness.DbContext, harness.Routing),
+            new TripDays.RecordingLock(),
+            harness.Clock).Handle(
+                new AdjustItineraryItemsCommand(
+                    itineraryId, TripTestData.Command().TravelerUserId, key ?? Guid.NewGuid(), poiIds),
+                CancellationToken.None);
+
+    private static async Task<long[]> ChosenForTripAsync(CreateTripCommandHandlerTests.Harness harness)
+    {
+        var trip = await harness.DbContext.Trips.AsNoTracking().SingleAsync();
+        return System.Text.Json.JsonSerializer.Deserialize<long[]>(trip.MandatoryPoiIdsJson)!;
     }
 
     private static ItineraryStop[] Stops(IEnumerable<long> poiIds) =>

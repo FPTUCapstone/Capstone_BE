@@ -582,7 +582,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TripMate.Application.Features.Trips.Common.TripErrorCodes.AccessDenied =>
                 StatusCodes.Status403Forbidden,
 
-            TripMate.Application.Features.Trips.Common.TripErrorCodes.LodgingUnavailable =>
+            TripMate.Application.Features.Trips.Common.TripErrorCodes.LodgingUnavailable
+                or TripMate.Application.Features.Trips.Common.TripErrorCodes.PlaceUsedOnAnotherDay =>
                 StatusCodes.Status422UnprocessableEntity,
 
             SchedulingErrorCodes.IdempotencyKeyPayloadMismatch =>
