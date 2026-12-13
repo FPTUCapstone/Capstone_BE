@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Common.Models;
 using TripMate.Application.Features.RecommendationFeedback.Derived;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Personalization;
@@ -64,6 +65,9 @@ public sealed class CreateTripCommandHandlerTests
 
         public ISchedulingRequestLock Lock { get; init; } = new NoOpLock();
 
+        /// <summary>Set to have the AI ranking called, and to run something while it answers.</summary>
+        public Action? OnRank { get; set; }
+
         public async Task<long[]> SeedAsync(int count)
         {
             var ids = new long[count];
@@ -86,9 +90,9 @@ public sealed class CreateTripCommandHandlerTests
                 Routing,
                 new PoiRankingOrchestrator(
                     new PersonalBehaviorFeatureAggregator(DbContext),
-                    new TripPlannerTests.CountingRankingProvider(),
+                    new HookedRankingProvider(() => OnRank?.Invoke()),
                     new PersonalizationRankingOptions(),
-                    false,
+                    OnRank is not null,
                     NullLogger<PoiRankingOrchestrator>.Instance)),
             generateRateLimiter: Limiter);
 
@@ -203,6 +207,37 @@ public sealed class CreateTripCommandHandlerTests
 
         result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationTemporarilyUnavailable);
         (await harness.DbContext.SchedulingRequests.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Create_SlowRankingAndRebalance_KeepsTheLease()
+    {
+        await using var harness = new Harness();
+        var ids = await harness.SeedAsync(8);
+        var command = TripTestData.Command() with { MandatoryPoiIds = ids.Take(2).ToArray() };
+        harness.DbContext.TravelerProfiles.Add(
+            TravelerProfile.Create(command.TravelerUserId, "[\"culture\"]", TripTestData.Now));
+        await harness.DbContext.SaveChangesAsync();
+        // The lease is 60 seconds: ranking and the rebalancing matrix each fit in it, but not together.
+        void Spend() => harness.Clock.UtcNow = harness.Clock.UtcNow.AddSeconds(40);
+        harness.OnRank = Spend;
+        harness.Routing.OnCall = Spend;
+
+        var result = await harness.Handler().Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+    }
+
+    private sealed class HookedRankingProvider(Action hook) : IPoiRankingProvider
+    {
+        public Task<Result<PoiRankingResult>> RankAsync(
+            PoiRankingRequest request,
+            CancellationToken cancellationToken)
+        {
+            hook();
+            return Task.FromResult(Result.Success(new PoiRankingResult(
+                request.Candidates.Select(candidate => new PoiRankingItem(candidate.PoiId, 0.5m, null)).ToArray())));
+        }
     }
 
     [Fact]

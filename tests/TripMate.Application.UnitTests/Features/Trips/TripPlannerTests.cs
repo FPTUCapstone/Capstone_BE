@@ -218,6 +218,20 @@ public sealed class TripPlannerTests
     }
 
     [Fact]
+    public async Task LeaseLostAfterRanking_CallsNoRouting()
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SeedAsync(dbContext, 12);
+        var routing = new TripTestData.RecordingRouting();
+
+        var result = await Planner(dbContext, routing)
+            .PlanAsync(TripTestData.Command(), _ => Task.FromResult(false), CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationTemporarilyUnavailable);
+        routing.PointCounts.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task LeaseLostBeforeDay2_Stops()
     {
         await using var dbContext = TestDbContext.Create();
@@ -226,7 +240,7 @@ public sealed class TripPlannerTests
         var renewals = 0;
 
         var result = await Planner(dbContext, routing)
-            .PlanAsync(TripTestData.Command(3), _ => Task.FromResult(++renewals < 2), CancellationToken.None);
+            .PlanAsync(TripTestData.Command(3), _ => Task.FromResult(++renewals < 3), CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         routing.PointCounts.Should().HaveCount(1);
