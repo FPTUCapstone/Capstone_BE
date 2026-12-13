@@ -52,12 +52,14 @@ internal static class ChosenPlaceSplitter
     /// Moves places away from a day that does not fit, to a day that still fits after receiving them. The place
     /// whose removal lets the day end earliest is tried first. A day nothing can leave keeps its places.
     /// </summary>
+    /// <param name="minimumPerDay">Places a day keeps even when they do not fit; 1 when nothing else could fill it.</param>
     public static async Task<IReadOnlyDictionary<int, IReadOnlyList<long>>> RebalanceAsync(
         IReadOnlyDictionary<int, IReadOnlyList<long>> split,
         IReadOnlyList<TripDayFrame> days,
         IReadOnlyList<GenerationCandidate> chosen,
         Func<int, IReadOnlyList<long>, CancellationToken, Task<DateTimeOffset?>> tryFit,
-        CancellationToken ct)
+        CancellationToken ct,
+        int minimumPerDay = 0)
     {
         var byId = chosen.ToDictionary(place => place.Id);
         var result = days.ToDictionary(
@@ -66,7 +68,7 @@ internal static class ChosenPlaceSplitter
         foreach (var day in days)
         {
             var ids = result[day.DayNo];
-            while (ids.Count > 0 && await tryFit(day.DayNo, ids.ToArray(), ct) is null)
+            while (ids.Count > minimumPerDay && await tryFit(day.DayNo, ids.ToArray(), ct) is null)
             {
                 if (!await MoveOneAsync(day, days, result, byId, tryFit, ct))
                 {
