@@ -109,6 +109,50 @@ public sealed class MultiDayTripsMigrationSqlServerTests
             """)).Should().Be(1);
     }
 
+    [SqlServerTheory]
+    [Trait("Category", "SqlServer")]
+    [InlineData(false, null, null)]
+    [InlineData(false, 1, "CK_SchedulingRequests_TripDay")]
+    [InlineData(true, null, "CK_SchedulingRequests_TripDay")]
+    [InlineData(true, 0, "CK_SchedulingRequests_TripDay")]
+    [InlineData(true, 1, null)]
+    [InlineData(true, 4, null)]
+    [InlineData(true, 5, "CK_SchedulingRequests_TripDay")]
+    public async Task SchedulingRequests_TripDayLink(bool hasTrip, int? dayNo, string? violatedConstraint)
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var travelerId = await InsertTravelerAsync(database);
+        long? tripId = hasTrip ? await InsertTripAsync(database, travelerId) : null;
+
+        var insert = () => InsertRequestAsync(database, travelerId, tripId, dayNo);
+
+        if (violatedConstraint is null)
+        {
+            await insert.Should().NotThrowAsync();
+        }
+        else
+        {
+            await insert.Should().ThrowAsync<SqlException>().WithMessage($"*{violatedConstraint}*");
+        }
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task SchedulingRequests_OneRequestPerTripDay()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var travelerId = await InsertTravelerAsync(database);
+        var tripId = await InsertTripAsync(database, travelerId);
+        await InsertRequestAsync(database, travelerId, tripId, 1);
+
+        var sameDay = () => InsertRequestAsync(database, travelerId, tripId, 1);
+        var singleDay = () => InsertRequestAsync(database, travelerId, tripId: null, dayNo: null);
+
+        await sameDay.Should().ThrowAsync<SqlException>().WithMessage("*UX_SchedulingRequests_Trip_Day*");
+        await singleDay.Should().NotThrowAsync();
+        await singleDay.Should().NotThrowAsync();
+    }
+
     private static Task<long> InsertTravelerAsync(SqlServerTestDatabase database) =>
         database.ExecuteScalarAsync<long>($"""
             INSERT dbo.Users(role, email, full_name)
@@ -128,4 +172,27 @@ public sealed class MultiDayTripsMigrationSqlServerTests
                 {travelerId}, '2027-01-10', {dayCount}, '{key ?? Guid.NewGuid()}', REPLICATE('a', 64), 'Completed');
             SELECT CONVERT(BIGINT, SCOPE_IDENTITY());
             """);
+
+    private static Task<long> InsertRequestAsync(
+        SqlServerTestDatabase database,
+        long travelerId,
+        long? tripId,
+        int? dayNo)
+    {
+        // Single-day rows name no trip columns, so the same insert also works on the schema before this migration.
+        var tripColumns = tripId is null && dayNo is null ? string.Empty : ", trip_id, day_no";
+        var tripValues = tripId is null && dayNo is null
+            ? string.Empty
+            : $", {tripId?.ToString() ?? "NULL"}, {dayNo?.ToString() ?? "NULL"}";
+
+        return database.ExecuteScalarAsync<long>($"""
+            INSERT planning.SchedulingRequests(
+                traveler_user_id, idempotency_key, request_hash, start_at, start_latitude, start_longitude,
+                destination_latitude, destination_longitude, available_minutes, search_radius_km{tripColumns})
+            VALUES (
+                {travelerId}, NEWID(), REPLICATE('a', 64), '2027-01-10T01:00:00', 16.06, 108.22,
+                16.06, 108.22, 480, 10{tripValues});
+            SELECT CONVERT(BIGINT, SCOPE_IDENTITY());
+            """);
+    }
 }

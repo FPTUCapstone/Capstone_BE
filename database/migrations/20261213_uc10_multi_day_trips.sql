@@ -45,5 +45,45 @@ BEGIN
 END;
 GO
 
+IF COL_LENGTH(N'planning.SchedulingRequests', N'trip_id') IS NULL
+    ALTER TABLE planning.SchedulingRequests ADD trip_id BIGINT NULL;
+
+IF COL_LENGTH(N'planning.SchedulingRequests', N'day_no') IS NULL
+    ALTER TABLE planning.SchedulingRequests ADD day_no INT NULL;
+
+/* Compile the constraints only after both new columns exist. The transaction spans GO batches. */
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.foreign_keys
+    WHERE parent_object_id = OBJECT_ID(N'planning.SchedulingRequests')
+      AND name = N'FK_SchedulingRequests_Trip')
+BEGIN
+    ALTER TABLE planning.SchedulingRequests
+        ADD CONSTRAINT FK_SchedulingRequests_Trip FOREIGN KEY (trip_id) REFERENCES planning.Trips(trip_id);
+END;
+
+/* day_no IS NOT NULL is required: SQL Server accepts a CHECK that evaluates to UNKNOWN. */
+IF NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE parent_object_id = OBJECT_ID(N'planning.SchedulingRequests')
+      AND name = N'CK_SchedulingRequests_TripDay')
+BEGIN
+    ALTER TABLE planning.SchedulingRequests
+        ADD CONSTRAINT CK_SchedulingRequests_TripDay CHECK (
+            (trip_id IS NULL AND day_no IS NULL)
+            OR (trip_id IS NOT NULL AND day_no IS NOT NULL AND day_no BETWEEN 1 AND 4));
+END;
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'planning.SchedulingRequests')
+      AND name = N'UX_SchedulingRequests_Trip_Day')
+BEGIN
+    CREATE UNIQUE INDEX UX_SchedulingRequests_Trip_Day
+        ON planning.SchedulingRequests(trip_id, day_no) WHERE trip_id IS NOT NULL;
+END;
+GO
+
 COMMIT TRANSACTION;
 GO

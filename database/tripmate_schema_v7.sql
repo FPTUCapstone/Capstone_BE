@@ -936,16 +936,25 @@ CREATE TABLE planning.SchedulingRequests (
     completed_at                        DATETIME2 NULL,
     failure_code                       VARCHAR(100) NULL,
     failure_message                    NVARCHAR(500) NULL,
+    trip_id                            BIGINT NULL,
+    day_no                             INT NULL,
     CONSTRAINT FK_SchedulingRequests_EndPoi
         FOREIGN KEY (end_poi_id) REFERENCES catalog.POIs(poi_id),
     CONSTRAINT CK_SchedulingRequests_EndChoice CHECK (
         (return_to_start = 1 AND end_poi_id IS NULL)
-        OR (return_to_start = 0 AND end_poi_id IS NOT NULL))
+        OR (return_to_start = 0 AND end_poi_id IS NOT NULL)),
+    CONSTRAINT FK_SchedulingRequests_Trip
+        FOREIGN KEY (trip_id) REFERENCES planning.Trips(trip_id),
+    CONSTRAINT CK_SchedulingRequests_TripDay CHECK (
+        (trip_id IS NULL AND day_no IS NULL)
+        OR (trip_id IS NOT NULL AND day_no IS NOT NULL AND day_no BETWEEN 1 AND 4))
 );
 GO
 CREATE INDEX IX_SchedulingRequests_Traveler ON planning.SchedulingRequests(traveler_user_id);
 CREATE UNIQUE INDEX UX_SchedulingRequests_Traveler_Key
     ON planning.SchedulingRequests(traveler_user_id, idempotency_key);
+CREATE UNIQUE INDEX UX_SchedulingRequests_Trip_Day
+    ON planning.SchedulingRequests(trip_id, day_no) WHERE trip_id IS NOT NULL;
 GO
 
 CREATE TABLE planning.Itineraries (
