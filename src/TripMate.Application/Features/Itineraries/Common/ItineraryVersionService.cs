@@ -436,6 +436,7 @@ public sealed class ItineraryVersionService(
         var excluded = routeIds
             .Concat(mandatoryIds)
             .Concat(request.FillDismissedPoiIds())
+            .Concat(await TripDayPlaces.ReservedAsync(dbContext, request, cancellationToken))
             .ToHashSet();
         var places = await SpareTimeFill.LoadRankedCorridorPlacesAsync(
             dbContext,
@@ -701,8 +702,11 @@ public sealed class ItineraryVersionService(
                 "The saved ending location is no longer available.");
         }
 
+        var reservedIds = await TripDayPlaces.ReservedAsync(dbContext, request, cancellationToken);
         var candidates = LimitMatrixCandidates(pois
             .Where(PlanningPoiEligibility.IsPlanningReady)
+            // UC-10 multi-day: nothing the system adds on its own comes from another day of the trip.
+            .Where(poi => keepIds.Contains(poi.Id) || !reservedIds.Contains(poi.Id))
             .Where(poi => keepIds.Contains(poi.Id) || !PoiCategoryNames.IsFoodAndDrink(poi.Category?.Name))
             // A chosen stop is never lost to a radius. Other places stay within the trip's search area or, when
             // rerouting, within the Admin's rerouting radius around the affected stop.
