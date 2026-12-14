@@ -35,8 +35,9 @@ public sealed class GetTravelGroupConversationsEndpointTests
         items.GetArrayLength().Should().Be(1);
         items[0].EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
             "avatarUrl", "createdAtUtc", "groupId", "groupName", "itineraryId", "itineraryTitle", "itinerarySourceType",
-            "hostUserId", "memberCount", "status", "lastMessage", "lastMessageAtUtc", "unreadCount");
+            "hostUserId", "memberCount", "status", "lastMessage", "lastMessageAtUtc", "unreadCount", "tripId");
         items[0].GetProperty("unreadCount").GetInt32().Should().Be(0);
+        items[0].GetProperty("tripId").ValueKind.Should().Be(JsonValueKind.Null);
         items[0].GetProperty("groupId").GetInt64().Should().Be(groupId);
         items[0].GetProperty("itinerarySourceType").GetString().Should().Be("Manual");
         items[0].GetProperty("status").GetString().Should().Be("Active");

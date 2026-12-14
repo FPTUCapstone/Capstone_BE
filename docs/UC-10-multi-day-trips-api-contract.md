@@ -1,8 +1,9 @@
 # UC-10 multi-day trips: Backend API contract
 
-Status: **create and read (BE 2) merged into `develop` (#327); changing and accepting a day (BE 3) on
-`feature/uc10-multi-day-trips-edit-accept`, in review. Behind the flag `Trips__Enabled` (off by default).** Authority: `specs/UC-10-multi-day-trips-spec.md`. For Capstone_FE and Capstone_Mobile.
-JSON is camelCase and enums are strings. Traveler role only.
+Status: **create and read (BE 2, #327) and changing and accepting a day (BE 3, #328) are merged into `develop`;
+travel groups for a whole trip (BE 4) are on `feature/uc10-multi-day-trips-group`, not merged yet.
+Behind the flag `Trips__Enabled` (off by default).** Authority: `specs/UC-10-multi-day-trips-spec.md`. For
+Capstone_FE and Capstone_Mobile. JSON is camelCase and enums are strings. Traveler role only.
 
 ## What changes for clients
 
@@ -12,11 +13,27 @@ JSON is camelCase and enums are strings. Traveler role only.
 | `GET /api/v1/trips/{tripId}` | New. Reads a trip. Works with the flag off. |
 | `GET /api/v1/itineraries` | Each row has `tripId`, `dayNo`, `dayCount`. New query `groupTrips=true`. |
 | `GET /api/v1/itineraries/{id}` (and every endpoint returning the detail) | New `tripId`, `dayNo`, `dayCount`. |
+| `POST /api/v1/travel-groups` | On a day of a trip the group covers the whole trip. New `409`. Response has `tripId`. |
+| `POST /api/v1/travel-groups/join`, `GET /api/v1/travel-groups/{groupId}/members` | New `tripId`. |
+| `GET /api/v1/travel-groups/conversations` | New `tripId`; `itineraryTitle` is the trip's title when it has one. |
 
 Every day of a trip is a normal itinerary: view, edit, accept, regenerate and navigate it with the existing
 itinerary endpoints. Clients that ignore the new fields keep working. The single-day create API is unchanged.
 
-**Not available yet:** travel groups are per day (BE 4). Keep the flag off until BE 3 and BE 4 are done.
+## Travel groups
+
+No new endpoint. `tripId` is `null` for a group of a single-day itinerary, which behaves as before.
+
+- **One group per trip.** Create it from any day with `POST /api/v1/travel-groups`; it covers every day. While the
+  trip has an active group, creating another one returns `409` `travel_group.trip_already_grouped`, also when the
+  owner left that group. Replaying the first request with its key returns the first group.
+- **Members can read every day** (`GET /itineraries/{id}`, the itinerary list) and the trip
+  (`GET /trips/{tripId}`, with the same content the owner sees, including the budget). `isOwner` is `false` on the
+  trip and `canManage` is `false` on each day.
+- **Only the owner changes the trip:** edit, regenerate and accept stay refused for members.
+- Chat and location sharing belong to the group, so there is one of each for the whole trip.
+- **Leaving or being removed** ends access to every day, and ends the member's open navigation on any day of the trip.
+- `itineraryId` in the group responses stays the day the group was created on.
 
 ## Changing and accepting a day
 
@@ -112,10 +129,12 @@ budget is never below `0.01`, so once the trip budget is used up, later days onl
       "stopCount": 5
     }
   ],
-  "unplacedPlaces": [ { "poiId": 40, "name": "Bà Nà Hills" } ]
+  "unplacedPlaces": [ { "poiId": 40, "name": "Bà Nà Hills" } ],
+  "isOwner": true
 }
 ```
 
+- `isOwner` is `false` when a member of the trip's group reads it: show it read-only.
 - `days` show the newest version of each day. `status` is `Completed` once the day's route was finished.
 - `lateMinutes > 0` means the day is an over-time draft: its chosen places need more than its hours.
 - `unplacedPlaces` are chosen places on no day, for example closed on every day of the trip.
@@ -130,11 +149,12 @@ The body is a problem document with `errorCode`; a failure of one day also has `
 | Status | `errorCode` | When |
 | --- | --- | --- |
 | 400 | (validation) | A field breaks a rule above, or the key is missing. |
-| 403 | `trip.access_denied` | Reading another traveler's trip. |
+| 403 | `trip.access_denied` | Reading another traveler's trip without being a member of its group. |
 | 404 | (none) | `POST` while the flag is off. |
 | 404 | `trip.not_found` | No such trip, or it was never completed. |
 | 409 | `planning.idempotency_key_payload_mismatch` | Same key, different body. |
 | 409 | `planning.generation_contended` | The database was busy. Retry with the same key. |
+| 409 | `travel_group.trip_already_grouped` | Creating a second group for a trip that has an active one. |
 | 422 | `trip.lodging_unavailable` | The lodging is missing, inactive, not a hotel, or also a chosen place. |
 | 422 | `trip.place_used_on_another_day` | Adding to a day a place another day holds. |
 | 422 | `planning.constraints_infeasible` | A chosen place cannot be used, the budget is too low, or a day has no place to visit. Nothing is saved; reduce the days or widen the radius. |
@@ -154,5 +174,5 @@ and paging count the grouped rows.
 | `validFrom`, `validTo` | First day's start to last day's end. |
 | `stopCount` | Sum of the days. |
 
-A group member who can only open one day sees a row with that day alone. The default order is that of the shown day,
-not of the merged status.
+A member of the trip's group sees one row for the whole trip, with `canManage: false`. The default order is that of
+the shown day, not of the merged status.
