@@ -31,6 +31,8 @@ No new endpoint. `tripId` is `null` for a group of a single-day itinerary, which
   (`GET /trips/{tripId}`, with the same content the owner sees, including the budget). `isOwner` is `false` on the
   trip and `canManage` is `false` on each day.
 - **Only the owner changes the trip:** edit, regenerate and accept stay refused for members.
+  A member who navigates a day of a trip still gets trip alerts, but no rerouting proposal is made for them,
+  and accepting one returns `rerouting.not_found`. Groups of a single-day itinerary reroute as before.
 - Chat and location sharing belong to the group, so there is one of each for the whole trip.
 - **Leaving or being removed** ends access to every day, and ends the member's open navigation on any day of the trip.
 - `itineraryId` in the group responses stays the day the group was created on.

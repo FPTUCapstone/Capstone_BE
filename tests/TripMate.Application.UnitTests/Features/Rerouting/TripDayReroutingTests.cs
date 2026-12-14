@@ -20,6 +20,7 @@ public sealed class TripDayReroutingTests
 {
     private static readonly DateTimeOffset ProposedAt = ReroutingTestKit.RequestStart.AddMinutes(30);
     private static readonly DateTimeOffset AcceptedAt = ProposedAt.AddMinutes(5);
+    private const long CompanionId = 77;
 
     [Fact]
     public async Task Proposal_ForATripDay_DoesNotReplaceWithAPlaceOfAnotherDay()
@@ -70,6 +71,78 @@ public sealed class TripDayReroutingTests
         result.ErrorCode.Should().Be(ReroutingErrorCodes.ProposalExpired);
     }
 
+    [Fact]
+    public async Task Proposal_ForACompanionOnATripDay_IsNotMade()
+    {
+        await using var kit = await ReroutingTestKit.CreateAsync();
+        var (a, b, c) = await ThreeStopsAsync(kit);
+        _ = await kit.AddPoiAsync("Another museum", ReroutingTestKit.NorthByKm(0.4));
+        kit.SessionTravelerId = CompanionId;
+        var session = await kit.StartSessionAsync(a, b, c);
+        await kit.JoinTripAsync();
+        var incident = await kit.AddIncidentAsync(session, Incident.PoiClosureType, kit.ItemIdOf(session, b));
+
+        var created = await ReroutingProposalGeneratorTests.Generator(kit)
+            .TryGenerateAsync(incident.Id, ProposedAt, CancellationToken.None);
+
+        created.Should().BeFalse("only the owner changes a day of a trip");
+        (await kit.Db.ReroutingEvents.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Accept_ByACompanionOnATripDay_LeavesTheOwnersDayUnchanged()
+    {
+        await using var kit = await ReroutingTestKit.CreateAsync();
+        kit.SessionTravelerId = CompanionId;
+        var (session, proposalId, _) = await ProposeReplacementAsync(kit);
+        await kit.JoinTripAsync();
+        await AddCompanionGroupAsync(kit);
+        var versionsBefore = await VersionsOfDayOneAsync(kit);
+
+        var result = await AcceptAsync(kit, session.Id, proposalId, CompanionId);
+
+        result.ErrorCode.Should().Be(ReroutingErrorCodes.NotFound);
+        (await VersionsOfDayOneAsync(kit)).Should().Be(versionsBefore);
+    }
+
+    [Fact]
+    public async Task Accept_ByTheOwnerOfATripDay_StillCreatesTheNewVersion()
+    {
+        await using var kit = await ReroutingTestKit.CreateAsync();
+        var (session, proposalId, _) = await ProposeReplacementAsync(kit);
+        await kit.JoinTripAsync();
+        var versionsBefore = await VersionsOfDayOneAsync(kit);
+
+        var result = await AcceptAsync(kit, session.Id, proposalId);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        (await VersionsOfDayOneAsync(kit)).Should().Be(versionsBefore + 1);
+    }
+
+    [Fact]
+    public async Task Accept_ByACompanionOfASingleDayGroup_WorksAsBefore()
+    {
+        await using var kit = await ReroutingTestKit.CreateAsync();
+        kit.SessionTravelerId = CompanionId;
+        var (session, proposalId, _) = await ProposeReplacementAsync(kit);
+        await AddCompanionGroupAsync(kit);
+        var versionsBefore = await VersionsOfDayOneAsync(kit);
+
+        var result = await AcceptAsync(kit, session.Id, proposalId, CompanionId);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        (await VersionsOfDayOneAsync(kit)).Should().Be(versionsBefore + 1);
+    }
+
+    private static async Task AddCompanionGroupAsync(ReroutingTestKit kit)
+    {
+        var group = TravelGroup.Create(
+            kit.Itinerary.Id, ReroutingTestKit.TravelerId, "Group", ReroutingTestKit.Now, kit.Request.TripId);
+        group.AddMember(GroupMember.CreateMember(group, CompanionId, ReroutingTestKit.Now));
+        kit.Db.TravelGroups.Add(group);
+        await kit.Db.SaveChangesAsync();
+    }
+
     private static async Task<(PointOfInterest A, PointOfInterest B, PointOfInterest C)> ThreeStopsAsync(
         ReroutingTestKit kit)
     {
@@ -100,7 +173,8 @@ public sealed class TripDayReroutingTests
     private static Task<Result<NavigationSessionResponse>> AcceptAsync(
         ReroutingTestKit kit,
         long sessionId,
-        long proposalId) =>
+        long proposalId,
+        long travelerId = ReroutingTestKit.TravelerId) =>
         new AcceptReroutingProposalCommandHandler(
             kit.Db,
             new FakeDateTimeProvider { UtcNow = AcceptedAt },
@@ -108,6 +182,6 @@ public sealed class TripDayReroutingTests
             kit.Service,
             new ItineraryAccessService(kit.Db),
             new TripDays.RecordingLock()).Handle(
-                new AcceptReroutingProposalCommand(sessionId, proposalId, ReroutingTestKit.TravelerId),
+                new AcceptReroutingProposalCommand(sessionId, proposalId, travelerId),
                 CancellationToken.None);
 }
