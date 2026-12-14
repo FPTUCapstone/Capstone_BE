@@ -396,6 +396,43 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         SpareTimeFill.DistanceToSegmentKm(besideSecondLeg, route[1], route[2]).Should().BeApproximately(1d, 0.05d);
     }
 
+    [Fact]
+    public void CorridorDetourKm_IsTheSmallestExtraDistanceOverAnyLeg()
+    {
+        RoutePoint[] route = [new(16.00m, 108.20m), new(16.10m, 108.20m), new(16.20m, 108.20m)];
+
+        SpareTimeFill.CorridorDetourKm(route, new RoutePoint(16.15m, 108.20m), 2d).Should().BeApproximately(0d, 0.01d);
+        SpareTimeFill.CorridorDetourKm(route, new RoutePoint(16.05m, 108.214m), 2d).Should().BeGreaterThan(0.2d);
+        SpareTimeFill.CorridorDetourKm(route, new RoutePoint(16.15m, 108.30m), 2d).Should().BeNull();
+    }
+
+    /// <summary>
+    /// Only a few places are tried per suggestion; they are the ones that add the least distance anywhere on the route,
+    /// not the ones beside the first legs (a long first leg used to fill every slot with places near the start).
+    /// </summary>
+    [Fact]
+    public async Task LoadRankedCorridorPlaces_PrefersTheSmallestDetourOverAnEarlierLeg()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var besideFirstLeg = await AddPoiAsync(dbContext, "Culture", "Off the first leg", 16.05m, 108.214m);
+        var onSecondLeg = await AddPoiAsync(dbContext, "Culture", "On the second leg", 16.15m, 108.2001m);
+        RoutePoint[] route = [new(16.00m, 108.20m), new(16.10m, 108.20m), new(16.20m, 108.20m)];
+
+        var places = await SpareTimeFill.LoadRankedCorridorPlacesAsync(
+            dbContext,
+            rankingOrchestrator: null,
+            travelerUserId: 42,
+            preferenceTokens: ["culture"],
+            route,
+            new HashSet<long>(),
+            corridorKm: 2d,
+            limit: 1,
+            CancellationToken.None);
+
+        places.Select(poi => poi.Id).Should().Equal(onSecondLeg.Id);
+        places.Select(poi => poi.Id).Should().NotContain(besideFirstLeg.Id);
+    }
+
     // ---- routes are asked only for places a re-plan can use ----
 
     [Fact]

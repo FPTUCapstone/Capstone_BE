@@ -100,7 +100,8 @@ itinerary ends at least 60 minutes before `windowEndUtc` (`lateMinutes == 0`):
 1. Client calls `GET /api/v1/itineraries/{id}/suggestions?kind=Fill`.
 2. Backend computes `spareMinutes = windowEndUtc - plannedReturnUtc` and runs read-only corridor fill simulation:
    - Candidates lie within **2 km** of a leg of the route (`SchedulingGeneration:FillCorridorKm`).
-   - Ranked by traveler preferences & behavior, honoring `SchedulingGeneration:DiversityCaps` against all existing stops in the itinerary (including mandatory stops, so e.g. at most 1 `Beach` is suggested and no `Heritage` is suggested when 2 mandatory temples are already present).
+   - Ordered by the detour each place adds anywhere on the route (half-kilometre steps), then by traveler preferences &
+     behavior, so a long first leg cannot fill every slot with places near the start. Honoring `SchedulingGeneration:DiversityCaps` against all existing stops in the itinerary (including mandatory stops, so e.g. at most 1 `Beach` is suggested and no `Heritage` is suggested when 2 mandatory temples are already present).
    - Excludes hotels, food & drink, stops already in the itinerary, mandatory POIs, and `fillDismissedPoiIds`.
 3. Returns `ItinerarySuggestionsDto` with `spareMinutes` and up to 5 fitting items, each carrying `insertIndex` and `stayDurationMinutes`.
    It also returns `travelPace` (`Relaxed` / `Moderate` / `Fast`, `Moderate` when the profile has none),
