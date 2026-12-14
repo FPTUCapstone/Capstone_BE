@@ -2011,6 +2011,7 @@ CREATE TABLE social.TravelGroups (
     itinerary_id        BIGINT NOT NULL REFERENCES planning.Itineraries(itinerary_id),
     host_user_id           BIGINT NOT NULL REFERENCES dbo.Users(user_id),
     name                      NVARCHAR(150) NULL,
+    avatar_url                NVARCHAR(500) NULL,
     created_at                  DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
     trip_id                     BIGINT NULL,
     CONSTRAINT FK_TravelGroups_Trip
@@ -2687,6 +2688,7 @@ BEGIN
     CREATE TABLE social.ChatGroups (
         group_id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_ChatGroups PRIMARY KEY,
         group_name nvarchar(100) NOT NULL,
+        avatar_url nvarchar(500) NULL,
         host_user_id bigint NOT NULL,
         client_request_id uniqueidentifier NOT NULL,
         created_at datetime2(7) NOT NULL,

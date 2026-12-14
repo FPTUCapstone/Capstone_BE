@@ -119,6 +119,8 @@ public class TravelGroup : BaseEntity
 
     public string Name { get; private set; } = string.Empty;
 
+    public string? AvatarUrl { get; private set; }
+
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
     public TravelGroupStatus Status { get; private set; }
@@ -144,6 +146,28 @@ public class TravelGroup : BaseEntity
         }
 
         Name = normalizedName;
+    }
+
+    public void SetAvatarUrl(string? avatarUrl)
+    {
+        if (Status != TravelGroupStatus.Active || ClosedAtUtc is not null)
+        {
+            throw new InvalidOperationException("Only an active travel group can update its avatar.");
+        }
+
+        if (string.IsNullOrWhiteSpace(avatarUrl))
+        {
+            AvatarUrl = null;
+            return;
+        }
+
+        var normalized = avatarUrl.Trim();
+        if (normalized.Length > 500)
+        {
+            throw new ArgumentException("A travel group avatar URL cannot exceed 500 characters.", nameof(avatarUrl));
+        }
+
+        AvatarUrl = normalized;
     }
 
     public void Close(DateTimeOffset closedAtUtc)

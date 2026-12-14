@@ -15,4 +15,6 @@ public record CreateTravelGroupResponse(
     string GroupName,
     long ItineraryId,
     long HostUserId,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    int MemberCount = 1,
+    string? AvatarUrl = null);

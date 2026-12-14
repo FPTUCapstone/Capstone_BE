@@ -31,5 +31,18 @@ public class CreateTravelGroupCommandValidator : AbstractValidator<CreateTravelG
 
         RuleFor(x => x.IdempotencyKey)
             .NotEqual(Guid.Empty);
+
+        RuleFor(x => x.MemberUserIds)
+            .Must((cmd, ids) =>
+            {
+                if (ids is null)
+                {
+                    return false;
+                }
+
+                var count = ids.Where(id => id > 0 && id != cmd.HostUserId).Distinct().Count();
+                return count is >= 1 and <= 50;
+            })
+            .WithMessage("Select between 1 and 50 friends to create a travel group.");
     }
 }
