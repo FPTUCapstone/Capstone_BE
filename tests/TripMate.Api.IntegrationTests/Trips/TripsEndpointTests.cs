@@ -454,6 +454,87 @@ public sealed class TripsEndpointTests
         version.RootElement.GetProperty("dayNo").GetInt32().Should().Be(2);
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Adjust_TwoDaysAddingTheSamePlaceAtOnce_OnlyOneSucceeds()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var userId = await SeedSqlAsync(database);
+        using var factory = Factory(connectionString: database.ConnectionString);
+        using var client = factory.CreateAuthenticatedClient(userId, UserRole.Traveler);
+        var days = await CreateDaysAsync(client);
+        await using var reader = database.CreateDbContext();
+        var used = days.SelectMany(day => day.PoiIds).ToHashSet();
+        var free = (await reader.PointsOfInterest.Select(poi => poi.Id).ToListAsync())
+            .First(id => !used.Contains(id));
+
+        var responses = await Task.WhenAll(
+            days.Select(day => AdjustAsync(client, day.ItineraryId, [.. day.PoiIds, free])));
+
+        responses.Select(response => response.StatusCode).Should()
+            .BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity]);
+        using var rejected = await ReadAsync(
+            responses.Single(response => response.StatusCode == HttpStatusCode.UnprocessableEntity));
+        rejected.RootElement.GetProperty("errorCode").GetString().Should().Be("trip.place_used_on_another_day");
+        rejected.RootElement.GetProperty("poiId").GetInt64().Should().Be(free);
+        rejected.RootElement.GetProperty("dayNo").GetInt32().Should().BeOneOf(1, 2);
+        var versions = await reader.Itineraries.AsNoTracking().Include(item => item.Items).ToListAsync();
+        versions
+            .GroupBy(version => version.SchedulingRequestId)
+            .SelectMany(day => day.OrderByDescending(version => version.Version).First().Items)
+            .Count(item => item.PointOfInterestId == free)
+            .Should().Be(1);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Accept_FromTwoDaysAtOnce_ActivatesEveryDayWithoutDeadlock()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var userId = await SeedSqlAsync(database);
+        using var factory = Factory(connectionString: database.ConnectionString);
+        using var client = factory.CreateAuthenticatedClient(userId, UserRole.Traveler);
+        var days = await CreateDaysAsync(client);
+
+        var responses = await Task.WhenAll(
+            days.Select(day => client.PostAsync($"/api/v1/itineraries/{day.ItineraryId}/accept", null)));
+
+        responses.Select(response => response.StatusCode).Should().AllBeEquivalentTo(HttpStatusCode.OK);
+        await using var reader = database.CreateDbContext();
+        (await reader.Itineraries.Select(item => item.Status).ToListAsync())
+            .Should().HaveCount(2).And.AllBe(Itinerary.ActiveStatus);
+    }
+
+    /// <summary>Creates the two-day trip and returns each day with the places it visits.</summary>
+    private static async Task<(long ItineraryId, long[] PoiIds)[]> CreateDaysAsync(HttpClient client)
+    {
+        using var response = await PostAsync(client, Guid.NewGuid());
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        using var created = await ReadAsync(response);
+        var days = new List<(long, long[])>();
+        foreach (var day in created.RootElement.GetProperty("days").EnumerateArray())
+        {
+            var itineraryId = day.GetProperty("itineraryId").GetInt64();
+            var detail = await DetailAsync(client, itineraryId);
+            days.Add((itineraryId, detail.GetProperty("items").EnumerateArray()
+                .Where(item => item.GetProperty("poiId").ValueKind == JsonValueKind.Number)
+                .Select(item => item.GetProperty("poiId").GetInt64())
+                .ToArray()));
+        }
+
+        return [.. days];
+    }
+
+    private static async Task<HttpResponseMessage> AdjustAsync(HttpClient client, long itineraryId, long[] poiIds)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/itineraries/{itineraryId}/items")
+        {
+            Content = JsonContent.Create(new { orderedVisitPoiIds = poiIds }),
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        return await client.SendAsync(request);
+    }
+
     private static async Task<JsonElement> DetailAsync(HttpClient client, long itineraryId)
     {
         using var document = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/itineraries/{itineraryId}"));

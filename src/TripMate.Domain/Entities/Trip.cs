@@ -126,6 +126,21 @@ public class Trip : BaseEntity
         return trip;
     }
 
+    /// <summary>
+    /// The traveler removed these places from a day, so they are no longer chosen and must not show as unplaced.
+    /// </summary>
+    public void ForgetChosenPlaces(IEnumerable<long> removedPoiIds)
+    {
+        ArgumentNullException.ThrowIfNull(removedPoiIds);
+        var removed = removedPoiIds.ToHashSet();
+        var chosen = JsonSerializer.Deserialize<long[]>(MandatoryPoiIdsJson) ?? [];
+        var remaining = chosen.Where(id => !removed.Contains(id)).ToArray();
+        if (remaining.Length != chosen.Length)
+        {
+            MandatoryPoiIdsJson = JsonSerializer.Serialize(remaining);
+        }
+    }
+
     /// <summary>Takes over a trip whose owner let the lease expire.</summary>
     public void Claim(Guid ownerId, DateTimeOffset leaseExpiresAtUtc, DateTimeOffset nowUtc)
     {

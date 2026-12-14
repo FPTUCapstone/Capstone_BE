@@ -626,6 +626,9 @@ public sealed class ItineraryMutationSqlServerTests
             await barrier.WaitAsync(mutationResourceId, cancellationToken);
             await _inner.AcquireAsync(mutationResourceId, cancellationToken);
         }
+
+        public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) =>
+            _inner.AcquireTripAsync(tripId, cancellationToken);
     }
 
     private sealed class FixedDateTimeProvider : IDateTimeProvider

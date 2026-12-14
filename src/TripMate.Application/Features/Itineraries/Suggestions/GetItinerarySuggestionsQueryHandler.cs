@@ -11,6 +11,7 @@ using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.PointsOfInterest.ExternalReviews;
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Application.Features.Trips.Common;
 using TripMate.Domain.Common;
 using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
@@ -353,8 +354,12 @@ public sealed class GetItinerarySuggestionsQueryHandler(
                 && poi.Longitude >= bounds.MinimumLongitude
                 && poi.Longitude <= bounds.MaximumLongitude);
 
+        // UC-10 multi-day: never offer a place another day of the trip holds. Filtering here lets a category that
+        // has nothing left fall back to the other categories below.
+        var reservedIds = await TripDayPlaces.ReservedAsync(dbContext, request, cancellationToken);
+
         List<PointOfInterest> FilterReady(IEnumerable<PointOfInterest> list) =>
-            list.Where(poi => !currentIds.Contains(poi.Id))
+            list.Where(poi => !currentIds.Contains(poi.Id) && !reservedIds.Contains(poi.Id))
                 .Where(PlanningPoiEligibility.IsPlanningReady)
                 .Where(poi => GeoDistance.EquirectangularKilometers(
                     request.ExplorationLatitude,
