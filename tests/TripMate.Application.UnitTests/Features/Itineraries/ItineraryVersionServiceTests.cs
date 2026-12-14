@@ -433,7 +433,8 @@ public sealed class ItineraryVersionServiceTests
         var museum = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Cham Museum");
         var bridge = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Dragon Bridge", 16.0612m, 108.2277m);
         var request = await AddRequestAsync(dbContext, travelerUserId: 42);
-        var original = await AddItineraryAsync(dbContext, request, 1, museum.Id);
+        var original = await AddItineraryAsync(dbContext, request, 1, museum.Id, bridge.Id);
+        new SchedulingProvenance(SchedulingSolverOutcomes.Csp, "WeightedUtility", true).ApplyTo(original);
 
         var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider())
             .CreateAdjustedVersionAsync(original, request, [new ItineraryStop(bridge.Id), new ItineraryStop(museum.Id)], CancellationToken.None);
@@ -443,6 +444,35 @@ public sealed class ItineraryVersionServiceTests
         result.Value.ObjectiveMode.Should().BeNull();
         result.Value.SearchCompleted.Should().BeNull();
         result.Value.TimeOfDayRefined.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Adding a place (e.g. a spare-time suggestion), removing one or changing a stay keeps the places that were
+    /// already there in the order the solver chose, so the version keeps the solver's provenance.
+    /// </summary>
+    [Fact]
+    public async Task CreateAdjustedVersion_KeepsSourceProvenance_WhenExistingOrderIsUnchanged()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Cham Museum");
+        var bridge = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Dragon Bridge", 16.0612m, 108.2277m);
+        var park = await AddPlanningReadyPoiAsync(dbContext, "Culture", "Asia Park", 16.0400m, 108.2250m);
+        var request = await AddRequestAsync(dbContext, travelerUserId: 42);
+        var original = await AddItineraryAsync(dbContext, request, 1, museum.Id, bridge.Id);
+        new SchedulingProvenance(SchedulingSolverOutcomes.Csp, "WeightedUtility", true, TimeOfDayRefined: true).ApplyTo(original);
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider())
+            .CreateAdjustedVersionAsync(
+                original,
+                request,
+                [new ItineraryStop(museum.Id), new ItineraryStop(park.Id), new ItineraryStop(bridge.Id, StayMinutes: 30)],
+                CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.Value.SolverOutcome.Should().Be(SchedulingSolverOutcomes.Csp);
+        result.Value.ObjectiveMode.Should().Be("WeightedUtility");
+        result.Value.SearchCompleted.Should().BeTrue();
+        result.Value.TimeOfDayRefined.Should().BeTrue();
     }
 
     /// <summary>

@@ -11,6 +11,7 @@ using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.PointsOfInterest.ExternalReviews;
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Application.Features.Trips.Common;
 using TripMate.Domain.Common;
 using TripMate.Domain.Constants;
@@ -23,7 +24,8 @@ public sealed class GetItinerarySuggestionsQueryHandler(
     IApplicationDbContext dbContext,
     IItineraryAccessService accessService,
     IItineraryVersionService versionService,
-    ITripadvisorClient tripadvisor)
+    ITripadvisorClient tripadvisor,
+    PersonalParamsFactory? personalParamsFactory = null)
     : IRequestHandler<GetItinerarySuggestionsQuery, Result<ItinerarySuggestionsDto>>
 {
     public async Task<Result<ItinerarySuggestionsDto>> Handle(
@@ -78,7 +80,8 @@ public sealed class GetItinerarySuggestionsQueryHandler(
 
         if (query.Kind == GetItinerarySuggestionsQuery.KindFill)
         {
-            return Result.Success(await HandleFillAsync(itinerary, request, query, currentStops, cancellationToken));
+            var fill = await HandleFillAsync(itinerary, request, query, currentStops, cancellationToken);
+            return Result.Success(await WithPaceAsync(fill, request, visits, cancellationToken));
         }
 
         var anchorResult = ResolveAnchor(query, items, visits);
@@ -167,6 +170,22 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         return Result.Success(new ItinerarySuggestionsDto(itinerary.Id, query.Kind, request.SearchRadiusKm, suggestions));
     }
 
+    /// <summary>The pace the planner used for this traveler, so the client can tell the day is already full for it.</summary>
+    private async Task<ItinerarySuggestionsDto> WithPaceAsync(
+        ItinerarySuggestionsDto fill,
+        SchedulingRequest request,
+        IReadOnlyList<ItineraryItem> visits,
+        CancellationToken cancellationToken)
+    {
+        var profile = await dbContext.TravelerProfiles
+            .AsNoTracking()
+            .SingleOrDefaultAsync(item => item.UserId == request.TravelerUserId, cancellationToken);
+        var pace = PersonalParamsFactory.EffectivePace(profile);
+        var limit = (personalParamsFactory ?? new PersonalParamsFactory()).Create(profile).MaxStopsPerDay;
+        var count = visits.Count(item => !PoiCategoryNames.IsFoodAndDrink(item.PointOfInterest?.Category?.Name));
+        return fill with { TravelPace = pace.ToString(), PaceStopCount = count, PaceStopLimit = limit };
+    }
+
     private async Task<ItinerarySuggestionsDto> HandleFillAsync(
         Itinerary itinerary,
         SchedulingRequest request,
@@ -175,6 +194,16 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         CancellationToken cancellationToken)
     {
         var windowEndUtc = request.StartAtUtc.AddMinutes(request.AvailableMinutes);
+        var plainSpare = itinerary.ValidToUtc.HasValue
+            ? Math.Max(0, (int)Math.Floor((windowEndUtc - itinerary.ValidToUtc.Value).TotalMinutes))
+            : 0;
+
+        // UC-10 fill prompt: the traveler already answered the prompt for this draft, so no place is offered again.
+        if (request.FillPromptClosed)
+        {
+            return new ItinerarySuggestionsDto(itinerary.Id, query.Kind, request.SearchRadiusKm, [], plainSpare);
+        }
+
         SpareTimeFillSuggestions fill;
         try
         {
@@ -186,15 +215,12 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         }
         catch (RouteDurationProviderException)
         {
-            var fallbackSpare = itinerary.ValidToUtc.HasValue
-                ? Math.Max(0, (int)Math.Floor((windowEndUtc - itinerary.ValidToUtc.Value).TotalMinutes))
-                : 0;
             return new ItinerarySuggestionsDto(
                 itinerary.Id,
                 query.Kind,
                 request.SearchRadiusKm,
                 [],
-                fallbackSpare);
+                plainSpare);
         }
 
         if (fill.Candidates.Count == 0)

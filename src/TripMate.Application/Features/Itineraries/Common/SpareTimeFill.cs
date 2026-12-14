@@ -66,6 +66,28 @@ public static class SpareTimeFill
         return null;
     }
 
+    /// <summary>
+    /// Straight-line kilometres a place adds to the route at its cheapest leg (going to it and on instead of straight
+    /// on), or null when it lies more than <paramref name="corridorKm"/> from every leg.
+    /// </summary>
+    public static double? CorridorDetourKm(IReadOnlyList<RoutePoint> route, RoutePoint place, double corridorKm)
+    {
+        if (CorridorTier(route, place, corridorKm) is null)
+        {
+            return null;
+        }
+
+        var best = double.MaxValue;
+        for (var leg = 0; leg < route.Count - 1; leg++)
+        {
+            var detour = Kilometers(route[leg], place) + Kilometers(place, route[leg + 1])
+                - Kilometers(route[leg], route[leg + 1]);
+            best = Math.Min(best, detour);
+        }
+
+        return Math.Max(0d, best);
+    }
+
     private static readonly IReadOnlyDictionary<string, int> EmptyGroupCounts =
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
@@ -208,8 +230,9 @@ public static class SpareTimeFill
 
     /// <summary>
     /// Active, planning-ready places along the route that the planner may add on its own (no hotel, no food and drink,
-    /// nothing in <paramref name="excludedPoiIds"/>), ordered by leg and then by the traveler's ranking. With a ranking
-    /// orchestrator a place it leaves out (for example one removed recently) is never offered.
+    /// nothing in <paramref name="excludedPoiIds"/>), ordered by the detour they add (half-kilometre steps) and then by the
+    /// traveler's ranking. With a ranking orchestrator a place it leaves out (for example one removed recently) is never
+    /// offered.
     /// </summary>
     internal static async Task<IReadOnlyList<PointOfInterest>> LoadRankedCorridorPlacesAsync(
         IApplicationDbContext dbContext,
@@ -252,8 +275,8 @@ public static class SpareTimeFill
             .Where(PlanningPoiEligibility.IsPlanningReady)
             .Where(poi => PlanningPoiEligibility.IsAutoSchedulable(poi, accommodationPoiIds))
             .Where(poi => !PoiCategoryNames.IsFoodAndDrink(poi.Category?.Name))
-            .Select(poi => (Poi: poi, Tier: CorridorTier(route, new RoutePoint(poi.Latitude, poi.Longitude), corridorKm)))
-            .Where(entry => entry.Tier.HasValue)
+            .Select(poi => (Poi: poi, Detour: CorridorDetourKm(route, new RoutePoint(poi.Latitude, poi.Longitude), corridorKm)))
+            .Where(entry => entry.Detour.HasValue)
             .ToArray();
         if (alongRoute.Length == 0)
         {
@@ -281,10 +304,12 @@ public static class SpareTimeFill
                 : null;
         }
 
+        // Least detour first, anywhere on the route: ordering by leg let a long first leg fill every slot with places
+        // near the start. Detours within half a kilometre count as equal, so the traveler's ranking decides among them.
         var ordered = alongRoute
-            .Select(entry => (entry.Poi, entry.Tier, Score: score(entry.Poi)))
+            .Select(entry => (entry.Poi, entry.Detour, Score: score(entry.Poi)))
             .Where(entry => entry.Score.HasValue)
-            .OrderBy(entry => entry.Tier)
+            .OrderBy(entry => Math.Round(entry.Detour!.Value * 2d, MidpointRounding.AwayFromZero))
             .ThenByDescending(entry => entry.Score)
             .ThenBy(entry => entry.Poi.Id)
             .ToArray();
