@@ -10,7 +10,13 @@ public sealed record SelectablePoiDto(
     int AverageVisitDurationMinutes,
     decimal? EstimatedVisitCost,
     bool OpeningHoursKnown,
-    bool HasShelter);
+    bool HasShelter,
+    /// <summary>Opening time for today (Asia/Ho_Chi_Minh), null when unknown or closed all day.</summary>
+    TimeOnly? TodayOpenTime = null,
+    /// <summary>Closing time for today (Asia/Ho_Chi_Minh), null when unknown or closed all day.</summary>
+    TimeOnly? TodayCloseTime = null,
+    /// <summary>True when the POI is explicitly closed today (IsClosed=true for today's day-of-week).</summary>
+    bool? IsClosedToday = null);
 
 public sealed record SelectablePoiSearchResult(
     IReadOnlyCollection<SelectablePoiDto> Items,
