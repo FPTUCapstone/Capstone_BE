@@ -10,6 +10,7 @@ using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
+
 namespace TripMate.Application.Features.PointsOfInterest.Search;
 
 // currentUserService is optional so callers that never ask for favorites can build the handler directly.
@@ -116,6 +117,12 @@ public sealed class SearchSelectablePoisQueryHandler(
         {
             orderedPois = eligiblePois.OrderBy(poi => poi.Name).ThenBy(poi => poi.Id);
         }
+        // Compute today's day-of-week in Vietnam time (0=Sunday … 6=Saturday).
+        var vietnamZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+        var todayVietnam = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTime.UtcNow, vietnamZone).Date);
+        var todayDow = (byte)todayVietnam.DayOfWeek;
+
+        // Project only the columns we need; loading full entities would SELECT unmapped columns.
         var items = offset > int.MaxValue
             ? Array.Empty<SelectablePoiDto>()
             : await orderedPois
@@ -131,7 +138,19 @@ public sealed class SearchSelectablePoisQueryHandler(
                     poi.AverageVisitDurationMinutes,
                     poi.EstimatedVisitCost,
                     true,
-                    poi.HasShelter))
+                    poi.HasShelter,
+                    poi.OpeningHours
+                        .Where(h => h.DayOfWeek == todayDow && !h.IsClosed)
+                        .Select(h => h.OpenTime)
+                        .FirstOrDefault(),
+                    poi.OpeningHours
+                        .Where(h => h.DayOfWeek == todayDow && !h.IsClosed)
+                        .Select(h => h.CloseTime)
+                        .FirstOrDefault(),
+                    poi.OpeningHours
+                        .Where(h => h.DayOfWeek == todayDow)
+                        .Select(h => (bool?)h.IsClosed)
+                        .FirstOrDefault()))
                 .ToArrayAsync(cancellationToken);
 
         return Result.Success(new SelectablePoiSearchResult(
