@@ -45,13 +45,19 @@ public sealed class ListMyItinerariesQueryHandler(
             .Where(itinerary => itinerary.TravelerUserId == travelerUserId
                 && itinerary.SchedulingRequestId != null)
             .Select(itinerary => itinerary.SchedulingRequestId);
-        var groupRequestIds = dbContext.TravelGroups
+        var joinedGroups = dbContext.TravelGroups
             .Where(group => group.Status == TravelGroupStatus.Active
-                && group.Itinerary.SchedulingRequestId != null
                 && group.GroupMembers.Any(member =>
                     member.UserId == travelerUserId
-                    && member.Status == GroupMemberStatus.Active))
+                    && member.Status == GroupMemberStatus.Active));
+        var groupRequestIds = joinedGroups
+            .Where(group => group.Itinerary.SchedulingRequestId != null)
             .Select(group => group.Itinerary.SchedulingRequestId);
+        // A group of a multi-day trip shares every day of it, not only the day it was created on.
+        var groupTripRequestIds = dbContext.SchedulingRequests
+            .Where(schedulingRequest => schedulingRequest.TripId != null
+                && joinedGroups.Any(group => group.TripId == schedulingRequest.TripId))
+            .Select(schedulingRequest => (long?)schedulingRequest.Id);
 
         var accessible = dbContext.Itineraries
             .AsNoTracking()
@@ -59,7 +65,8 @@ public sealed class ListMyItinerariesQueryHandler(
                 (itinerary.SchedulingRequestId == null && itinerary.TravelerUserId == travelerUserId)
                 || (itinerary.SchedulingRequestId != null
                     && (ownedRequestIds.Contains(itinerary.SchedulingRequestId)
-                        || groupRequestIds.Contains(itinerary.SchedulingRequestId))
+                        || groupRequestIds.Contains(itinerary.SchedulingRequestId)
+                        || groupTripRequestIds.Contains(itinerary.SchedulingRequestId))
                     && !dbContext.Itineraries.Any(newer =>
                         newer.SchedulingRequestId == itinerary.SchedulingRequestId
                         && (newer.Version > itinerary.Version
