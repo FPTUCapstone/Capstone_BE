@@ -30,8 +30,14 @@ public class TravelGroup : BaseEntity
         long itineraryId,
         long hostUserId,
         string name,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        long? tripId)
     {
+        if (tripId is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(tripId));
+        }
+
         if (itineraryId <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(itineraryId));
@@ -54,6 +60,7 @@ public class TravelGroup : BaseEntity
         }
 
         ItineraryId = itineraryId;
+        TripId = tripId;
         HostUserId = hostUserId;
         Name = normalizedName;
         CreatedAtUtc = createdAtUtc;
@@ -92,12 +99,14 @@ public class TravelGroup : BaseEntity
         Status = TravelGroupStatus.Active;
     }
 
+    /// <param name="tripId">The multi-day trip the itinerary is a day of; the group then covers every day.</param>
     public static TravelGroup Create(
         long itineraryId,
         long hostUserId,
         string name,
-        DateTimeOffset createdAtUtc) =>
-        new(itineraryId, hostUserId, name, createdAtUtc);
+        DateTimeOffset createdAtUtc,
+        long? tripId = null) =>
+        new(itineraryId, hostUserId, name, createdAtUtc, tripId);
 
     /// <summary>
     /// Creates a travel group bound by navigation property to an itinerary created in the same transaction.
@@ -110,6 +119,8 @@ public class TravelGroup : BaseEntity
         new(itinerary, hostUserId, name, createdAtUtc);
 
     public long ItineraryId { get; private set; }
+
+    public long? TripId { get; private set; }
 
     public Itinerary Itinerary { get; private set; } = null!;
 
