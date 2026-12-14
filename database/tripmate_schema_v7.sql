@@ -937,6 +937,8 @@ CREATE TABLE planning.SchedulingRequests (
     lunch_break                    BIT NOT NULL
         CONSTRAINT DF_SchedulingRequests_LunchBreak DEFAULT 0,
     fill_dismissed_poi_ids_json    NVARCHAR(MAX) NULL,
+    fill_prompt_closed             BIT NOT NULL
+        CONSTRAINT DF_SchedulingRequests_FillPromptClosed DEFAULT 0,
     status                            VARCHAR(12) NOT NULL DEFAULT 'Pending'
         CHECK (status IN ('Pending','Processing','Completed','Failed')),
     requested_at                       DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),

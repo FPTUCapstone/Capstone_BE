@@ -38,6 +38,10 @@ public sealed class ItineraryVersionService(
             return UnsupportedPublicTransit();
         }
 
+        // UC-10 fill prompt: a regenerated draft may have spare time again, so the prompt may ask once more. Nothing
+        // is saved when regeneration fails.
+        request.ReopenFillPrompt();
+
         var effectiveGenerationOptions = generationOptions ?? new SchedulingGenerationOptions();
         var timeZone = TimeZoneInfo.FindSystemTimeZoneById(request.TimeZoneId);
         var travelerProfile = await dbContext.TravelerProfiles
@@ -335,7 +339,14 @@ public sealed class ItineraryVersionService(
             .Where(itinerary => itinerary.Id == source.Id)
             .SelectMany(itinerary => itinerary.Items)
             .Where(item => item.Kind == ItineraryItemKind.Visit && item.PointOfInterestId != null)
-            .Select(item => new { PoiId = item.PointOfInterestId!.Value, item.StayDurationMinutes, item.AddedByFill })
+            .OrderBy(item => item.SequenceNo)
+            .Select(item => new
+            {
+                PoiId = item.PointOfInterestId!.Value,
+                item.StayDurationMinutes,
+                item.AddedByFill,
+                item.IsMandatory,
+            })
             .ToListAsync(cancellationToken);
         var stopIds = stops.Select(stop => stop.PoiId).ToHashSet();
         var fillIds = sourceVisits
@@ -351,6 +362,16 @@ public sealed class ItineraryVersionService(
             request.DismissFillPois(removedFillIds);
         }
 
+        // UC-10 fill prompt: an edit that frees time asks once more, so a shorter stay or a removed place the traveler
+        // chose reopens the prompt. Adding a place or removing a New one does not.
+        var shorterStay = stops.Any(stop => stop.StayMinutes is { } stay
+            && sourceVisits.Any(visit => visit.PoiId == stop.PoiId && visit.StayDurationMinutes > stay));
+        var removedChosenPlace = sourceVisits.Any(visit => visit.IsMandatory && !stopIds.Contains(visit.PoiId));
+        if (shorterStay || removedChosenPlace)
+        {
+            request.ReopenFillPrompt();
+        }
+
         var title = source.Title ?? $"Generated itinerary - {request.StartAtUtc:dd MMM yyyy}";
         if (title.Length > Itinerary.TitleMaxLength)
         {
@@ -364,7 +385,24 @@ public sealed class ItineraryVersionService(
             plan.EndAtUtc,
             source.Version + 1);
         successor.RecordBoundaryLegs(plan);
-        SchedulingProvenance.ForManualOrder().ApplyTo(successor);
+        // Adding a place, removing one or changing a stay leaves the remaining places in the order the solver chose,
+        // so only a changed order is labelled as the traveler's own.
+        var sourceIds = sourceVisits.Select(visit => visit.PoiId).ToHashSet();
+        var orderUnchanged = sourceVisits.Select(visit => visit.PoiId).Where(stopIds.Contains)
+            .SequenceEqual(stops.Select(stop => stop.PoiId).Where(sourceIds.Contains));
+        if (orderUnchanged && source.SolverOutcome is { } sourceOutcome)
+        {
+            successor.RecordGenerationProvenance(
+                sourceOutcome,
+                source.ObjectiveMode,
+                source.SearchCompleted,
+                source.TimeOfDayRefined ?? false);
+        }
+        else
+        {
+            SchedulingProvenance.ForManualOrder().ApplyTo(successor);
+        }
+
         foreach (var item in plan.Items)
         {
             successor.AddItem(GeneratedItineraryItemMapper.ToEntity(

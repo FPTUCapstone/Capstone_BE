@@ -27,6 +27,7 @@ public class SchedulingGenerationPersistenceModelTests
         ColumnName(request, nameof(SchedulingRequest.LunchBreak)).Should().Be("lunch_break");
         ColumnName(request, nameof(SchedulingRequest.FillDismissedPoiIdsJson))
             .Should().Be("fill_dismissed_poi_ids_json");
+        ColumnName(request, nameof(SchedulingRequest.FillPromptClosed)).Should().Be("fill_prompt_closed");
         ColumnName(request, nameof(SchedulingRequest.IdempotencyKey)).Should().Be("idempotency_key");
         ColumnName(request, nameof(SchedulingRequest.GenerationOwnerId))
             .Should().Be("generation_owner_id");
