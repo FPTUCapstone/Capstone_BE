@@ -155,6 +155,39 @@ public sealed class TripSplitTests
     }
 
     [Fact]
+    public void Suggestions_TopRankedCategoryClusteredNearOneDay_EveryDaySharesEveryCategory()
+    {
+        // The loved category ranks first and sits around one point; everything else sits far away.
+        var adventure = Enumerable.Range(10, 10).Select(id => Place(id, 16.00m) with { CategoryName = "Adventure" });
+        var history = Enumerable.Range(20, 5).Select(id => Place(id, 16.30m) with { CategoryName = "History" });
+        var shopping = Enumerable.Range(30, 5).Select(id => Place(id, 16.30m) with { CategoryName = "Shopping" });
+
+        var split = SuggestionSplitter.Split(
+            Days(), ByDay([], []), [], adventure.Concat(history).Concat(shopping).ToArray(), maxCandidatesPerDay: 23);
+
+        foreach (var ids in split.Values)
+        {
+            ids.Count(id => id is >= 10 and < 20).Should().Be(5);
+            ids.Count(id => id is >= 20 and < 30).Should().BeInRange(2, 3);
+            ids.Count(id => id >= 30).Should().BeInRange(2, 3);
+        }
+    }
+
+    [Fact]
+    public void Suggestions_GroupedCategories_AreSharedAsOneGroup()
+    {
+        // Theme and water parks count against the same daily limit as adventure places.
+        var parks = new[] { "Adventure", "Theme park", "Water park", "Adventure" }
+            .Select((category, index) => Place(10 + index, 16.00m) with { CategoryName = category });
+        var history = Enumerable.Range(20, 4).Select(id => Place(id, 16.30m) with { CategoryName = "History" });
+
+        var split = SuggestionSplitter.Split(
+            Days(), ByDay([], []), [], parks.Concat(history).ToArray(), maxCandidatesPerDay: 23);
+
+        split.Values.Should().OnlyContain(ids => ids.Count(id => id < 20) == 2 && ids.Count(id => id >= 20) == 2);
+    }
+
+    [Fact]
     public void Budget_SplitsRemainderEvenly()
     {
         TripDayBudget.For(900_000m, 0m, [300_000m, 0m, 0m]).Should().Be(500_000m);
