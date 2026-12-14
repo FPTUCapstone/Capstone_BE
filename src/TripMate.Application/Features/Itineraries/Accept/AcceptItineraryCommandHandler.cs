@@ -98,6 +98,7 @@ public sealed class AcceptItineraryCommandHandler(
                 true,
                 context.Request,
                 context.EndPoi,
-                thumbnails: thumbnails));
+                thumbnails: thumbnails,
+                tripReturn: context.TripReturn));
     }
 }

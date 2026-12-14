@@ -79,7 +79,8 @@ public sealed class GetItineraryDetailQueryHandler(
             context.Request,
             context.EndPoi,
             isNavigationInProgress,
-            thumbnails);
+            thumbnails,
+            context.TripReturn);
         if (isRouteFinished)
         {
             response = response with { Status = Domain.Entities.Itinerary.CompletedStatus };
@@ -127,7 +128,8 @@ public sealed class GetItineraryDetailQueryHandler(
         Domain.Entities.SchedulingRequest? request,
         Domain.Entities.PointOfInterest? endPoi,
         bool isNavigationInProgress = false,
-        IReadOnlyDictionary<long, string>? thumbnails = null)
+        IReadOnlyDictionary<long, string>? thumbnails = null,
+        ItineraryLocationDto? tripReturn = null)
     {
         var response = ToResponse(
             itinerary,
@@ -143,7 +145,7 @@ public sealed class GetItineraryDetailQueryHandler(
         var start = new ItineraryLocationDto(request.StartLatitude, request.StartLongitude, null, request.StartLocationName);
         var end = endPoi is not null
             ? new ItineraryLocationDto(endPoi.Latitude, endPoi.Longitude, endPoi.Address, endPoi.Name)
-            : start;
+            : tripReturn ?? start;
         return response with
         {
             TransportMode = request.TransportMode,
@@ -153,6 +155,9 @@ public sealed class GetItineraryDetailQueryHandler(
             InitialLeg = ItineraryBoundaryLegDto.From(itinerary.InitialBoundaryLeg, request.TransportMode),
             ReturnLeg = ItineraryBoundaryLegDto.From(itinerary.ReturnBoundaryLeg, request.TransportMode),
             Overflow = ItineraryOverflowDto.From(itinerary, request),
+            TripId = request.TripId,
+            DayNo = request.DayNo,
+            DayCount = request.Trip?.DayCount,
         };
     }
 

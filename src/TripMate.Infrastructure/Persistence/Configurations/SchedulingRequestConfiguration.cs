@@ -106,6 +106,10 @@ public sealed class SchedulingRequestConfiguration
         builder.Property(request => request.FillDismissedPoiIdsJson)
             .HasColumnName("fill_dismissed_poi_ids_json")
             .IsRequired(false);
+        builder.Property(request => request.TripId)
+            .HasColumnName("trip_id");
+        builder.Property(request => request.DayNo)
+            .HasColumnName("day_no");
         builder.Property(request => request.Status)
             .HasColumnName("status")
             .HasConversion<string>()
@@ -139,6 +143,14 @@ public sealed class SchedulingRequestConfiguration
         builder.HasIndex(request => new { request.TravelerUserId, request.IdempotencyKey })
             .HasDatabaseName("UX_SchedulingRequests_Traveler_Key")
             .IsUnique();
+        builder.HasIndex(request => new { request.TripId, request.DayNo })
+            .HasDatabaseName("UX_SchedulingRequests_Trip_Day")
+            .HasFilter("[trip_id] IS NOT NULL")
+            .IsUnique();
+        builder.HasOne(request => request.Trip)
+            .WithMany()
+            .HasForeignKey(request => request.TripId)
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(request => request.TravelerUser)
             .WithMany()
             .HasForeignKey(request => request.TravelerUserId)

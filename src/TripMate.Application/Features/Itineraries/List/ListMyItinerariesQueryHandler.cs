@@ -65,9 +65,18 @@ public sealed class ListMyItinerariesQueryHandler(
                         && (newer.Version > itinerary.Version
                             || (newer.Version == itinerary.Version && newer.Id > itinerary.Id)))));
 
+        var openSession = await FindOpenSessionAsync(travelerUserId, cancellationToken);
+        var trips = new Dictionary<long, GroupedTrip>();
+        if (request.GroupTrips)
+        {
+            // One row per trip: the other days leave the set before it is counted and paged.
+            trips = await GroupTripsAsync(accessible, travelerUserId, openSession, cancellationToken);
+            var hiddenIds = trips.Values.SelectMany(trip => trip.HiddenItineraryIds).ToArray();
+            accessible = accessible.Where(itinerary => !hiddenIds.Contains(itinerary.Id));
+        }
+
         var totalCount = await accessible.CountAsync(cancellationToken);
         var offset = (long)(request.Page - 1) * request.PageSize;
-        var openSession = await FindOpenSessionAsync(travelerUserId, cancellationToken);
         var openItineraryId = openSession?.ItineraryId;
         var openRequestId = openSession?.SchedulingRequestId;
         var nowUtc = clock.UtcNow;
@@ -122,7 +131,12 @@ public sealed class ListMyItinerariesQueryHandler(
                     itinerary.SchedulingRequest != null
                         ? (TransportMode?)itinerary.SchedulingRequest.TransportMode
                         : null,
-                    null))
+                    null,
+                    itinerary.SchedulingRequest != null ? itinerary.SchedulingRequest.TripId : null,
+                    itinerary.SchedulingRequest != null ? itinerary.SchedulingRequest.DayNo : null,
+                    itinerary.SchedulingRequest != null && itinerary.SchedulingRequest.Trip != null
+                        ? (int?)itinerary.SchedulingRequest.Trip.DayCount
+                        : null))
                 .ToListAsync(cancellationToken);
 
         IReadOnlyDictionary<long, IReadOnlyList<string>> previewLookup =
@@ -171,7 +185,7 @@ public sealed class ListMyItinerariesQueryHandler(
                 var updated = openSession is not null && IsSameTrip(summary, openSession)
                     ? summary with { OpenNavigationSessionId = openSession.SessionId }
                     : summary;
-                return updated with
+                var row = updated with
                 {
                     Status = summary.Status == Itinerary.ActiveStatus && finishedIds.Contains(summary.ItineraryId)
                         ? Itinerary.CompletedStatus
@@ -180,6 +194,16 @@ public sealed class ListMyItinerariesQueryHandler(
                         ? names
                         : [],
                 };
+                return row.TripId is { } tripId && trips.TryGetValue(tripId, out var trip)
+                    ? row with
+                    {
+                        Title = string.IsNullOrWhiteSpace(trip.Title) ? row.Title : trip.Title,
+                        Status = trip.Status,
+                        ValidFrom = trip.ValidFrom,
+                        ValidTo = trip.ValidTo,
+                        StopCount = trip.StopCount,
+                    }
+                    : row;
             })
             .ToList();
 
@@ -188,6 +212,79 @@ public sealed class ListMyItinerariesQueryHandler(
             request.Page,
             request.PageSize,
             totalCount));
+    }
+
+    /// <summary>
+    /// Per trip among the itineraries the traveler can open: the day that stands for it (the one being navigated,
+    /// else today in the trip's time zone, else the next one, else the last), and what the row says for all of them.
+    /// </summary>
+    private async Task<Dictionary<long, GroupedTrip>> GroupTripsAsync(
+        IQueryable<Itinerary> accessible,
+        long travelerUserId,
+        OpenSession? openSession,
+        CancellationToken cancellationToken)
+    {
+        var days = await accessible
+            .Where(itinerary => itinerary.SchedulingRequest != null && itinerary.SchedulingRequest.TripId != null)
+            .Select(itinerary => new TripDayRow(
+                itinerary.Id,
+                itinerary.SchedulingRequestId!.Value,
+                itinerary.SchedulingRequest!.TripId!.Value,
+                itinerary.SchedulingRequest.DayNo!.Value,
+                itinerary.SchedulingRequest.Trip!.Title,
+                itinerary.SchedulingRequest.Trip.StartDate,
+                itinerary.SchedulingRequest.Trip.TimeZoneId,
+                itinerary.Status,
+                itinerary.ValidFromUtc,
+                itinerary.ValidToUtc,
+                itinerary.Items.Count(item => item.Kind == ItineraryItemKind.Visit)))
+            .ToListAsync(cancellationToken);
+        if (days.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = days.Select(day => day.ItineraryId).ToArray();
+        var finished = (await dbContext.TripSessions
+            .AsNoTracking()
+            .Where(session => session.TravelerUserId == travelerUserId
+                && ids.Contains(session.ItineraryId)
+                && session.EndedAtUtc != null
+                && session.CompletionReason == TripSession.RouteFinishedReason)
+            .Select(session => session.ItineraryId)
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        return days
+            .GroupBy(day => day.TripId)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var ordered = group.OrderBy(day => day.DayNo).ToArray();
+                    var timeZone = TimeZoneInfo.FindSystemTimeZoneById(ordered[0].TimeZoneId);
+                    var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.UtcNow, timeZone).DateTime);
+                    var shown = ordered.FirstOrDefault(day => day.ItineraryId == openSession?.ItineraryId
+                            || day.RequestId == openSession?.SchedulingRequestId)
+                        ?? ordered.FirstOrDefault(day => day.StartDate.AddDays(day.DayNo - 1) >= today)
+                        ?? ordered[^1];
+                    var statuses = ordered
+                        .Select(day => day.Status == Itinerary.ActiveStatus && finished.Contains(day.ItineraryId)
+                            ? Itinerary.CompletedStatus
+                            : day.Status)
+                        .ToArray();
+                    var status = statuses.Contains(Itinerary.ActiveStatus) ? Itinerary.ActiveStatus
+                        : statuses.Contains(Itinerary.DraftStatus) ? Itinerary.DraftStatus
+                        : statuses.All(value => value == Itinerary.CancelledStatus) ? Itinerary.CancelledStatus
+                        : Itinerary.CompletedStatus;
+                    return new GroupedTrip(
+                        ordered.Where(day => day != shown).Select(day => day.ItineraryId).ToArray(),
+                        ordered[0].Title,
+                        status,
+                        ordered.Min(day => day.ValidFrom),
+                        ordered.Max(day => day.ValidTo),
+                        ordered.Sum(day => day.StopCount));
+                });
     }
 
     private async Task<OpenSession?> FindOpenSessionAsync(
@@ -216,4 +313,25 @@ public sealed class ListMyItinerariesQueryHandler(
         || (summary.SchedulingRequestId is { } requestId && requestId == session.SchedulingRequestId);
 
     private sealed record OpenSession(long SessionId, long ItineraryId, long? SchedulingRequestId);
+
+    private sealed record TripDayRow(
+        long ItineraryId,
+        long RequestId,
+        long TripId,
+        int DayNo,
+        string? Title,
+        DateOnly StartDate,
+        string TimeZoneId,
+        string Status,
+        DateTimeOffset? ValidFrom,
+        DateTimeOffset? ValidTo,
+        int StopCount);
+
+    private sealed record GroupedTrip(
+        long[] HiddenItineraryIds,
+        string? Title,
+        string Status,
+        DateTimeOffset? ValidFrom,
+        DateTimeOffset? ValidTo,
+        int StopCount);
 }
