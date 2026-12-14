@@ -491,6 +491,8 @@ CREATE TABLE catalog.POIs (
     website_url                  NVARCHAR(500) NULL
         CONSTRAINT CK_POIs_WebsiteUrl
         CHECK (website_url IS NULL OR website_url LIKE N'http://%' OR website_url LIKE N'https://%'),
+    -- POI visit tips: practical advice (best time, parking, tickets), edited apart from the master data.
+    visit_tips                   NVARCHAR(1000) NULL,
     verified_at                  DATETIME2 NULL,
     status                       VARCHAR(10) NOT NULL DEFAULT 'Active' CHECK (status IN ('Active','Inactive')),
     created_by                   BIGINT NULL REFERENCES dbo.Users(user_id),
