@@ -335,6 +335,7 @@ public sealed class ItineraryVersionService(
             .Where(itinerary => itinerary.Id == source.Id)
             .SelectMany(itinerary => itinerary.Items)
             .Where(item => item.Kind == ItineraryItemKind.Visit && item.PointOfInterestId != null)
+            .OrderBy(item => item.SequenceNo)
             .Select(item => new { PoiId = item.PointOfInterestId!.Value, item.StayDurationMinutes, item.AddedByFill })
             .ToListAsync(cancellationToken);
         var stopIds = stops.Select(stop => stop.PoiId).ToHashSet();
@@ -364,7 +365,24 @@ public sealed class ItineraryVersionService(
             plan.EndAtUtc,
             source.Version + 1);
         successor.RecordBoundaryLegs(plan);
-        SchedulingProvenance.ForManualOrder().ApplyTo(successor);
+        // Adding a place, removing one or changing a stay leaves the remaining places in the order the solver chose,
+        // so only a changed order is labelled as the traveler's own.
+        var sourceIds = sourceVisits.Select(visit => visit.PoiId).ToHashSet();
+        var orderUnchanged = sourceVisits.Select(visit => visit.PoiId).Where(stopIds.Contains)
+            .SequenceEqual(stops.Select(stop => stop.PoiId).Where(sourceIds.Contains));
+        if (orderUnchanged && source.SolverOutcome is { } sourceOutcome)
+        {
+            successor.RecordGenerationProvenance(
+                sourceOutcome,
+                source.ObjectiveMode,
+                source.SearchCompleted,
+                source.TimeOfDayRefined ?? false);
+        }
+        else
+        {
+            SchedulingProvenance.ForManualOrder().ApplyTo(successor);
+        }
+
         foreach (var item in plan.Items)
         {
             successor.AddItem(GeneratedItineraryItemMapper.ToEntity(

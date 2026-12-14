@@ -103,7 +103,16 @@ itinerary ends at least 60 minutes before `windowEndUtc` (`lateMinutes == 0`):
    - Ranked by traveler preferences & behavior, honoring `SchedulingGeneration:DiversityCaps` against all existing stops in the itinerary (including mandatory stops, so e.g. at most 1 `Beach` is suggested and no `Heritage` is suggested when 2 mandatory temples are already present).
    - Excludes hotels, food & drink, stops already in the itinerary, mandatory POIs, and `fillDismissedPoiIds`.
 3. Returns `ItinerarySuggestionsDto` with `spareMinutes` and up to 5 fitting items, each carrying `insertIndex` and `stayDurationMinutes`.
+   It also returns `travelPace` (`Relaxed` / `Moderate` / `Fast`, `Moderate` when the profile has none),
+   `paceStopLimit` (places per day the planner allows for that pace) and `paceStopCount` (sightseeing places already
+   planned; food stops do not count). When `paceStopCount >= paceStopLimit` the client says the day is already full for
+   the pace before offering more places.
 4. Client prompts the traveler to confirm which suggested POIs to add, then calls `PUT /api/v1/itineraries/{id}/items`.
+   It asks **once per draft**: after the traveler adds places or declines, it asks again only after an edit that freed
+   time (a shorter stay, or removing a place of their own), never after adding suggested places.
+
+`PUT /api/v1/itineraries/{id}/items` keeps the source version's `provenance` when the places that were already there stay
+in the same order (places added or removed, stays changed); only a changed order is saved as `manual_order`.
 
 ## Accept
 
