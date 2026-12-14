@@ -7,6 +7,7 @@ using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Rerouting.Common;
 using TripMate.Application.Features.Rerouting.Engine.Strategies;
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Application.Features.Trips.Common;
 using TripMate.Application.Features.TripAlerts.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -110,6 +111,8 @@ internal sealed class ReroutingProposalBuilder(
             .Concat(storedItems.Where(item => item.ItineraryId == session.ItineraryId && item.PoiId.HasValue)
                 .Select(item => item.PoiId!.Value))
             .ToHashSet();
+        // UC-10 multi-day: a replacement never comes from another day of the trip.
+        excluded.UnionWith(await TripDayPlaces.ReservedAsync(dbContext, request, cancellationToken));
 
         var context = new ReroutingStrategyContext(
             pending,
