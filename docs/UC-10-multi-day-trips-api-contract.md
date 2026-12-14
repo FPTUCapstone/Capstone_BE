@@ -1,8 +1,7 @@
 # UC-10 multi-day trips: Backend API contract
 
-Status: **create and read (BE 2) on `feature/uc10-multi-day-trips-create-read`, in review; changing and accepting a day
-(BE 3) on `feature/uc10-multi-day-trips-edit-accept`, not yet reviewed. Neither is merged. Behind the flag
-`Trips__Enabled` (off by default).** Authority: `specs/UC-10-multi-day-trips-spec.md`. For Capstone_FE and Capstone_Mobile.
+Status: **create and read (BE 2) merged into `develop` (#327); changing and accepting a day (BE 3) on
+`feature/uc10-multi-day-trips-edit-accept`, in review. Behind the flag `Trips__Enabled` (off by default).** Authority: `specs/UC-10-multi-day-trips-spec.md`. For Capstone_FE and Capstone_Mobile.
 JSON is camelCase and enums are strings. Traveler role only.
 
 ## What changes for clients

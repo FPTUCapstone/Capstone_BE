@@ -1,6 +1,6 @@
 # UC-10 BE 3: tiến độ và bàn giao (14/12/2026)
 
-Nhánh `feature/uc10-multi-day-trips-edit-accept` (worktree `_wt/Capstone_BE_trips3`), tách từ `3423777f` của BE 2. **Chưa push, chưa mở PR.**
+Nhánh `feature/uc10-multi-day-trips-edit-accept` (worktree `_wt/Capstone_BE_trips3`), tách từ `3423777f` của BE 2. #327 (BE 2) đã merge ngày 14/12; PR BE 3 vào `develop`.
 Kế hoạch: `UC-10-multi-day-trips-pr3-edit-accept-plan.md`. Contract: `docs/UC-10-multi-day-trips-api-contract.md`.
 
 ## Đã làm
@@ -14,7 +14,7 @@ Task 1 → 8 của kế hoạch, gồm 4 lưu ý khi duyệt, và một lỗi do
 
 | Bộ test | Kết quả |
 | --- | --- |
-| Application | 8244 qua (trước bản sửa); phần lịch, chuyến, đổi lộ trình sau bản sửa: 558 qua |
+| Application | 8249/8249 trên `b4d541d4` (gồm bản sửa sau review) |
 | Infrastructure | 1513 qua, 5 bỏ qua |
 | CandidatePoolReplay | 13/13 |
 | API integration, toàn bộ | 2581 qua, 42 bỏ qua (trước bản sửa) |
@@ -40,7 +40,5 @@ Task 1 → 8 của kế hoạch, gồm 4 lưu ý khi duyệt, và một lỗi do
 
 ## Tiếp theo
 
-1. PR #327 (BE 2) được duyệt và merge. CI của nó đã xanh.
-2. Nếu #327 phải sửa theo review: merge phần sửa vào nhánh này, chạy lại test.
-3. Push và mở PR BE 3 vào `develop`.
-4. BE 4 (một nhóm du lịch cho cả chuyến), rồi Web, Mobile; hỏi trước khi bật `Trips__Enabled`.
+1. PR BE 3 được duyệt và merge.
+2. BE 4 (một nhóm du lịch cho cả chuyến), rồi Web, Mobile; hỏi trước khi bật `Trips__Enabled`.
