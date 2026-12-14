@@ -30,14 +30,14 @@ public sealed class GroupAvatarsController(
 {
     private const int MaxBytes = 2 * 1024 * 1024;
 
-    public sealed record UploadRequest(string? Base64);
+    public sealed record GroupAvatarUploadRequest(string? Base64);
 
     [HttpPut]
     [RequestSizeLimit(3 * 1024 * 1024)]
     public async Task<IActionResult> Upload(
         string kind,
         long groupId,
-        [FromBody] UploadRequest request,
+        [FromBody] GroupAvatarUploadRequest request,
         CancellationToken ct)
     {
         if (kind is not ("travel-groups" or "chat-groups")) return NotFound();
