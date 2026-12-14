@@ -78,6 +78,12 @@ public class SchedulingRequest : BaseEntity
     /// <summary>Places the system added to fill spare time and the Traveler removed; never added again.</summary>
     public string? FillDismissedPoiIdsJson { get; private set; }
 
+    /// <summary>
+    /// The Traveler answered the spare-time prompt (added places or said no), so it is not shown again on any device
+    /// until an edit frees time or the draft is regenerated.
+    /// </summary>
+    public bool FillPromptClosed { get; private set; }
+
     /// <summary>The trip this request plans a day of; null for a single-day itinerary.</summary>
     public long? TripId { get; private set; }
 
@@ -335,6 +341,10 @@ public class SchedulingRequest : BaseEntity
             FillDismissedPoiIdsJson = System.Text.Json.JsonSerializer.Serialize(merged);
         }
     }
+
+    public void CloseFillPrompt() => FillPromptClosed = true;
+
+    public void ReopenFillPrompt() => FillPromptClosed = false;
 
     public void CompleteGeneration(Guid ownerId, DateTimeOffset completedAtUtc)
     {

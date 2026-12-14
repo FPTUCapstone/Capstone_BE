@@ -10,6 +10,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Itineraries.Accept;
 using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
+using TripMate.Application.Features.Itineraries.FillPrompt;
 using TripMate.Application.Features.Itineraries.GetDetail;
 using TripMate.Application.Features.Itineraries.List;
 using TripMate.Application.Features.Itineraries.PreTripCheck;
@@ -239,6 +240,31 @@ public sealed class ItinerariesController(
                 indoorOnly),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    /// <summary>
+    /// UC-10 fill prompt: the traveler answered the spare-time prompt ("Add" or "No"), so <c>kind=Fill</c> offers no
+    /// place for this draft again, on any device, until an edit frees time or the draft is regenerated.
+    /// </summary>
+    [HttpPost("{itineraryId:long}/fill-prompt/close")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> CloseFillPrompt(
+        long itineraryId,
+        CancellationToken cancellationToken)
+    {
+        if (!currentUserService.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await Sender.Send(
+            new CloseFillPromptCommand(itineraryId, currentUserService.UserId.Value),
+            cancellationToken);
+        return result.IsSuccess ? NoContent() : HandleFailure(result);
     }
 
     [HttpPut("{itineraryId:long}/items")]

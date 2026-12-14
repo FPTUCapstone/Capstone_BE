@@ -106,6 +106,9 @@ public sealed class SchedulingRequestConfiguration
         builder.Property(request => request.FillDismissedPoiIdsJson)
             .HasColumnName("fill_dismissed_poi_ids_json")
             .IsRequired(false);
+        builder.Property(request => request.FillPromptClosed)
+            .HasColumnName("fill_prompt_closed")
+            .IsRequired();
         builder.Property(request => request.TripId)
             .HasColumnName("trip_id");
         builder.Property(request => request.DayNo)
