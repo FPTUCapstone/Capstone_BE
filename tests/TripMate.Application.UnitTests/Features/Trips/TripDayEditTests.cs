@@ -5,9 +5,12 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.Regenerate;
+using TripMate.Application.Features.Itineraries.Suggestions;
+using TripMate.Application.Features.PointsOfInterest.ExternalReviews;
 using TripMate.Application.Features.Trips.Common;
 using TripMate.Application.Features.Trips.Create;
 using TripMate.Application.Features.Trips.Get;
+using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -252,6 +255,87 @@ public sealed class TripDayEditTests
 
         replay.IsSuccess.Should().BeTrue(replay.ErrorMessage);
         replay.Value.ItineraryId.Should().Be(first.Value.ItineraryId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReplaceSuggestions_ForATripDay_SkipPlacesOfOtherDays(bool indoorOnly)
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var (days, free) = await TripWithFreePlacesAsync(harness, TripTestData.Command());
+        foreach (var poi in await harness.DbContext.PointsOfInterest.ToListAsync())
+        {
+            poi.ReviewIndoorOutdoor(IndoorOutdoorType.Indoor, TripTestData.Now);
+        }
+
+        await harness.DbContext.SaveChangesAsync();
+        var item = (await TripDays.CurrentAsync(harness.DbContext, days[0].RequestId)).Items
+            .Single(entry => entry.Kind == ItineraryItemKind.Visit);
+
+        var suggested = await SuggestAsync(harness, new GetItinerarySuggestionsQuery(
+            days[0].ItineraryId,
+            TripTestData.Command().TravelerUserId,
+            GetItinerarySuggestionsQuery.KindReplace,
+            null,
+            item.Id,
+            indoorOnly));
+
+        suggested.Should().BeEquivalentTo(free);
+    }
+
+    [Fact]
+    public async Task FoodSuggestions_ForATripDay_SkipTheRestaurantOfAnotherDay()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var restaurant = await TripTestData.SeedPoiAsync(
+            harness.DbContext, "Booked restaurant", latitude: 16.051m, category: PoiCategoryNames.FoodAndDrink);
+        await TripTestData.SeedPoiAsync(harness.DbContext, "Museum", latitude: 16.050m);
+        var days = await TripDays.CreateAsync(
+            harness, TripTestData.Command() with { MandatoryPoiIds = [restaurant.Id] });
+        var day = days.Single(entry => !entry.VisitIds.Contains(restaurant.Id));
+        var free = await TripTestData.SeedPoiAsync(
+            harness.DbContext, "Free restaurant", latitude: 16.052m, category: PoiCategoryNames.FoodAndDrink);
+        var item = (await TripDays.CurrentAsync(harness.DbContext, day.RequestId)).Items
+            .First(entry => entry.Kind == ItineraryItemKind.Visit);
+
+        var suggested = await SuggestAsync(harness, new GetItinerarySuggestionsQuery(
+            day.ItineraryId,
+            TripTestData.Command().TravelerUserId,
+            GetItinerarySuggestionsQuery.KindFood,
+            item.Id,
+            null));
+
+        suggested.Should().Equal(free.Id);
+    }
+
+    private static async Task<long[]> SuggestAsync(
+        CreateTripCommandHandlerTests.Harness harness,
+        GetItinerarySuggestionsQuery query)
+    {
+        var result = await new GetItinerarySuggestionsQueryHandler(
+            harness.DbContext,
+            TripDays.Access(harness.DbContext),
+            new ItineraryVersionService(harness.DbContext, harness.Routing),
+            new NoTripadvisor()).Handle(query, CancellationToken.None);
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        return result.Value.Items.Select(item => item.PoiId).ToArray();
+    }
+
+    private sealed class NoTripadvisor : ITripadvisorClient
+    {
+        public bool IsEnabled => false;
+
+        public Task<IReadOnlyDictionary<long, TripadvisorRating>> GetRatingsAsync(
+            IReadOnlyCollection<long> locationIds,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<long, TripadvisorRating>>(new Dictionary<long, TripadvisorRating>());
+
+        public Task<IReadOnlyList<ExternalReviewDto>> GetReviewsAsync(
+            long locationId,
+            int limit,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ExternalReviewDto>>([]);
     }
 
     private static Task<TripMate.Application.Common.Models.Result<ItineraryDetailResponse>> AdjustAsync(
