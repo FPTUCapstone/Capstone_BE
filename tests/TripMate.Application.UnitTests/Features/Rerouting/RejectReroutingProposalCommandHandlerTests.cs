@@ -170,5 +170,7 @@ public sealed class RejectReroutingProposalCommandHandlerTests
             Acquired.Add(mutationResourceId);
             return Task.CompletedTask;
         }
+
+        public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

@@ -929,6 +929,9 @@ internal sealed class NoOpItineraryMutationLock : IItineraryMutationLock
 {
     public Task AcquireAsync(long itineraryId, CancellationToken cancellationToken) =>
         Task.CompletedTask;
+
+    public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
 }
 
 internal sealed class NoOpAccountCredentialLock : IAccountCredentialLock

@@ -1753,6 +1753,8 @@ public sealed class ItineraryVersionServiceTests
             AcquiredResources.Add(itineraryId);
             return Task.CompletedTask;
         }
+
+        public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class FixedRouteDurationProvider : IRouteDurationProvider
