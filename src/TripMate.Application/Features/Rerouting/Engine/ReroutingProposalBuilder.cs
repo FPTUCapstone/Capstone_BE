@@ -7,8 +7,8 @@ using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Rerouting.Common;
 using TripMate.Application.Features.Rerouting.Engine.Strategies;
 using TripMate.Application.Features.Scheduling.Common;
-using TripMate.Application.Features.Trips.Common;
 using TripMate.Application.Features.TripAlerts.Common;
+using TripMate.Application.Features.Trips.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
