@@ -576,6 +576,16 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TripMate.Application.Features.Notifications.MarkRead.NotificationErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
 
+            TripMate.Application.Features.Trips.Common.TripErrorCodes.NotFound =>
+                StatusCodes.Status404NotFound,
+
+            TripMate.Application.Features.Trips.Common.TripErrorCodes.AccessDenied =>
+                StatusCodes.Status403Forbidden,
+
+            TripMate.Application.Features.Trips.Common.TripErrorCodes.LodgingUnavailable
+                or TripMate.Application.Features.Trips.Common.TripErrorCodes.PlaceUsedOnAnotherDay =>
+                StatusCodes.Status422UnprocessableEntity,
+
             SchedulingErrorCodes.IdempotencyKeyPayloadMismatch =>
                 StatusCodes.Status409Conflict,
 

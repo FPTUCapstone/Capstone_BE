@@ -22,6 +22,7 @@ using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.Diagnostics;
 using TripMate.Application.Features.Scheduling.Explanation;
 using TripMate.Application.Features.Scheduling.Personalization;
+using TripMate.Application.Features.Scheduling.Planning;
 using TripMate.Application.Features.Scheduling.Shadow;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
 using TripMate.Domain.Common;
@@ -602,33 +603,18 @@ public sealed class CreateSchedulingRequestCommandHandler(
         var isOvertimeDraft = false;
         try
         {
-            if (canonical.AllowShorterVisits)
-            {
-                input = await ShorterVisitFitter.ShortenChosenAsync(
-                    input,
-                    measuredRouteProvider,
-                    effectiveGenerationOptions,
-                    cancellationToken);
-            }
-
-            plan = await new ItineraryGenerationService(measuredRouteProvider, effectiveGenerationOptions)
-                .GenerateAsync(input, weightedInputs, cancellationToken);
-
-            // UC-10 draft overflow (5.1): chosen places that need more time than the window still give a draft
-            // that the traveler adjusts, up to midnight, instead of an error.
-            if (plan.IsFailure && plan.ErrorCode != SchedulingErrorCodes.GenerationTimedOut)
-            {
-                var overtime = await OvertimeDraft.TryPlanAsync(
-                    input,
-                    measuredRouteProvider,
-                    effectiveGenerationOptions,
-                    cancellationToken);
-                if (overtime is not null)
-                {
-                    isOvertimeDraft = true;
-                    plan = Result.Success(overtime.Plan);
-                }
-            }
+            var day = await DayPlanner.PlanAsync(
+                input,
+                canonical.AllowShorterVisits,
+                weightedInputs,
+                measuredRouteProvider,
+                effectiveGenerationOptions,
+                timeOfDayOptions ?? new TimeOfDayOptions(),
+                matrixCandidates,
+                cancellationToken);
+            plan = day.Plan;
+            input = day.Input;
+            isOvertimeDraft = day.IsOvertimeDraft;
         }
         catch (RouteDurationProviderException ex) when (
             canonical.TransportMode == TransportMode.PublicTransit
@@ -641,37 +627,29 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 UnsupportedPublicTransitMessage,
                 ranking);
         }
-        // An over-time draft keeps the order it was planned in: the time-of-day pass works inside the window.
-        if (plan.IsSuccess && !isOvertimeDraft)
-        {
-            // REVIEW2 D10 option A: reorder for the time of day when the trip stays at most a few minutes longer.
-            plan = Result.Success(await new TimeOfDayRefiner(
-                    measuredRouteProvider,
-                    effectiveGenerationOptions,
-                    timeOfDayOptions ?? new TimeOfDayOptions())
-                .RefineAsync(input, plan.Value, TimeOfDayTraitsFactory.From(matrixCandidates), cancellationToken));
 
-            if (effectiveGenerationOptions.Csp.Mode == ObjectiveMode.Lexicographic
-                && _shadowOptions.Enabled
-                && ShouldSampleShadow(requestId, _shadowOptions.SampleRate)
-                && _shadowRunner is not null)
-            {
-                var routePoints = new List<RoutePoint> { input.Start };
-                routePoints.AddRange(input.Candidates.Select(candidate => candidate.Location));
-                routePoints.Add(input.End);
-                var routeMatrix = await measuredRouteProvider.GetMatrixAsync(
-                    routePoints,
-                    input.TransportMode,
-                    cancellationToken);
-                _shadowRunner.Enqueue(new ShadowWorkItem(
-                    requestId,
-                    input,
-                    routeMatrix,
-                    effectiveGenerationOptions,
-                    travelerProfile,
-                    ranking.OutcomeCategory,
-                    plan.Value));
-            }
+        if (plan.IsSuccess
+            && !isOvertimeDraft
+            && effectiveGenerationOptions.Csp.Mode == ObjectiveMode.Lexicographic
+            && _shadowOptions.Enabled
+            && ShouldSampleShadow(requestId, _shadowOptions.SampleRate)
+            && _shadowRunner is not null)
+        {
+            var routePoints = new List<RoutePoint> { input.Start };
+            routePoints.AddRange(input.Candidates.Select(candidate => candidate.Location));
+            routePoints.Add(input.End);
+            var routeMatrix = await measuredRouteProvider.GetMatrixAsync(
+                routePoints,
+                input.TransportMode,
+                cancellationToken);
+            _shadowRunner.Enqueue(new ShadowWorkItem(
+                requestId,
+                input,
+                routeMatrix,
+                effectiveGenerationOptions,
+                travelerProfile,
+                ranking.OutcomeCategory,
+                plan.Value));
         }
 
         funnel.RecordStageDuration(

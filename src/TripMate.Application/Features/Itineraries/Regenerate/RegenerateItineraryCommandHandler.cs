@@ -40,7 +40,7 @@ public sealed class RegenerateItineraryCommandHandler(
         return await dbContext.ExecuteInSerializableTransactionAsync(
             async transactionCancellationToken =>
             {
-                await itineraryMutationLock.AcquireAsync(
+                await itineraryMutationLock.AcquireForAsync(
                     lockResource.Value,
                     transactionCancellationToken);
 
@@ -94,6 +94,20 @@ public sealed class RegenerateItineraryCommandHandler(
                         : Result.Failure<ItineraryDetailResponse>(
                             ItineraryErrorCodes.InvalidState,
                             "The previous itinerary operation has not completed.");
+                }
+
+                // UC-10 multi-day: a finished or cancelled day keeps what it holds. A new version would hand its
+                // places to the other days, and accepting the trip would bring the day back.
+                if (lockResource.Value.TripId is not null
+                    && (access.CurrentItinerary.Status is Itinerary.CompletedStatus or Itinerary.CancelledStatus
+                        || await ItineraryNavigationLock.IsRouteFinishedAsync(
+                            dbContext,
+                            access.SchedulingRequestId,
+                            transactionCancellationToken)))
+                {
+                    return Result.Failure<ItineraryDetailResponse>(
+                        ItineraryErrorCodes.InvalidState,
+                        "This day has already finished and can no longer be regenerated.");
                 }
 
                 if (!access.CurrentItinerary.SchedulingRequestId.HasValue)
@@ -153,7 +167,8 @@ public sealed class RegenerateItineraryCommandHandler(
             true,
             context.Request,
             context.EndPoi,
-            thumbnails: thumbnails));
+            thumbnails: thumbnails,
+            tripReturn: context.TripReturn));
     }
 
     private static Result<ItineraryDetailResponse> Failure(Result<ItineraryAccess> result) =>

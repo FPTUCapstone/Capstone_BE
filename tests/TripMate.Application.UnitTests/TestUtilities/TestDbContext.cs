@@ -219,6 +219,8 @@ public class TestDbContext(
 
     public DbSet<SchedulingRequest> SchedulingRequests => Set<SchedulingRequest>();
 
+    public DbSet<Trip> Trips => Set<Trip>();
+
     public DbSet<RecommendationBehaviorEvent> RecommendationBehaviorEvents =>
         Set<RecommendationBehaviorEvent>();
 

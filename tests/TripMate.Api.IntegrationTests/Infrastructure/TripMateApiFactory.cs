@@ -630,6 +630,7 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
     public DbSet<Itinerary> Itineraries => Set<Itinerary>();
     public DbSet<ItineraryItem> ItineraryItems => Set<ItineraryItem>();
     public DbSet<SchedulingRequest> SchedulingRequests => Set<SchedulingRequest>();
+    public DbSet<Trip> Trips => Set<Trip>();
     public DbSet<RecommendationBehaviorEvent> RecommendationBehaviorEvents =>
         Set<RecommendationBehaviorEvent>();
     public DbSet<PoiFavorite> PoiFavorites => Set<PoiFavorite>();
@@ -927,6 +928,9 @@ internal sealed class NoOpTourMediaCleanupOutboxStore : ITourMediaCleanupOutboxS
 internal sealed class NoOpItineraryMutationLock : IItineraryMutationLock
 {
     public Task AcquireAsync(long itineraryId, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
+    public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) =>
         Task.CompletedTask;
 }
 

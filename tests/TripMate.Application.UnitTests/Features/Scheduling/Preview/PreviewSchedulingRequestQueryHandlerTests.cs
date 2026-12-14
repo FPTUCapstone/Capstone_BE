@@ -21,6 +21,8 @@ namespace TripMate.Application.UnitTests.Features.Scheduling.Preview;
 /// The trip starts on Tuesday 2026-10-20 at 08:00 in Vietnam; the clock is a day earlier. The places are 90 minutes
 /// apart and 5 from the start and the end, the same roads as in <see cref="PlanFeasibilityAnalyzerTests"/>.
 /// </summary>
+// Creating a trip here records funnel metrics, which other classes of this collection count.
+[Collection("SchedulingFunnelTelemetry")]
 public sealed class PreviewSchedulingRequestQueryHandlerTests
 {
     private static readonly DateTimeOffset StartAt = new(2026, 10, 20, 8, 0, 0, TimeSpan.FromHours(7));

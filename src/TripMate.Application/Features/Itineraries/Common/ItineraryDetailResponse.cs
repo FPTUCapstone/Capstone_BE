@@ -24,7 +24,10 @@ public sealed record ItineraryDetailResponse(
     SchedulingProvenanceDto? Provenance = null,
     ItineraryBoundaryLegDto? InitialLeg = null,
     ItineraryBoundaryLegDto? ReturnLeg = null,
-    ItineraryOverflowDto? Overflow = null)
+    ItineraryOverflowDto? Overflow = null,
+    long? TripId = null,
+    int? DayNo = null,
+    int? DayCount = null)
 {
     public IReadOnlyList<GetDetail.ItineraryBookedServiceDto> BookedServices { get; init; } = [];
 }

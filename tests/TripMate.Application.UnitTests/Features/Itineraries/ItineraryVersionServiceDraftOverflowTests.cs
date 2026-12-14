@@ -552,6 +552,8 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
     private sealed class NoOpMutationLock : IItineraryMutationLock
     {
         public Task AcquireAsync(long mutationResourceId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private static ItineraryItem Visit(Itinerary itinerary, long poiId) =>

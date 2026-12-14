@@ -258,6 +258,8 @@ public interface IApplicationDbContext
 
     DbSet<SchedulingRequest> SchedulingRequests { get; }
 
+    DbSet<Trip> Trips => throw new NotSupportedException("Trips are unavailable in this context.");
+
     DbSet<RecommendationBehaviorEvent> RecommendationBehaviorEvents =>
         throw new NotSupportedException("Recommendation behavior events are unavailable in this context.");
 

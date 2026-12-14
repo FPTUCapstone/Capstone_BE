@@ -78,6 +78,13 @@ public class SchedulingRequest : BaseEntity
     /// <summary>Places the system added to fill spare time and the Traveler removed; never added again.</summary>
     public string? FillDismissedPoiIdsJson { get; private set; }
 
+    /// <summary>The trip this request plans a day of; null for a single-day itinerary.</summary>
+    public long? TripId { get; private set; }
+
+    public int? DayNo { get; private set; }
+
+    public Trip? Trip { get; private set; }
+
     public SchedulingRequestStatus Status { get; private set; }
 
     public DateTimeOffset RequestedAtUtc { get; private set; }
@@ -198,6 +205,24 @@ public class SchedulingRequest : BaseEntity
             Status = SchedulingRequestStatus.Pending,
             RequestedAtUtc = requestedAtUtc,
         };
+    }
+
+    public void AssignToTripDay(Trip trip, int dayNo)
+    {
+        ArgumentNullException.ThrowIfNull(trip);
+        if (trip.TravelerUserId != TravelerUserId)
+        {
+            throw new InvalidOperationException("A trip day belongs to the traveler of the trip.");
+        }
+
+        if (dayNo < 1 || dayNo > trip.DayCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(dayNo));
+        }
+
+        Trip = trip;
+        TripId = trip.Id > 0 ? trip.Id : null;
+        DayNo = dayNo;
     }
 
     private void MarkCompleted(DateTimeOffset completedAtUtc)
