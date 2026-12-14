@@ -8,7 +8,8 @@ public sealed record ListMyItinerariesQuery(
     long TravelerUserId,
     int Page,
     int PageSize,
-    string? Sort = null)
+    string? Sort = null,
+    bool GroupTrips = false)
     : IRequest<Result<ItinerarySummaryPage>>
 {
     public const int DefaultPageSize = 20;

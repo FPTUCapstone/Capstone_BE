@@ -153,7 +153,8 @@ public sealed class RegenerateItineraryCommandHandler(
             true,
             context.Request,
             context.EndPoi,
-            thumbnails: thumbnails));
+            thumbnails: thumbnails,
+            tripReturn: context.TripReturn));
     }
 
     private static Result<ItineraryDetailResponse> Failure(Result<ItineraryAccess> result) =>

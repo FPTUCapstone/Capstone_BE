@@ -232,6 +232,9 @@ public static class DependencyInjection
         services.AddScoped<IGroupLeaveLock, SqlServerGroupLeaveLock>();
         services.AddSingleton<IGroupInvitationCodeGenerator, RandomGroupInvitationCodeGenerator>();
         services.AddScoped<ISchedulingRequestLock, SqlServerSchedulingRequestLock>();
+        services.AddScoped<TripMate.Application.Features.Trips.Planning.TripPlanner>();
+        services.AddOptions<TripMate.Application.Features.Trips.Common.TripOptions>()
+            .Bind(configuration.GetSection(TripMate.Application.Features.Trips.Common.TripOptions.SectionName));
         services.AddScoped<ITripReviewContextReader, SqlServerTripReviewContextReader>();
         services.AddScoped<ITripReviewWriteLock, SqlServerTripReviewWriteLock>();
         services.AddSingleton<ITripReviewPersistenceErrorClassifier, SqlServerTripReviewPersistenceErrorClassifier>();
