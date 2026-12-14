@@ -1,4 +1,5 @@
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Domain.Constants;
 
 namespace TripMate.Application.Features.Trips.Planning;
 
@@ -9,6 +10,8 @@ internal static class SuggestionSplitter
     /// Day number to suggestion ids, in ranking order. A day without chosen places first gets one place open on
     /// it, so a small pool does not leave it empty. A day never holds more than
     /// <paramref name="maxCandidatesPerDay"/> places, chosen ones included.
+    /// A place goes first to a day still short of its even share of that place's diversity group, so every day
+    /// gets a mix: the daily diversity caps would leave a day of one kind mostly empty.
     /// </summary>
     public static IReadOnlyDictionary<int, IReadOnlyList<long>> Split(
         IReadOnlyList<TripDayFrame> days,
@@ -43,14 +46,28 @@ internal static class SuggestionSplitter
             }
         }
 
-        var evenShare = (pool.Length + days.Count - 1) / days.Count;
+        static string GroupOf(GenerationCandidate place) => PoiCategoryNames.GetDiversityGroup(place.CategoryName);
+
+        int EvenShare(int count) => (count + days.Count - 1) / days.Count;
+
+        var evenShare = EvenShare(pool.Length);
+        var groupShare = pool
+            .GroupBy(GroupOf, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => EvenShare(group.Count()), StringComparer.OrdinalIgnoreCase);
+        var poolById = pool.ToDictionary(place => place.Id);
+
+        bool HasGroupRoom(int dayNo, string group) =>
+            result[dayNo].Count(id => string.Equals(GroupOf(poolById[id]), group, StringComparison.OrdinalIgnoreCase))
+                < groupShare[group];
+
         foreach (var place in pool.Where(place => !used.Contains(place.Id)))
         {
             var open = days
                 .Where(day => HasRoom(day.DayNo) && TripGeography.IsOpenOn(place, day.Date))
                 .ToArray();
+            var group = GroupOf(place);
             var target = open
-                .Where(day => result[day.DayNo].Count < evenShare)
+                .Where(day => result[day.DayNo].Count < evenShare && HasGroupRoom(day.DayNo, group))
                 .OrderBy(day => centres.TryGetValue(day.DayNo, out var centre)
                     ? TripGeography.Kilometers(place.Location, centre)
                     : decimal.MaxValue)
