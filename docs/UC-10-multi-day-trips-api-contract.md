@@ -1,7 +1,8 @@
 # UC-10 multi-day trips: Backend API contract
 
-Status: **implemented on `feature/uc10-multi-day-trips-create-read`, in review, not merged, behind the flag `Trips__Enabled`
-(off by default).** Authority: `specs/UC-10-multi-day-trips-spec.md`. For Capstone_FE and Capstone_Mobile.
+Status: **create and read (BE 2) on `feature/uc10-multi-day-trips-create-read`, in review; changing and accepting a day
+(BE 3) on `feature/uc10-multi-day-trips-edit-accept`, not yet reviewed. Neither is merged. Behind the flag
+`Trips__Enabled` (off by default).** Authority: `specs/UC-10-multi-day-trips-spec.md`. For Capstone_FE and Capstone_Mobile.
 JSON is camelCase and enums are strings. Traveler role only.
 
 ## What changes for clients
@@ -16,8 +17,27 @@ JSON is camelCase and enums are strings. Traveler role only.
 Every day of a trip is a normal itinerary: view, edit, accept, regenerate and navigate it with the existing
 itinerary endpoints. Clients that ignore the new fields keep working. The single-day create API is unchanged.
 
-**Not available yet:** editing or regenerating one day does not exclude the places of the other days (BE 3), there is
-no accept-whole-trip (BE 3), and travel groups are per day (BE 4). Keep the flag off until BE 3 and BE 4 are done.
+**Not available yet:** travel groups are per day (BE 4). Keep the flag off until BE 3 and BE 4 are done.
+
+## Changing and accepting a day
+
+No new endpoint. These rules apply to itineraries with a `tripId`; single-day itineraries behave as before.
+
+- **No place twice in a trip.** Regenerate, suggestions (`Food`, `Replace`, indoor, `Fill`), added rest places and
+  rerouting proposals never offer a place another day holds. A cancelled day holds nothing. Before the last day,
+  suggestions also leave out the place the trip ends at; the traveler may still add it.
+- **Adding such a place** with `PUT /itineraries/{id}/items` returns `422` `trip.place_used_on_another_day` with
+  `poiId` and `dayNo` (the day that has it) in the problem document; with several, the first in the sent order.
+  Nothing is saved. A place the day already has can always be kept or reordered.
+- A stop the traveler skipped on a finished day still belongs to that day, so it cannot be added to another day.
+- **Removing a place the traveler chose** also removes it from the trip's chosen places, so it is not reported in
+  `unplacedPlaces`. A rerouting that drops one does not: it then shows as unplaced.
+- **Rerouting:** if another day took a proposed place after the proposal was made, accepting it returns the existing
+  `409` `rerouting.proposal_infeasible`.
+- **Accept:** `POST /itineraries/{id}/accept` accepts the whole trip. Every other day whose current version is a draft
+  becomes active too; active, completed and cancelled days are left as they are. If the called day is completed,
+  cancelled or already travelled, it returns `422` `itinerary.invalid_state` and no day changes. Clients should reload
+  the trip after accepting.
 
 ## Create a trip
 
@@ -99,7 +119,7 @@ budget is never below `0.01`, so once the trip budget is used up, later days onl
 - `lateMinutes > 0` means the day is an over-time draft: its chosen places need more than its hours.
 - `unplacedPlaces` are chosen places on no day, for example closed on every day of the trip.
 - Spare time is never filled automatically. As for a single day, `GET /itineraries/{id}/suggestions?kind=Fill` offers
-  places for it; until BE 3 it may offer a place that another day already uses.
+  places for it, never one that another day holds.
 
 ## Errors
 
@@ -115,6 +135,7 @@ The body is a problem document with `errorCode`; a failure of one day also has `
 | 409 | `planning.idempotency_key_payload_mismatch` | Same key, different body. |
 | 409 | `planning.generation_contended` | The database was busy. Retry with the same key. |
 | 422 | `trip.lodging_unavailable` | The lodging is missing, inactive, not a hotel, or also a chosen place. |
+| 422 | `trip.place_used_on_another_day` | Adding to a day a place another day holds. |
 | 422 | `planning.constraints_infeasible` | A chosen place cannot be used, the budget is too low, or a day has no place to visit. Nothing is saved; reduce the days or widen the radius. |
 | 429 | `planning.generation_rate_limited`, `planning.generation_cooldown` | With `Retry-After`. |
 | 503 | `planning.routing_provider_unavailable`, `planning.generation_temporarily_unavailable`, `planning.generation_timeout`, `planning.generation_rate_limiter_unavailable` | Retry with the same key. |
