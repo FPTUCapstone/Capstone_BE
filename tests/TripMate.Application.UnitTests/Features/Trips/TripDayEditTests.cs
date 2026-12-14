@@ -2,6 +2,7 @@ using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
 
+using TripMate.Application.Features.Itineraries.Accept;
 using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.Regenerate;
@@ -336,6 +337,160 @@ public sealed class TripDayEditTests
             int limit,
             CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<ExternalReviewDto>>([]);
+    }
+
+    [Fact]
+    public async Task Accept_OneDay_AcceptsEveryDraftDayOfTheTrip()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var days = await ThreeDaysAsync(harness);
+
+        var result = await AcceptAsync(harness, days[1].ItineraryId);
+
+        result.Value.ItineraryId.Should().Be(days[1].ItineraryId);
+        (await StatusesAsync(harness, days)).Should().AllBe(Itinerary.ActiveStatus);
+    }
+
+    [Fact]
+    public async Task Accept_AnAlreadyActiveDay_StillAcceptsTheDraftDays()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var days = await ThreeDaysAsync(harness);
+        await SetStatusAsync(harness, days[1].ItineraryId, Itinerary.ActiveStatus);
+
+        var result = await AcceptAsync(harness, days[1].ItineraryId);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        (await StatusesAsync(harness, days)).Should().AllBe(Itinerary.ActiveStatus);
+    }
+
+    [Fact]
+    public async Task Accept_SkipsCompletedAndCancelledSiblings_WithoutError()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var days = await ThreeDaysAsync(harness);
+        await SetStatusAsync(harness, days[0].ItineraryId, Itinerary.CompletedStatus);
+        await SetStatusAsync(harness, days[2].ItineraryId, Itinerary.CancelledStatus);
+
+        var result = await AcceptAsync(harness, days[1].ItineraryId);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        (await StatusesAsync(harness, days)).Should().Equal(
+            Itinerary.CompletedStatus, Itinerary.ActiveStatus, Itinerary.CancelledStatus);
+    }
+
+    [Fact]
+    public async Task Accept_ACancelledDay_FailsAndChangesNoDay()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var days = await ThreeDaysAsync(harness);
+        await SetStatusAsync(harness, days[1].ItineraryId, Itinerary.CancelledStatus);
+
+        var result = await AcceptAsync(harness, days[1].ItineraryId);
+
+        result.ErrorCode.Should().Be(ItineraryErrorCodes.InvalidState);
+        (await StatusesAsync(harness, days)).Should().Equal(
+            Itinerary.DraftStatus, Itinerary.CancelledStatus, Itinerary.DraftStatus);
+    }
+
+    [Fact]
+    public async Task Accept_ADayAlreadyWalked_FailsAndChangesNoDay()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var days = await ThreeDaysAsync(harness);
+        await SetStatusAsync(harness, days[0].ItineraryId, Itinerary.ActiveStatus);
+        await WalkAsync(harness, days[0]);
+
+        var result = await AcceptAsync(harness, days[0].ItineraryId);
+
+        result.ErrorCode.Should().Be(ItineraryErrorCodes.InvalidState);
+        (await StatusesAsync(harness, days)).Should().Equal(
+            Itinerary.ActiveStatus, Itinerary.DraftStatus, Itinerary.DraftStatus);
+    }
+
+    [Fact]
+    public async Task Accept_OnlyAcceptsTheCurrentVersionOfEachSibling()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var days = await ThreeDaysAsync(harness);
+        var free = await TripTestData.SeedPoiAsync(harness.DbContext, "Free place", latitude: 16.055m);
+        var adjusted = await AdjustAsync(harness, days[2].ItineraryId, [.. days[2].VisitIds, free.Id]);
+        adjusted.IsSuccess.Should().BeTrue(adjusted.ErrorMessage);
+
+        await AcceptAsync(harness, days[0].ItineraryId);
+
+        var versions = await harness.DbContext.Itineraries
+            .AsNoTracking()
+            .Where(item => item.SchedulingRequestId == days[2].RequestId)
+            .OrderBy(item => item.Version)
+            .Select(item => item.Status)
+            .ToArrayAsync();
+        versions.Should().Equal(Itinerary.DraftStatus, Itinerary.ActiveStatus);
+    }
+
+    private static async Task<TripDays.TripDay[]> ThreeDaysAsync(CreateTripCommandHandlerTests.Harness harness)
+    {
+        await harness.SeedAsync(3);
+        return await TripDays.CreateAsync(harness, TripTestData.Command(3));
+    }
+
+    private static Task<TripMate.Application.Common.Models.Result<ItineraryDetailResponse>> AcceptAsync(
+        CreateTripCommandHandlerTests.Harness harness,
+        long itineraryId) =>
+        new AcceptItineraryCommandHandler(
+            harness.DbContext,
+            TripDays.Access(harness.DbContext),
+            new TripDays.RecordingLock(),
+            harness.Clock).Handle(
+                new AcceptItineraryCommand(itineraryId, TripTestData.Command().TravelerUserId),
+                CancellationToken.None);
+
+    private static async Task<string[]> StatusesAsync(
+        CreateTripCommandHandlerTests.Harness harness,
+        TripDays.TripDay[] days)
+    {
+        var statuses = new List<string>(days.Length);
+        foreach (var day in days)
+        {
+            statuses.Add((await TripDays.CurrentAsync(harness.DbContext, day.RequestId)).Status);
+        }
+
+        return [.. statuses];
+    }
+
+    /// <summary>Navigates the day to its end; the itinerary itself stays Active, as in production.</summary>
+    private static async Task WalkAsync(CreateTripCommandHandlerTests.Harness harness, TripDays.TripDay day)
+    {
+        var items = (await TripDays.CurrentAsync(harness.DbContext, day.RequestId)).Items
+            .Where(item => item.Kind == ItineraryItemKind.Visit)
+            .OrderBy(item => item.SequenceNo)
+            .ToArray();
+        var startedAt = items[0].PlannedArrivalUtc!.Value;
+        var session = TripSession.Start(
+            day.ItineraryId,
+            day.ItineraryId,
+            TripTestData.Command().TravelerUserId,
+            Guid.NewGuid(),
+            startedAt,
+            startedAt.AddHours(12),
+            items.Select(item => TripSessionItem.Snapshot(
+                item.Id,
+                item.SequenceNo,
+                item.PointOfInterestId!.Value,
+                "Stop",
+                16.05m,
+                108.21m,
+                item.PlannedArrivalUtc!.Value,
+                item.PlannedDepartureUtc!.Value,
+                item.IsMandatory)).ToArray());
+        foreach (var item in items)
+        {
+            session.ReachItem(item.Id, startedAt.AddMinutes(5));
+        }
+
+        session.CompletionReason.Should().Be(TripSession.RouteFinishedReason);
+        harness.DbContext.TripSessions.Add(session);
+        await harness.DbContext.SaveChangesAsync();
     }
 
     private static Task<TripMate.Application.Common.Models.Result<ItineraryDetailResponse>> AdjustAsync(
