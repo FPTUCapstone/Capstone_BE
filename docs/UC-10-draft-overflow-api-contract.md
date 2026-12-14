@@ -11,6 +11,7 @@ Status: **implemented on `feature/phuctv-uc10-draft-overflow`, not merged.** Aut
 | `GET /api/v1/itineraries/{id}` (and every endpoint that returns the itinerary detail) | New `overflow` object; each item has `isStayCustom` and `addedByFill`. |
 | `PUT /api/v1/itineraries/{id}/items` | Each stop may carry `stayMinutes`. Edits may run until midnight (no 16-hour cap). Spare time after a time-freeing edit is filled with "New" places. |
 | `POST /api/v1/itineraries/{id}/accept` | Unchanged: a draft that returns late can be accepted. |
+| `POST /api/v1/itineraries/{id}/fill-prompt/close` | New, `204`: the traveler answered the spare-time prompt; `kind=Fill` offers nothing more until an edit frees time or the draft is regenerated. |
 | `GET /api/v1/points-of-interest/search` | `latitude` + `longitude` without `radiusKm` is allowed for everyone. |
 
 Clients that send none of the new fields keep working; the only visible difference is that an over-time create now
@@ -26,6 +27,10 @@ succeeds with a draft.
 
 It must be applied on Azure **before** the BE code deploys. Additive and rerunnable; existing rows get `0` / `NULL`.
 Rollback: `database/migrations/rollback/20261212_uc10_draft_overflow.sql` (roll the application back first).
+
+`database/migrations/20261214_uc10_fill_prompt_closed.sql` adds
+`planning.SchedulingRequests.fill_prompt_closed BIT NOT NULL DEFAULT 0` (the fill prompt was answered). Apply it before
+the BE code deploys; existing rows get `0`. Rollback: `database/migrations/rollback/20261214_uc10_fill_prompt_closed.sql`.
 
 ## Create: over-time draft
 
@@ -109,8 +114,11 @@ itinerary ends at least 60 minutes before `windowEndUtc` (`lateMinutes == 0`):
    planned; food stops do not count). When `paceStopCount >= paceStopLimit` the client says the day is already full for
    the pace before offering more places.
 4. Client prompts the traveler to confirm which suggested POIs to add, then calls `PUT /api/v1/itineraries/{id}/items`.
-   It asks **once per draft**: after the traveler adds places or declines, it asks again only after an edit that freed
-   time (a shorter stay, or removing a place of their own), never after adding suggested places.
+   It asks **once per draft**: after the traveler adds places or declines, the client calls
+   `POST /api/v1/itineraries/{id}/fill-prompt/close` (`204`, owner only). The answer is kept on the scheduling request
+   (`planning.SchedulingRequests.fill_prompt_closed`), so `kind=Fill` then returns no items (still `spareMinutes` and the
+   pace fields) on every device and tab. The backend opens the prompt again after an edit that freed time (a stay
+   shorter than before, or removing a place the traveler chose) and after `regenerate`, never after adding places.
 
 `PUT /api/v1/itineraries/{id}/items` keeps the source version's `provenance` when the places that were already there stay
 in the same order (places added or removed, stays changed); only a changed order is saved as `manual_order`.

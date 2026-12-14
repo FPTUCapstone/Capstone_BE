@@ -194,6 +194,16 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         CancellationToken cancellationToken)
     {
         var windowEndUtc = request.StartAtUtc.AddMinutes(request.AvailableMinutes);
+        var plainSpare = itinerary.ValidToUtc.HasValue
+            ? Math.Max(0, (int)Math.Floor((windowEndUtc - itinerary.ValidToUtc.Value).TotalMinutes))
+            : 0;
+
+        // UC-10 fill prompt: the traveler already answered the prompt for this draft, so no place is offered again.
+        if (request.FillPromptClosed)
+        {
+            return new ItinerarySuggestionsDto(itinerary.Id, query.Kind, request.SearchRadiusKm, [], plainSpare);
+        }
+
         SpareTimeFillSuggestions fill;
         try
         {
@@ -205,15 +215,12 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         }
         catch (RouteDurationProviderException)
         {
-            var fallbackSpare = itinerary.ValidToUtc.HasValue
-                ? Math.Max(0, (int)Math.Floor((windowEndUtc - itinerary.ValidToUtc.Value).TotalMinutes))
-                : 0;
             return new ItinerarySuggestionsDto(
                 itinerary.Id,
                 query.Kind,
                 request.SearchRadiusKm,
                 [],
-                fallbackSpare);
+                plainSpare);
         }
 
         if (fill.Candidates.Count == 0)

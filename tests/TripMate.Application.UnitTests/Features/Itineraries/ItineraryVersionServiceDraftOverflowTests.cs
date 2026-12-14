@@ -323,6 +323,92 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         museumItem.IsStayCustom.Should().BeTrue();
     }
 
+    // UC-10 fill prompt: "Add" or "No" closes the spare-time prompt for the whole draft; only an edit that frees time,
+    // or a regeneration, opens it again.
+    [Fact]
+    public async Task CreateAdjustedVersion_AShorterStay_ReopensTheFillPrompt()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum", visitMinutes: 120);
+        var request = await AddRequestAsync(dbContext, availableMinutes: 480);
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 120, false));
+        request.CloseFillPrompt();
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
+            .CreateAdjustedVersionAsync(
+                original,
+                request,
+                [new ItineraryStop(museum.Id, StayMinutes: 45)],
+                CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        request.FillPromptClosed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CreateAdjustedVersion_RemovingAChosenPlace_ReopensTheFillPrompt()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum");
+        var park = await AddPoiAsync(dbContext, "Nature", "Riverside Park", 16.0480m, 108.2070m);
+        var request = await AddRequestAsync(dbContext, availableMinutes: 480, mandatoryPoiIdsJson: $"[{museum.Id},{park.Id}]");
+        var original = Itinerary.CreateCspGenerated(
+            request, "Generated trip", request.StartAtUtc, request.StartAtUtc.AddMinutes(150), 1);
+        original.AddItem(ItineraryItem.CreateVisit(
+            1, museum.Id, request.StartAtUtc.AddMinutes(10), request.StartAtUtc.AddMinutes(70), true, 60_000m, "Chosen"));
+        original.AddItem(ItineraryItem.CreateVisit(
+            2, park.Id, request.StartAtUtc.AddMinutes(80), request.StartAtUtc.AddMinutes(140), true, 60_000m, "Chosen"));
+        dbContext.Itineraries.Add(original);
+        await dbContext.SaveChangesAsync();
+        request.CloseFillPrompt();
+        // The AdjustItems handler drops the removed place from the chosen list before the new version is built.
+        request.KeepOnlyMandatoryPois([museum.Id]);
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
+            .CreateAdjustedVersionAsync(original, request, [new ItineraryStop(museum.Id)], CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        request.FillPromptClosed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CreateAdjustedVersion_AddingAPlace_KeepsTheFillPromptClosed()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum");
+        var park = await AddPoiAsync(dbContext, "Nature", "Riverside Park", 16.0480m, 108.2070m);
+        var request = await AddRequestAsync(dbContext, availableMinutes: 480);
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false));
+        request.CloseFillPrompt();
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
+            .CreateAdjustedVersionAsync(
+                original,
+                request,
+                [new ItineraryStop(museum.Id), new ItineraryStop(park.Id)],
+                CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        request.FillPromptClosed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CreateRegeneratedVersion_ReopensTheFillPrompt()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum");
+        var request = await AddRequestAsync(dbContext, availableMinutes: 480, mandatoryPoiIdsJson: $"[{museum.Id}]");
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false));
+        _ = await AddPoiAsync(dbContext, "Nature", "Riverside Park", 16.0480m, 108.2070m);
+        request.CloseFillPrompt();
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
+            .CreateRegeneratedVersionAsync(original, request, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        request.FillPromptClosed.Should().BeFalse();
+    }
+
     // UC-10 draft overflow (D8, acceptance 7): a draft that still returns late can be accepted.
     [Fact]
     public async Task Accept_ADraftThatReturnsLate_Succeeds()

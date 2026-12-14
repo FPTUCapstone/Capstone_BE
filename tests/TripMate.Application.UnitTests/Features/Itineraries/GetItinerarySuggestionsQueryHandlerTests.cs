@@ -65,6 +65,48 @@ public sealed class GetItinerarySuggestionsQueryHandlerTests
         result.Value.PaceStopLimit.Should().Be(5);
     }
 
+    /// <summary>Once the traveler answered the spare-time prompt, no place is offered, on any device.</summary>
+    [Fact]
+    public async Task Handle_WithFillKind_WhenThePromptIsClosed_OffersNoPlaceButKeepsTheSpareTime()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var temple = await AddPoiAsync(dbContext, "Danh lam & Di sản", "Chùa Linh Ứng", StartLatitude, StartLongitude, 30);
+        _ = await AddPoiAsync(dbContext, "Thiên nhiên", "Công viên Biển Đông", 16.0477m, 108.2072m, 45);
+        var request = SchedulingRequest.Create(
+            42, Guid.NewGuid(), new string('a', SchedulingRequest.RequestHashLength), Now.AddHours(1),
+            "Asia/Ho_Chi_Minh", StartLatitude, StartLongitude, StartLatitude, StartLongitude, null, true, 300,
+            TransportMode.Motorbike, 10m, 800_000m, $"[{temple.Id}]", RestPreference.None, Now.AddHours(-12));
+        var ownerId = Guid.NewGuid();
+        request.ClaimGeneration(ownerId, Now.AddHours(-11), Now.AddHours(-12));
+        request.CompleteGeneration(ownerId, Now.AddHours(-12));
+        request.CloseFillPrompt();
+        dbContext.SchedulingRequests.Add(request);
+        await dbContext.SaveChangesAsync();
+
+        var draft = Itinerary.CreateCspGenerated(request, "Draft trip", request.StartAtUtc, request.StartAtUtc.AddMinutes(50), 1);
+        draft.AddItem(ItineraryItem.CreateVisit(1, temple.Id, request.StartAtUtc.AddMinutes(10), request.StartAtUtc.AddMinutes(40), true, null, "Chosen"));
+        dbContext.Itineraries.Add(draft);
+        await dbContext.SaveChangesAsync();
+
+        var handler = new GetItinerarySuggestionsQueryHandler(
+            dbContext,
+            new ItineraryAccessService(dbContext),
+            new ItineraryVersionService(
+                dbContext,
+                new FixedRouteDurationProvider(),
+                new SchedulingGenerationOptions { TransitionBufferMinutes = 0, FinalReturnBufferMinutes = 0 }),
+            new DisabledTripadvisorClient());
+
+        var result = await handler.Handle(
+            new GetItinerarySuggestionsQuery(draft.Id, request.TravelerUserId, GetItinerarySuggestionsQuery.KindFill, null, null),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.Value.Items.Should().BeEmpty();
+        result.Value.SpareMinutes.Should().Be(250);
+        result.Value.PaceStopCount.Should().Be(1);
+    }
+
     /// <summary>Food stops do not count toward the pace's places per day, the same rule the planner applies.</summary>
     [Fact]
     public async Task Handle_WithFillKind_CountsOnlySightseeingStopsTowardThePace()
