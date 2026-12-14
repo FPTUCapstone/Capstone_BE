@@ -258,13 +258,29 @@ public class TravelGroupsController(
             request.ItineraryId,
             request.GroupName,
             currentUserService.UserId.Value,
-            parsedIdempotencyKey);
+            parsedIdempotencyKey,
+            request.MemberUserIds);
 
         var result = await Sender.Send(command, cancellationToken);
+        if (result.IsFailure)
+        {
+            return HandleFailure(result);
+        }
 
-        return result.IsSuccess
-            ? StatusCode(StatusCodes.Status201Created, result.Value)
-            : HandleFailure(result);
+        try
+        {
+            var recipients = await Sender.Send(
+                new GetGroupChatRecipientsQuery(result.Value.GroupId),
+                cancellationToken);
+            await hubContext.Clients.Users(recipients).SendAsync(
+                "ConversationChanged", new { groupId = result.Value.GroupId }, cancellationToken);
+        }
+        catch (Exception)
+        {
+            logger.LogWarning("Travel group creation notification could not be delivered after persistence.");
+        }
+
+        return StatusCode(StatusCodes.Status201Created, result.Value);
     }
 
     [HttpPost("join")]

@@ -35,7 +35,7 @@ public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvide
             db.ChatGroupMessages.Where(m => m.GroupId == g.Id).OrderByDescending(m => m.Id).Select(m => m.Content).FirstOrDefault(),
             db.ChatGroupMessages.Where(m => m.GroupId == g.Id).OrderByDescending(m => m.Id).Select(m => (DateTimeOffset?)m.CreatedAtUtc).FirstOrDefault(),
             db.ChatGroupMessages.Count(m => m.GroupId == g.Id && m.SenderUserId != actor && m.Id >
-                g.Members.Where(member => member.UserId == actor).Select(member => member.ReadThroughMessageId).First()), g.IsClosed));
+                g.Members.Where(member => member.UserId == actor).Select(member => member.ReadThroughMessageId).First()), g.IsClosed, g.CreatedAtUtc, g.AvatarUrl));
 
     public async Task<Result<ChatGroupConversationDto>> Handle(CreateChatGroup r, CancellationToken ct)
     {
@@ -161,7 +161,7 @@ public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvide
             .OrderByDescending(m => m.UserId == group.HostUserId).ThenBy(m => m.UserId)
             .Select(m => new ChatGroupMemberDto(m.UserId, m.User.FullName, m.User.AvatarUrl, m.UserId == group.HostUserId,
                 !group.IsClosed && m.User.Status == AccountStatus.Active && m.UserId != group.HostUserId)).ToListAsync(ct);
-        return Result.Success(new ChatGroupMembersDto(group.Id, group.GroupName, members.Count, members, group.IsClosed));
+        return Result.Success(new ChatGroupMembersDto(group.Id, group.GroupName, members.Count, members, group.IsClosed, group.AvatarUrl));
     }
 
     public Task<Result<ChatGroupConversationDto>> Handle(RenameChatGroup r, CancellationToken ct) =>

@@ -75,7 +75,8 @@ public sealed class DirectChatHandlers(IApplicationDbContext db) :
             c.LowerUserId == actorId ? c.UpperUser.AvatarUrl : c.LowerUser.AvatarUrl,
             db.DirectMessages.Where(m => m.ConversationId == c.Id).OrderByDescending(m => m.Id).Select(m => m.Content).FirstOrDefault(),
             db.DirectMessages.Where(m => m.ConversationId == c.Id).OrderByDescending(m => m.Id).Select(m => (DateTimeOffset?)m.CreatedAtUtc).FirstOrDefault(),
-            db.DirectMessages.Count(m => m.ConversationId == c.Id && m.SenderUserId != actorId && m.Id > (c.LowerUserId == actorId ? c.LowerReadThroughMessageId : c.UpperReadThroughMessageId))));
+            db.DirectMessages.Count(m => m.ConversationId == c.Id && m.SenderUserId != actorId && m.Id > (c.LowerUserId == actorId ? c.LowerReadThroughMessageId : c.UpperReadThroughMessageId)),
+            c.CreatedAtUtc));
 
     public async Task<Result<DirectConversationPage>> Handle(ListDirectConversations r, CancellationToken ct)
     {

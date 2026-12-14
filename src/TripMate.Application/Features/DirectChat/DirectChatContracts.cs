@@ -14,7 +14,7 @@ public static class DirectChatErrors
 
 public sealed record DirectUserDto(long UserId, string DisplayName, string? AvatarUrl);
 public sealed record DirectConversationDto(long ConversationId, long OtherUserId, string DisplayName,
-    string? AvatarUrl, string? LastMessage, DateTimeOffset? LastMessageAtUtc, int UnreadCount);
+    string? AvatarUrl, string? LastMessage, DateTimeOffset? LastMessageAtUtc, int UnreadCount, DateTimeOffset? CreatedAtUtc = null);
 public sealed record DirectConversationPage(IReadOnlyList<DirectConversationDto> Items, long? NextBeforeConversationId);
 public sealed record DirectMessageDto(long MessageId, long ConversationId, long SenderUserId,
     string SenderName, string Content, DateTimeOffset CreatedAtUtc, string ClientMessageId, bool IsReadByOther);

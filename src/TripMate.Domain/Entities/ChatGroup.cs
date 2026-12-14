@@ -33,6 +33,22 @@ public sealed class ChatGroup : BaseEntity
             throw new ArgumentException("Only the host of an open group may set a valid name.");
         GroupName = name.Trim();
     }
+
+    public void SetAvatar(long actorId, string? avatarUrl)
+    {
+        if (IsClosed || !Members.Any(m => m.UserId == actorId))
+            throw new ArgumentException("Only an active member of an open group may update its avatar.");
+        if (string.IsNullOrWhiteSpace(avatarUrl))
+        {
+            AvatarUrl = null;
+            return;
+        }
+
+        var normalized = avatarUrl.Trim();
+        if (normalized.Length > 500)
+            throw new ArgumentException("A chat group avatar URL cannot exceed 500 characters.", nameof(avatarUrl));
+        AvatarUrl = normalized;
+    }
     public ChatGroupMember? RemoveMember(long actorId, long userId)
     {
         if (IsClosed || HostUserId != actorId || userId <= 0 || userId == actorId || userId == HostUserId)
@@ -73,6 +89,7 @@ public sealed class ChatGroup : BaseEntity
     }
     public string GroupName { get; private set; } = string.Empty;
     public string InitialGroupName { get; private set; } = string.Empty;
+    public string? AvatarUrl { get; private set; }
     public bool IsClosed { get; private set; }
     public long HostUserId { get; private set; }
     public long CreatedByUserId { get; private set; }

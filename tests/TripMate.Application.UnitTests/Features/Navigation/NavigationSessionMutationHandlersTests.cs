@@ -351,6 +351,34 @@ public sealed class NavigationSessionMutationHandlersTests
         logger.Messages.Should().ContainSingle(message => message.StartsWith("derived_behavior_signal_failed"));
     }
 
+    [Fact]
+    public async Task Reach_WhenScheduleDelayIncidentIsOpen_ResolvesIncidentImmediately()
+    {
+        await using var db = CreateDbContext();
+        var seed = await SeedAsync(db);
+        var session = await db.TripSessions.SingleAsync(s => s.Id == seed.SessionId);
+        var delayIncident = Incident.CreateTripAlert(
+            session,
+            Incident.ScheduleDelayType,
+            $"schedule-delay:{seed.ItemIds[0]}",
+            StartedAtUtc.AddMinutes(30),
+            affectedItineraryItemId: seed.ItemIds[0],
+            description: "Delayed stop");
+        db.Incidents.Add(delayIncident);
+        await db.SaveChangesAsync();
+
+        var reachTime = StartedAtUtc.AddHours(1);
+        var result = await new ReachNavigationItemCommandHandler(
+                db, new ItineraryAccessService(db), Clock(reachTime))
+            .Handle(
+                new ReachNavigationItemCommand(seed.SessionId, seed.ItemIds[0], TravelerId, null),
+                CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var saved = await db.Incidents.SingleAsync(i => i.Id == delayIncident.Id);
+        saved.ResolvedAtUtc.Should().Be(reachTime);
+    }
+
     /// <summary>Every save that would insert a behavior event fails, as a CHECK constraint would.</summary>
     private static void RejectBehaviorSignals(TestDbContext db) =>
         db.SaveChangesFailureFactory = () =>

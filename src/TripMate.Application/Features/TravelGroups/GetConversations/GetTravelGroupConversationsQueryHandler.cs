@@ -34,6 +34,8 @@ public sealed class GetTravelGroupConversationsQueryHandler(IApplicationDbContex
             {
                 group.Id,
                 group.Name,
+                group.AvatarUrl,
+                group.CreatedAtUtc,
                 group.ItineraryId,
                 group.Itinerary.Title,
                 group.Itinerary.SourceType,
@@ -63,7 +65,8 @@ public sealed class GetTravelGroupConversationsQueryHandler(IApplicationDbContex
         var items = rows.Take(request.Limit)
             .Select(row => new TravelGroupConversationResponse(
                 row.Id, row.Name, row.ItineraryId, row.Title, row.SourceType, row.HostUserId,
-                row.MemberCount, row.Status.ToString(), row.LastMessage, row.LastMessageAtUtc, row.UnreadCount))
+                row.MemberCount, row.Status.ToString(), row.LastMessage, row.LastMessageAtUtc, row.UnreadCount,
+                row.CreatedAtUtc, row.AvatarUrl))
             .ToList();
 
         return Result.Success(new GetTravelGroupConversationsResponse(

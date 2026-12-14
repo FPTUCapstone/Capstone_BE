@@ -6,6 +6,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.TravelGroups.Common;
 using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.TravelGroups.CreateTravelGroup;
 
@@ -62,6 +63,18 @@ public class CreateTravelGroupCommandHandler(
                 return Result.Success(ToResponse(previousRequest.TravelGroup));
             }
 
+            var candidateIds = (request.MemberUserIds ?? [])
+                .Where(id => id > 0 && id != request.HostUserId)
+                .Distinct()
+                .ToArray();
+
+            if (candidateIds.Length == 0 || candidateIds.Length > 50)
+            {
+                return Result.Failure<CreateTravelGroupResponse>(
+                    "TravelGroup.InvalidRequest",
+                    "Select between 1 and 50 friends to create a travel group.");
+            }
+
             // Step 1: Validate itinerary existence and ownership (BR-41).
             var itinerary = await dbContext.Itineraries.FirstOrDefaultAsync(
                 itinerary => itinerary.Id == request.ItineraryId,
@@ -72,6 +85,34 @@ public class CreateTravelGroupCommandHandler(
                 return Result.Failure<CreateTravelGroupResponse>(
                     TravelGroupErrorCodes.ItineraryNotFound,
                     "The specified itinerary does not exist or is inaccessible.");
+            }
+
+            var activeFriendIds = await dbContext.Users
+                .AsNoTracking()
+                .Where(u => candidateIds.Contains(u.Id) && u.Status == AccountStatus.Active)
+                .Select(u => u.Id)
+                .ToListAsync(transactionCancellationToken);
+
+            if (activeFriendIds.Count != candidateIds.Length)
+            {
+                return Result.Failure<CreateTravelGroupResponse>(
+                    "TravelGroup.InvalidFriend",
+                    "One or more selected users are not active.");
+            }
+
+            var acceptedFriendIds = await dbContext.Friendships
+                .AsNoTracking()
+                .Where(f => f.Status == Friendship.Accepted
+                    && ((f.LowerUserId == request.HostUserId && candidateIds.Contains(f.UpperUserId))
+                        || (f.UpperUserId == request.HostUserId && candidateIds.Contains(f.LowerUserId))))
+                .Select(f => f.LowerUserId == request.HostUserId ? f.UpperUserId : f.LowerUserId)
+                .ToListAsync(transactionCancellationToken);
+
+            if (acceptedFriendIds.Count != candidateIds.Length)
+            {
+                return Result.Failure<CreateTravelGroupResponse>(
+                    TravelGroupErrorCodes.ActiveMembershipRequired,
+                    "You can only invite accepted friends when creating a travel group.");
             }
 
             var now = dateTimeProvider.UtcNow;
@@ -85,6 +126,14 @@ public class CreateTravelGroupCommandHandler(
                 request.HostUserId,
                 now);
             travelGroup.AddMember(hostMember);
+            dbContext.TravelGroups.Add(travelGroup);
+            dbContext.GroupMembers.Add(hostMember);
+            foreach (var friendId in candidateIds)
+            {
+                var friendMember = GroupMember.CreateMember(travelGroup, friendId, now);
+                travelGroup.AddMember(friendMember);
+                dbContext.GroupMembers.Add(friendMember);
+            }
             var operation = TravelGroupCreationRequest.Create(
                 request.HostUserId,
                 request.IdempotencyKey,
@@ -92,8 +141,6 @@ public class CreateTravelGroupCommandHandler(
                 travelGroup.Name,
                 travelGroup,
                 now);
-            dbContext.TravelGroups.Add(travelGroup);
-            dbContext.GroupMembers.Add(hostMember);
             dbContext.TravelGroupCreationRequests.Add(operation);
             await dbContext.SaveChangesAsync(transactionCancellationToken);
 
@@ -107,5 +154,7 @@ public class CreateTravelGroupCommandHandler(
             travelGroup.Name ?? string.Empty,
             travelGroup.ItineraryId,
             travelGroup.HostUserId,
-            travelGroup.CreatedAtUtc);
+            travelGroup.CreatedAtUtc,
+            travelGroup.GroupMembers.Count(m => m.Status == GroupMemberStatus.Active),
+            travelGroup.AvatarUrl);
 }

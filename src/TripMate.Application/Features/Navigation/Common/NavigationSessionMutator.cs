@@ -5,6 +5,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.RecommendationFeedback.Derived;
+using TripMate.Application.Features.TripAlerts.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -116,6 +117,7 @@ internal sealed class NavigationSessionMutator(
         var progress = mutate(session, now);
         if (expired || progress == TripSessionProgressOutcome.Applied)
         {
+            await ResolveProgressAndEndedSessionIncidentsAsync(session, now, cancellationToken);
             dbContext.MarkTripSessionProgressForConcurrencyCheck(session);
             await dbContext.SaveChangesAsync(cancellationToken);
         }
@@ -153,6 +155,55 @@ internal sealed class NavigationSessionMutator(
                 expired),
             _ => throw new InvalidOperationException($"Unsupported navigation progress outcome '{progress}'."),
         };
+    }
+
+    private async Task ResolveProgressAndEndedSessionIncidentsAsync(
+        TripSession session,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var openIncidents = await dbContext.Incidents
+            .Where(incident => incident.SessionId == session.Id
+                && incident.ResolvedAtUtc == null
+                && incident.SourceKey != null)
+            .ToArrayAsync(cancellationToken);
+        if (openIncidents.Length == 0)
+        {
+            return;
+        }
+
+        var sessionEnded = session.EndedAtUtc.HasValue
+            || session.FsmState == TripSession.CompletedState
+            || session.ExpiresAtUtc <= now;
+        foreach (var incident in openIncidents)
+        {
+            var isOverstay = incident.SourceKey!.StartsWith(
+                TripAlertResponse.OverstaySourcePrefix,
+                StringComparison.Ordinal);
+            bool progressResolved;
+            if (isOverstay)
+            {
+                progressResolved = session.FsmState != TripSession.ExploringState
+                    || session.ExploringItemId != incident.AffectedItineraryItemId;
+            }
+            else
+            {
+                var item = incident.AffectedItineraryItemId.HasValue
+                    ? session.Items.SingleOrDefault(candidate =>
+                        candidate.ItineraryItemId == incident.AffectedItineraryItemId.Value)
+                    : null;
+                var reached = item?.ReachedAtUtc.HasValue == true;
+                var skipped = item?.SkippedAtUtc.HasValue == true
+                    && (incident.IncidentType != Incident.RouteDeviationType
+                        || item.SkippedAtUtc >= incident.DetectedAtUtc);
+                progressResolved = reached || skipped;
+            }
+
+            if (sessionEnded || progressResolved)
+            {
+                incident.Resolve(now);
+            }
+        }
     }
 
     private static MutationOutcome Success(TripSession session, string metricOutcome, bool expired) =>

@@ -69,7 +69,7 @@ public sealed class GroupCardEndpointTests
         var membersRoute = $"/api/v1/chat-groups/{chat.GroupId}/members";
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(membersRoute)).StatusCode);
         var members = await member.GetFromJsonAsync<JsonElement>(membersRoute);
-        Assert.Equal(new[] { "groupId", "groupName", "isClosed", "memberCount", "members" }, members.EnumerateObject().Select(p => p.Name).Order().ToArray());
+        Assert.Equal(new[] { "avatarUrl", "groupId", "groupName", "isClosed", "memberCount", "members" }, members.EnumerateObject().Select(p => p.Name).Order().ToArray());
         Assert.False(members.GetProperty("isClosed").GetBoolean());
         var first = members.GetProperty("members")[0];
         Assert.Equal(new[] { "avatarUrl", "canReceiveHost", "displayName", "isHost", "userId" }, first.EnumerateObject().Select(p => p.Name).Order().ToArray());

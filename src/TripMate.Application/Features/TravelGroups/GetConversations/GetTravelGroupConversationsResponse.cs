@@ -15,4 +15,6 @@ public sealed record TravelGroupConversationResponse(
     string Status,
     string? LastMessage,
     DateTimeOffset? LastMessageAtUtc,
-    int UnreadCount);
+    int UnreadCount,
+    DateTimeOffset? CreatedAtUtc = null,
+    string? AvatarUrl = null);

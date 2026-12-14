@@ -38,7 +38,7 @@ public sealed class CreateTravelGroupSqlServerTests
                 dateTimeProvider,
                 new SqlServerTravelGroupCreationLock(context));
             var result = await handler.Handle(
-                new CreateTravelGroupCommand(seed.ItineraryId, "Concurrent Group", seed.UserId, key),
+                new CreateTravelGroupCommand(seed.ItineraryId, "Concurrent Group", seed.UserId, key, [seed.FriendId]),
                 CancellationToken.None);
             result.IsSuccess.Should().BeTrue();
             return result.Value;
@@ -52,7 +52,7 @@ public sealed class CreateTravelGroupSqlServerTests
         results[0].GroupId.Should().Be(results[1].GroupId);
         await using var verificationContext = database.CreateDbContext();
         (await verificationContext.TravelGroups.CountAsync()).Should().Be(1);
-        (await verificationContext.GroupMembers.CountAsync()).Should().Be(1);
+        (await verificationContext.GroupMembers.CountAsync()).Should().Be(2);
         (await verificationContext.TravelGroupCreationRequests.CountAsync()).Should().Be(1);
     }
 
@@ -79,7 +79,8 @@ public sealed class CreateTravelGroupSqlServerTests
                     seed.ItineraryId,
                     "Rollback Group",
                     seed.UserId,
-                    Guid.NewGuid()),
+                    Guid.NewGuid(),
+                    [seed.FriendId]),
                 CancellationToken.None);
 
             await action.Should().ThrowAsync<DbUpdateException>();
@@ -109,7 +110,8 @@ public sealed class CreateTravelGroupSqlServerTests
                     seed.ItineraryId,
                     "Generated Foreign Keys",
                     seed.UserId,
-                    Guid.NewGuid()),
+                    Guid.NewGuid(),
+                    [seed.FriendId]),
                 CancellationToken.None);
 
             result.IsSuccess.Should().BeTrue();
@@ -117,11 +119,12 @@ public sealed class CreateTravelGroupSqlServerTests
 
         await using var verificationContext = database.CreateDbContext();
         var group = await verificationContext.TravelGroups.SingleAsync();
-        var member = await verificationContext.GroupMembers.SingleAsync();
+        var members = await verificationContext.GroupMembers.ToListAsync();
         var creationRequest = await verificationContext.TravelGroupCreationRequests.SingleAsync();
 
         group.Id.Should().BeGreaterThan(0);
-        member.GroupId.Should().Be(group.Id);
+        members.Should().HaveCount(2);
+        members.Should().OnlyContain(m => m.GroupId == group.Id);
         creationRequest.TravelGroupId.Should().Be(group.Id);
         (await verificationContext.GroupMembers.CountAsync(member => member.GroupId == 0))
             .Should().Be(0);
@@ -182,7 +185,7 @@ public sealed class CreateTravelGroupSqlServerTests
             """);
     }
 
-    private static async Task<(long UserId, long ItineraryId)> SeedAsync(
+    private static async Task<(long UserId, long FriendId, long ItineraryId)> SeedAsync(
         SqlServerTestDatabase database)
     {
         await using var context = database.CreateDbContext();
@@ -196,8 +199,21 @@ public sealed class CreateTravelGroupSqlServerTests
             CreatedAtUtc = now,
             UpdatedAtUtc = now
         };
-        context.Users.Add(user);
+        var friend = new User
+        {
+            Email = "concurrent-friend@example.com",
+            FullName = "Concurrent Friend",
+            Role = UserRole.Traveler,
+            Status = AccountStatus.Active,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        context.Users.AddRange(user, friend);
         await context.SaveChangesAsync();
+
+        var friendship = new Friendship(user.Id, friend.Id, now);
+        friendship.Apply(friend.Id, Friendship.Accept);
+        context.Friendships.Add(friendship);
 
         var itinerary = Itinerary.CreateManual(
             user.Id,
@@ -206,12 +222,12 @@ public sealed class CreateTravelGroupSqlServerTests
             now);
         context.Itineraries.Add(itinerary);
         await context.SaveChangesAsync();
-        return (user.Id, itinerary.Id);
+        return (user.Id, friend.Id, itinerary.Id);
     }
 
     private static async Task<long> SeedTravelGroupAsync(
         SqlServerTestDatabase database,
-        (long UserId, long ItineraryId) seed)
+        (long UserId, long FriendId, long ItineraryId) seed)
     {
         await using var context = database.CreateDbContext();
         var group = TravelGroup.Create(
