@@ -76,6 +76,11 @@ with a message without it.
 `@DryRun = 1` (the default) prints the counts and rolls back; set it to `0` to apply. Apply it after
 the four POI seeds above (`sqlcmd -I -f 65001`); a second run changes nothing.
 
+`20261212_seed_poi_visit_tips.sql` fills empty `visit_tips` of the 41 curated POIs with short,
+practical advice written for TripMate (best time, what to bring, getting around, how to order). No price
+or opening time is stated there. It needs `migrations/20261212_add_poi_visit_tips.sql`
+and changes nothing without it. Same `@DryRun` and fill-only rules as above; a second run changes nothing.
+
 `20261213_seed_poi_tripadvisor_links.sql` links 24 more of those POIs to their Tripadvisor listing
 (`tripadvisor_location_id` only), so the public review block shows for 35 of the 41 POIs. Ids come from
 the public listing URL (`-d<number>-`), checked by name and address; the header lists the POIs left
