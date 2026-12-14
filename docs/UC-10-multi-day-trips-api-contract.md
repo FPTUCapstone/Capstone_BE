@@ -34,6 +34,8 @@ No new endpoint. These rules apply to itineraries with a `tripId`; single-day it
   `unplacedPlaces`. A rerouting that drops one does not: it then shows as unplaced.
 - **Rerouting:** if another day took a proposed place after the proposal was made, accepting it returns the existing
   `409` `rerouting.proposal_infeasible`.
+- **Regenerate** on a trip day that is completed, cancelled or already travelled returns `422`
+  `itinerary.invalid_state`: a new version would free its places for other days.
 - **Accept:** `POST /itineraries/{id}/accept` accepts the whole trip. Every other day whose current version is a draft
   becomes active too; active, completed and cancelled days are left as they are. If the called day is completed,
   cancelled or already travelled, it returns `422` `itinerary.invalid_state` and no day changes. Clients should reload

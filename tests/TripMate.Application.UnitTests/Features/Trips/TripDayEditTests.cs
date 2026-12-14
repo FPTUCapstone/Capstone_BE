@@ -459,7 +459,10 @@ public sealed class TripDayEditTests
     }
 
     /// <summary>Navigates the day to its end; the itinerary itself stays Active, as in production.</summary>
-    private static async Task WalkAsync(CreateTripCommandHandlerTests.Harness harness, TripDays.TripDay day)
+    private static async Task WalkAsync(
+        CreateTripCommandHandlerTests.Harness harness,
+        TripDays.TripDay day,
+        bool skip = false)
     {
         var items = (await TripDays.CurrentAsync(harness.DbContext, day.RequestId)).Items
             .Where(item => item.Kind == ItineraryItemKind.Visit)
@@ -485,12 +488,87 @@ public sealed class TripDayEditTests
                 item.IsMandatory)).ToArray());
         foreach (var item in items)
         {
-            session.ReachItem(item.Id, startedAt.AddMinutes(5));
+            if (skip)
+            {
+                session.SkipItem(item.Id, startedAt.AddMinutes(5));
+            }
+            else
+            {
+                session.ReachItem(item.Id, startedAt.AddMinutes(5));
+            }
         }
 
-        session.CompletionReason.Should().Be(TripSession.RouteFinishedReason);
+        // A route with a skipped stop never finishes by itself; the traveler ends it.
+        if (skip)
+        {
+            session.Finish(startedAt.AddMinutes(10));
+        }
+
+        session.CompletionReason.Should().Be(
+            skip ? TripSession.TravelerStoppedReason : TripSession.RouteFinishedReason);
         harness.DbContext.TripSessions.Add(session);
         await harness.DbContext.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Regenerate_AWalkedTripDay_IsRejected()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var (days, _) = await TripWithFreePlacesAsync(harness, TripTestData.Command());
+        await SetStatusAsync(harness, days[0].ItineraryId, Itinerary.ActiveStatus);
+        await WalkAsync(harness, days[0]);
+
+        var result = await RegenerateAsync(harness, days[0].ItineraryId);
+
+        result.ErrorCode.Should().Be(ItineraryErrorCodes.InvalidState);
+        (await CurrentVisitsAsync(harness, days[0])).Should().Equal(days[0].VisitIds);
+    }
+
+    [Theory]
+    [InlineData(Itinerary.CompletedStatus)]
+    [InlineData(Itinerary.CancelledStatus)]
+    public async Task Regenerate_AFinishedOrCancelledTripDay_IsRejected(string status)
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var (days, _) = await TripWithFreePlacesAsync(harness, TripTestData.Command());
+        await SetStatusAsync(harness, days[0].ItineraryId, status);
+
+        var result = await RegenerateAsync(harness, days[0].ItineraryId);
+
+        result.ErrorCode.Should().Be(ItineraryErrorCodes.InvalidState);
+        (await CurrentVisitsAsync(harness, days[0])).Should().Equal(days[0].VisitIds);
+    }
+
+    [Fact]
+    public async Task Regenerate_ReplayedKey_AfterTheDayWasWalked_ReturnsTheSavedVersion()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        var (days, _) = await TripWithFreePlacesAsync(harness, TripTestData.Command());
+        var key = Guid.NewGuid();
+        var first = await RegenerateAsync(harness, days[0].ItineraryId, key: key);
+        first.IsSuccess.Should().BeTrue(first.ErrorMessage);
+        await SetStatusAsync(harness, first.Value.ItineraryId, Itinerary.ActiveStatus);
+        await WalkAsync(harness, days[0] with { ItineraryId = first.Value.ItineraryId });
+
+        var replay = await RegenerateAsync(harness, days[0].ItineraryId, key: key);
+
+        replay.IsSuccess.Should().BeTrue(replay.ErrorMessage);
+        replay.Value.ItineraryId.Should().Be(first.Value.ItineraryId);
+    }
+
+    [Fact]
+    public async Task Adjust_AddingAStopSkippedOnAnotherDay_IsRejected()
+    {
+        await using var harness = new CreateTripCommandHandlerTests.Harness();
+        await harness.SeedAsync(2);
+        var days = await TripDays.CreateAsync(harness, TripTestData.Command());
+        await SetStatusAsync(harness, days[0].ItineraryId, Itinerary.ActiveStatus);
+        await WalkAsync(harness, days[0], skip: true);
+        var skipped = days[0].VisitIds.Single();
+
+        var result = await AdjustAsync(harness, days[1].ItineraryId, [.. days[1].VisitIds, skipped]);
+
+        result.ErrorCode.Should().Be(TripErrorCodes.PlaceUsedOnAnotherDay);
     }
 
     private static Task<TripMate.Application.Common.Models.Result<ItineraryDetailResponse>> AdjustAsync(
@@ -548,13 +626,15 @@ public sealed class TripDayEditTests
     private static Task<TripMate.Application.Common.Models.Result<ItineraryDetailResponse>> RegenerateAsync(
         CreateTripCommandHandlerTests.Harness harness,
         long itineraryId,
-        IItineraryMutationLock? mutationLock = null) =>
+        IItineraryMutationLock? mutationLock = null,
+        Guid? key = null) =>
         new RegenerateItineraryCommandHandler(
             harness.DbContext,
             TripDays.Access(harness.DbContext),
             new ItineraryVersionService(harness.DbContext, harness.Routing),
             mutationLock ?? new TripDays.RecordingLock(),
             harness.Clock).Handle(
-                new RegenerateItineraryCommand(itineraryId, TripTestData.Command().TravelerUserId, Guid.NewGuid()),
+                new RegenerateItineraryCommand(
+                    itineraryId, TripTestData.Command().TravelerUserId, key ?? Guid.NewGuid()),
                 CancellationToken.None);
 }
