@@ -6,7 +6,8 @@ public sealed record GetTravelGroupMembersResponse(
     long ItineraryId,
     int MemberCount,
     IReadOnlyList<TravelGroupMemberResponse> Members,
-    string? AvatarUrl = null);
+    string? AvatarUrl = null,
+    long? TripId = null);
 
 public sealed record TravelGroupMemberResponse(
     long MemberId,

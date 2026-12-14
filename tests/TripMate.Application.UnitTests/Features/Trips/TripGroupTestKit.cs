@@ -20,11 +20,12 @@ internal static class TripGroupTestKit
 
     public static async Task<TripDays.TripDay[]> CreateTripAsync(
         CreateTripCommandHandlerTests.Harness harness,
-        int days = 2)
+        int days = 2,
+        string? title = null)
     {
         await harness.SeedAsync(days * 6);
         await SeedPeopleAsync(harness.DbContext);
-        return await TripDays.CreateAsync(harness, TripTestData.Command(days));
+        return await TripDays.CreateAsync(harness, TripTestData.Command(days) with { Title = title });
     }
 
     public static async Task SeedPeopleAsync(TestDbContext dbContext)
