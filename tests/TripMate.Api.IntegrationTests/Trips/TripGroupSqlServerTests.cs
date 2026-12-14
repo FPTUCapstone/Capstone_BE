@@ -1,12 +1,20 @@
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using TripMate.Api.IntegrationTests.Infrastructure;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Admin.ActiveTrips.GetDetails;
+using TripMate.Application.Features.Admin.ActiveTrips.GetList;
+using TripMate.Application.Features.Itineraries.Common;
+using TripMate.Application.Features.Itineraries.List;
 using TripMate.Application.Features.TravelGroups.Common;
 using TripMate.Application.Features.TravelGroups.CreateTravelGroup;
+using TripMate.Application.Features.TravelGroups.GetConversations;
+using TripMate.Application.Features.TravelGroups.GetMembers;
+using TripMate.Application.Features.Trips.Get;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 using TripMate.Infrastructure.Persistence;
@@ -45,6 +53,64 @@ public sealed class TripGroupSqlServerTests
                 SELECT 0;
                 """);
         }
+    }
+
+    /// <summary>The queries that widen a group to its trip have to translate to SQL, not only run in memory.</summary>
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task ReadModels_ShowTheTripGroupOnEveryDay()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var ownerId = await InsertTravelerAsync(database, "owner");
+        var friendId = await InsertTravelerAsync(database, "friend");
+        var itineraryIds = await SeedTripAsync(database, ownerId, friendId);
+        var created = await CreateGroupAsync(database, itineraryIds[0], ownerId, friendId, new Meeting(1));
+        created.IsSuccess.Should().BeTrue(created.ErrorMessage);
+        var tripId = created.Value.TripId!.Value;
+        var staffId = await database.ExecuteScalarAsync<long>("""
+            INSERT dbo.Users(role, email, full_name) VALUES ('Staff', N'staff@example.com', N'Staff');
+            SELECT CONVERT(BIGINT, SCOPE_IDENTITY());
+            """);
+        var sessionId = await database.ExecuteScalarAsync<long>($"""
+            INSERT trip.TripSessions(
+                itinerary_id, requested_itinerary_id, traveler_user_id, start_idempotency_key,
+                fsm_state, started_at, expires_at)
+            VALUES ({itineraryIds[1]}, {itineraryIds[1]}, {ownerId}, NEWID(),
+                'Navigating', '2026-12-20T00:00:00', '2026-12-21T00:00:00');
+            SELECT CONVERT(BIGINT, SCOPE_IDENTITY());
+            """);
+        await using var context = database.CreateDbContext();
+        var clock = new FixedClock();
+        var staff = new Staff(staffId);
+
+        var opened = await new ItineraryAccessService(context)
+            .ResolveCurrentAsync(itineraryIds[1], friendId, false, CancellationToken.None);
+        var days = await new ListMyItinerariesQueryHandler(context, clock)
+            .Handle(new ListMyItinerariesQuery(friendId, 1, 20), CancellationToken.None);
+        var trips = await new ListMyItinerariesQueryHandler(context, clock)
+            .Handle(new ListMyItinerariesQuery(friendId, 1, 20, GroupTrips: true), CancellationToken.None);
+        var trip = await new GetTripQueryHandler(context)
+            .Handle(new GetTripQuery(tripId, friendId), CancellationToken.None);
+        var conversations = await new GetTravelGroupConversationsQueryHandler(context)
+            .Handle(new GetTravelGroupConversationsQuery(friendId), CancellationToken.None);
+        var members = await new GetTravelGroupMembersQueryHandler(
+                context, NullLogger<GetTravelGroupMembersQueryHandler>.Instance)
+            .Handle(new GetTravelGroupMembersQuery(created.Value.GroupId, friendId), CancellationToken.None);
+        var active = await new GetActiveTripsQueryHandler(context, staff, clock)
+            .Handle(new GetActiveTripsQuery(Keyword: "Nhóm"), CancellationToken.None);
+        var detail = await new GetActiveTripDetailsQueryHandler(context, staff, clock)
+            .Handle(new GetActiveTripDetailsQuery(sessionId), CancellationToken.None);
+
+        opened.IsSuccess.Should().BeTrue(opened.ErrorMessage);
+        opened.Value.CanManage.Should().BeFalse();
+        days.Value.Items.Select(item => item.ItineraryId).Should().BeEquivalentTo(itineraryIds);
+        trips.Value.Items.Should().ContainSingle();
+        trip.Value.IsOwner.Should().BeFalse();
+        conversations.Value.Items.Should().ContainSingle().Which.TripId.Should().Be(tripId);
+        members.Value.TripId.Should().Be(tripId);
+        active.Value.Summary.TravelersOnTrip.Should().Be(2);
+        active.Value.Items.Should().ContainSingle().Which.Members.Should().Be(2);
+        detail.Value.Members.Should().Be(2);
     }
 
     private static Task<long> InsertTravelerAsync(SqlServerTestDatabase database, string name) =>
@@ -132,6 +198,13 @@ public sealed class TripGroupSqlServerTests
 
         public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) =>
             inner.AcquireTripAsync(tripId, cancellationToken);
+    }
+
+    private sealed record Staff(long Id) : ICurrentUserService
+    {
+        public long? UserId => Id;
+
+        public string? Role => "Staff";
     }
 
     private sealed class FixedClock : IDateTimeProvider
