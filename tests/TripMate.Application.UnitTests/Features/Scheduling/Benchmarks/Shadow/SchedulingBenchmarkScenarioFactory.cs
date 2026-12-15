@@ -323,7 +323,7 @@ public static class SchedulingBenchmarkScenarioFactory
         PhotoQualityWeight = 0.125m
     };
 
-    private static RouteDurationMatrix CreateMatrix(IReadOnlyList<RoutePoint> points)
+    internal static RouteDurationMatrix CreateMatrix(IReadOnlyList<RoutePoint> points)
     {
         var minutes = new int[points.Count, points.Count];
         var meters = new int[points.Count, points.Count];
