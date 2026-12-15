@@ -216,6 +216,34 @@ public sealed class GetItineraryDetailQueryHandlerTests
         response.Items.Single().Address.Should().Be("02 2 Tháng 9, Hải Châu");
     }
 
+    // UC-10 phase 2 (AC-A2.4): "shortened" compares the stay with the catalog duration (60 here), never with the
+    // paced one, and a stay the traveler typed is never reported as shortened.
+    [Theory]
+    [InlineData(70, false, false)]
+    [InlineData(65, false, false)]
+    [InlineData(60, false, false)]
+    [InlineData(55, false, true)]
+    [InlineData(45, true, false)]
+    public async Task ToResponse_IsDurationCompressed_UsesTheCatalogDuration(int stayMinutes, bool custom, bool expectedCompressed)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = PointOfInterest.Create(
+            PoiCategory.Create("Museum", null), "Cham Museum", 16.06m, 108.22m, 1, StartAtUtc, averageVisitDurationMinutes: 60);
+        dbContext.PointsOfInterest.Add(museum);
+        await dbContext.SaveChangesAsync();
+        var itinerary = Itinerary.CreateManual(1, "Paced", Itinerary.ActiveStatus, StartAtUtc);
+        var item = ItineraryItem.CreateVisit(
+            1, museum.Id, StartAtUtc, StartAtUtc.AddMinutes(stayMinutes), false, 60000m, null);
+        item.MarkOrigin(isStayCustom: custom, addedByFill: false);
+        itinerary.AddItem(item);
+        dbContext.Itineraries.Add(itinerary);
+        await dbContext.SaveChangesAsync();
+
+        var response = GetItineraryDetailQueryHandler.ToResponse(itinerary, true, 1);
+
+        response.Items.Single().IsDurationCompressed.Should().Be(expectedCompressed);
+    }
+
     private static SchedulingRequest CreateRequest(
         TransportMode transportMode,
         long? endPoiId,

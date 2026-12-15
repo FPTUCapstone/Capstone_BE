@@ -61,7 +61,7 @@ public sealed class ItineraryVersionServiceVisitDurationTests
         var museum = await AddPoiAsync(dbContext, "Cham Museum");
         var park = await AddPoiAsync(dbContext, "Riverside Park", 16.0480m, 108.2070m);
         var request = await AddRequestAsync(dbContext, 480, $"[{museum.Id}]");
-        var source = await AddItineraryAsync(dbContext, request, (museum.Id, 60));
+        var source = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false));
 
         var regenerated = await Service(dbContext).CreateRegeneratedVersionAsync(source, request, CancellationToken.None);
 
@@ -79,7 +79,7 @@ public sealed class ItineraryVersionServiceVisitDurationTests
         var museum = await AddPoiAsync(dbContext, "Cham Museum");
         var park = await AddPoiAsync(dbContext, "Riverside Park", 16.0480m, 108.2070m);
         var request = await AddRequestAsync(dbContext, 480, $"[{museum.Id}]");
-        var source = await AddItineraryAsync(dbContext, request, (museum.Id, 60));
+        var source = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false));
 
         var regenerated = await Service(dbContext).CreateRegeneratedVersionAsync(source, request, CancellationToken.None);
 
@@ -96,7 +96,7 @@ public sealed class ItineraryVersionServiceVisitDurationTests
         var museum = await AddPoiAsync(dbContext, "Cham Museum");
         var bridge = await AddPoiAsync(dbContext, "Dragon Bridge", 16.0480m, 108.2070m);
         var request = await AddRequestAsync(dbContext, 480, $"[{museum.Id}]");
-        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60));
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false));
 
         var adjusted = await Service(dbContext).CreateAdjustedVersionAsync(
             original,
@@ -167,7 +167,7 @@ public sealed class ItineraryVersionServiceVisitDurationTests
         var museum = await AddPoiAsync(dbContext, "Cham Museum");
         var nearby = await AddPoiAsync(dbContext, "Riverside Park", 16.0480m, 108.2070m, "Nature");
         var request = await AddRequestAsync(dbContext, 300);
-        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 240));
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 240, false));
         var service = Service(dbContext);
         var adjusted = await service.CreateAdjustedVersionAsync(
             original,
@@ -185,6 +185,143 @@ public sealed class ItineraryVersionServiceVisitDurationTests
 
         suggestions.Candidates.Select(candidate => candidate.Poi.Id).Should().Equal(nearby.Id);
         suggestions.Candidates[0].StayDurationMinutes.Should().Be(70);
+    }
+
+    // AC-A2.2: minutes the traveler typed win over the policy on every path, and survive a pace change.
+    [Fact]
+    public async Task Regenerate_CustomStay_WinsOverThePolicy_EvenForAMandatoryPlace()
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SaveProfileAsync(dbContext, TravelerPace.Relaxed);
+        var museum = await AddPoiAsync(dbContext, "Cham Museum");
+        var park = await AddPoiAsync(dbContext, "Riverside Park", 16.0480m, 108.2070m);
+        var request = await AddRequestAsync(dbContext, 480, $"[{museum.Id}]");
+        var source = await AddItineraryAsync(dbContext, request, (museum.Id, 45, true));
+
+        var regenerated = await Service(dbContext).CreateRegeneratedVersionAsync(source, request, CancellationToken.None);
+
+        regenerated.IsSuccess.Should().BeTrue(regenerated.ErrorMessage);
+        Minutes(regenerated.Value, museum.Id).Should().Be(45);
+        Minutes(regenerated.Value, park.Id).Should().Be(70);
+    }
+
+    [Fact]
+    public async Task Adjust_CustomStay_WinsOverThePolicy_AndTheOtherPlaceStillScales()
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SaveProfileAsync(dbContext, TravelerPace.Relaxed);
+        var museum = await AddPoiAsync(dbContext, "Cham Museum");
+        var park = await AddPoiAsync(dbContext, "Riverside Park", 16.0480m, 108.2070m);
+        var request = await AddRequestAsync(dbContext, 480, $"[{museum.Id}]");
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false), (park.Id, 60, false));
+
+        var adjusted = await Service(dbContext).CreateAdjustedVersionAsync(
+            original,
+            request,
+            [new ItineraryStop(museum.Id, StayMinutes: 45), new ItineraryStop(park.Id)],
+            CancellationToken.None);
+
+        adjusted.IsSuccess.Should().BeTrue(adjusted.ErrorMessage);
+        Minutes(adjusted.Value, museum.Id).Should().Be(45);
+        Minutes(adjusted.Value, park.Id).Should().Be(70);
+    }
+
+    [Fact]
+    public async Task Regenerate_CustomStay_SurvivesAPaceChange()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = await AddPoiAsync(dbContext, "Cham Museum");
+        var park = await AddPoiAsync(dbContext, "Riverside Park", 16.0480m, 108.2070m);
+        var request = await AddRequestAsync(dbContext, 480, $"[{museum.Id}]");
+        var source = await AddItineraryAsync(dbContext, request, (museum.Id, 45, true));
+        var service = Service(dbContext);
+        var moderate = TravelerProfile.CreateEmpty(42, Now);
+        moderate.ReplacePreferences(null, null, TravelerPace.Moderate, null, null, Now);
+        dbContext.TravelerProfiles.Add(moderate);
+        await dbContext.SaveChangesAsync();
+
+        var before = await service.CreateRegeneratedVersionAsync(source, request, CancellationToken.None);
+        moderate.ReplacePreferences(null, null, TravelerPace.Relaxed, null, null, Now);
+        await dbContext.SaveChangesAsync();
+        var after = await service.CreateRegeneratedVersionAsync(source, request, CancellationToken.None);
+
+        before.IsSuccess.Should().BeTrue(before.ErrorMessage);
+        after.IsSuccess.Should().BeTrue(after.ErrorMessage);
+        Minutes(before.Value, museum.Id).Should().Be(45);
+        Minutes(after.Value, museum.Id).Should().Be(45);
+        // The pace change is real: the optional place grew while the typed minutes did not move.
+        Minutes(before.Value, park.Id).Should().Be(60);
+        Minutes(after.Value, park.Id).Should().Be(70);
+    }
+
+    // AC-A2.6 (d): an itinerary saved at catalog minutes grows by the pace factor the first time it is edited.
+    [Fact]
+    public async Task Adjust_RelaxedItineraryCreatedBeforeThePolicy_GrowsOnTheFirstEdit()
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SaveProfileAsync(dbContext, TravelerPace.Relaxed);
+        var museum = await AddPoiAsync(dbContext, "Cham Museum");
+        var park = await AddPoiAsync(dbContext, "Riverside Park", 16.0480m, 108.2070m);
+        var request = await AddRequestAsync(dbContext, 480, $"[{museum.Id}]");
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false), (park.Id, 60, false));
+
+        var adjusted = await Service(dbContext).CreateAdjustedVersionAsync(
+            original,
+            request,
+            [new ItineraryStop(museum.Id), new ItineraryStop(park.Id)],
+            CancellationToken.None);
+
+        adjusted.IsSuccess.Should().BeTrue(adjusted.ErrorMessage);
+        Minutes(adjusted.Value, museum.Id).Should().Be(60);
+        Minutes(adjusted.Value, park.Id).Should().Be(70);
+    }
+
+    // Review focus 2: a mandatory place removed and added back never crashes and keeps its catalog duration.
+    [Fact]
+    public async Task Adjust_MandatoryPlaceRemovedThenAddedBack_KeepsItsDuration()
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SaveProfileAsync(dbContext, TravelerPace.Relaxed);
+        var museum = await AddPoiAsync(dbContext, "Cham Museum");
+        var park = await AddPoiAsync(dbContext, "Riverside Park", 16.0480m, 108.2070m);
+        var request = await AddRequestAsync(dbContext, 480, $"[{museum.Id}]");
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false), (park.Id, 60, false));
+        var service = Service(dbContext);
+
+        var removed = await service.CreateAdjustedVersionAsync(original, request, [new ItineraryStop(park.Id)], CancellationToken.None);
+        var addedBack = await service.EvaluateStopVariantsAsync(
+            request,
+            [[new ItineraryStop(park.Id), new ItineraryStop(museum.Id)]],
+            CancellationToken.None);
+
+        removed.IsSuccess.Should().BeTrue(removed.ErrorMessage);
+        Minutes(removed.Value, park.Id).Should().Be(70);
+        addedBack.IsSuccess.Should().BeTrue(addedBack.ErrorMessage);
+        StayOf(addedBack.Value[0].Plan!, museum.Id).Should().Be(60);
+        StayOf(addedBack.Value[0].Plan!, park.Id).Should().Be(70);
+    }
+
+    // AC-A2.4: a scaled stay is compressed like any other stay when the day is tight, and the plan stays valid.
+    [Fact]
+    public async Task EvaluateStopVariants_RelaxedStayThatDoesNotFit_IsCompressedAndPlanStaysValid()
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SaveProfileAsync(dbContext, TravelerPace.Relaxed);
+        var museum = await AddPoiAsync(dbContext, "Cham Museum");
+        var park = await AddPoiAsync(dbContext, "Riverside Park", 16.0480m, 108.2070m);
+        // 10 + 60 + 10 + 70 + 10 = 160 minutes with the scaled park; 150 forces a 10 minute cut.
+        var request = await AddRequestAsync(dbContext, 150, $"[{museum.Id}]");
+
+        var evaluations = await Service(dbContext).EvaluateStopVariantsAsync(
+            request,
+            [[new ItineraryStop(museum.Id), new ItineraryStop(park.Id)]],
+            CancellationToken.None);
+
+        evaluations.IsSuccess.Should().BeTrue(evaluations.ErrorMessage);
+        var plan = evaluations.Value[0].Plan;
+        plan.Should().NotBeNull(evaluations.Value[0].Infeasibility?.Reason);
+        StayOf(plan!, park.Id).Should().BeInRange(53, 69);
+        plan!.TotalDurationMinutes.Should().BeLessThanOrEqualTo(150);
     }
 
     private static int StayOf(GeneratedItineraryPlan plan, long poiId)
@@ -228,7 +365,7 @@ public sealed class ItineraryVersionServiceVisitDurationTests
     private static async Task<Itinerary> AddItineraryAsync(
         TestDbContext dbContext,
         SchedulingRequest request,
-        params (long PoiId, int StayMinutes)[] visits)
+        params (long PoiId, int StayMinutes, bool Custom)[] visits)
     {
         var itinerary = Itinerary.CreateCspGenerated(
             request,
@@ -247,7 +384,7 @@ public sealed class ItineraryVersionServiceVisitDurationTests
                 false,
                 60_000m,
                 "Suggested nearby location");
-            item.MarkOrigin(isStayCustom: false, addedByFill: false);
+            item.MarkOrigin(isStayCustom: visits[index].Custom, addedByFill: false);
             itinerary.AddItem(item);
             arrival = arrival.AddMinutes(visits[index].StayMinutes + 10);
         }
