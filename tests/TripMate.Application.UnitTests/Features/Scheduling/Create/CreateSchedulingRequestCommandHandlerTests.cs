@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
@@ -3308,6 +3309,63 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             .Where(item => item.PoiId.HasValue)
             .ToDictionary(item => item.PoiId!.Value, item => item.StayDurationMinutes)
             .Should().BeEquivalentTo(offer.ShortenedVisits.ToDictionary(visit => visit.PoiId, visit => visit.ToMinutes));
+    }
+
+    // UC-10 phase 2 (A2): the pace scales the visit minutes of the places the system picks, never the mandatory ones.
+    private static WeightedRequestInputsFactory DurationFactorFactory(double relaxed = 1.2, double moderate = 1.0, double fast = 1.0) =>
+        new(new PersonalParamsFactory(Options.Create(new PersonalizationOptions
+        {
+            VisitDurationFactor = new Dictionary<TravelerPace, double>
+            {
+                [TravelerPace.Relaxed] = relaxed,
+                [TravelerPace.Moderate] = moderate,
+                [TravelerPace.Fast] = fast,
+            },
+        })));
+
+    private async Task<(long MandatoryId, long OptionalId, Dictionary<long, int> Stays)> CreateWithPaceAsync(
+        TravelerPace? pace,
+        double relaxedFactor = 1.2)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var mandatory = await SeedSelectablePoiAsync(dbContext, "Mandatory place", 16.0471m, 108.2068m);
+        var optional = await SeedSelectablePoiAsync(dbContext, "Optional place", 16.0480m, 108.2070m);
+        var profile = TravelerProfile.CreateEmpty(42, _clock.UtcNow);
+        profile.ReplacePreferences(null, null, pace, null, null, _clock.UtcNow);
+        dbContext.TravelerProfiles.Add(profile);
+        await dbContext.SaveChangesAsync();
+
+        var result = await CreateHandler(dbContext, weightedInputsFactory: DurationFactorFactory(relaxedFactor)).Handle(
+            CreateCommand(Guid.NewGuid()) with { AvailableMinutes = 360, MandatoryPoiIds = [mandatory.Id] },
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var stays = result.Value.Items
+            .Where(item => item.PoiId.HasValue)
+            .ToDictionary(item => item.PoiId!.Value, item => item.StayDurationMinutes);
+        return (mandatory.Id, optional.Id, stays);
+    }
+
+    [Fact]
+    public async Task Handle_Relaxed_GivesOptionalPlacesTheScaledDuration_AndMandatoryTheOriginal()
+    {
+        var (mandatoryId, optionalId, stays) = await CreateWithPaceAsync(TravelerPace.Relaxed);
+
+        stays[mandatoryId].Should().Be(60);
+        stays.Should().ContainKey(optionalId, "a 6 hour window leaves room for the optional place");
+        stays[optionalId].Should().Be(70);
+    }
+
+    [Theory]
+    [InlineData(TravelerPace.Moderate)]
+    [InlineData(TravelerPace.Fast)]
+    [InlineData(null)]
+    public async Task Handle_ModerateFastOrNoPace_KeepsOriginalDurations(TravelerPace? pace)
+    {
+        var (mandatoryId, optionalId, stays) = await CreateWithPaceAsync(pace);
+
+        stays[mandatoryId].Should().Be(60);
+        stays[optionalId].Should().Be(60);
     }
 
     // UC-10 draft overflow (5.1, acceptance 1): the chosen place needs more time than the window, so the traveler gets
