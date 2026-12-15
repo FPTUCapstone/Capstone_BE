@@ -89,6 +89,23 @@ public sealed class ItineraryExplanationFallbackTests
         withProof.Should().ContainAny("sở thích", "quan tâm", "yêu thích");
     }
 
+    // UC-10 phase 2 (AC-B2.3): a reason that only says "Điểm nổi bật" is not a proven interest match, even though
+    // the place carries the tag itself, so the explanation never claims "sở thích".
+    [Theory]
+    [InlineData("Culture")]
+    [InlineData(null)]
+    public void NotableOnlyReason_NeverClaimsAnInterestMatch(string? category)
+    {
+        string output = ItineraryExplanationFallback.Resolve(
+            Item("Cham Museum", category, isMandatory: false, poiId: 9, tags: ["Nổi bật"], reason: "Điểm nổi bật"));
+
+        output.Should().NotContain("sở thích").And.NotContain("yêu thích").And.NotContain("quan tâm");
+        if (category is not null)
+        {
+            output.Should().Contain("Cham Museum").And.Contain(category);
+        }
+    }
+
     [Fact]
     public void MissingMetadataAndPoiLessRestRemainSafe()
     {
