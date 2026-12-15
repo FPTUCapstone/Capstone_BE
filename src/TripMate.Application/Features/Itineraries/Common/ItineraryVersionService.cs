@@ -139,10 +139,12 @@ public sealed class ItineraryVersionService(
             candidates = NormalizeEffectiveDesirabilityScores(candidates);
         }
 
+        // The pace scales optional places first; a stay the traveler typed then wins over the policy.
+        var inputsFactory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
+        candidates = inputsFactory.ApplyVisitDurations(candidates, mandatoryIds, travelerProfile);
         candidates = WithStays(candidates, customStays);
 
         var end = (await TripDayEnd.ResolveAsync(dbContext, request, cancellationToken)).Point;
-        var inputsFactory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
         var lovedCategories = inputsFactory.DeriveLovedCategories(travelerProfile);
         var input = new GenerationInput(
             request.StartAtUtc,
@@ -565,7 +567,9 @@ public sealed class ItineraryVersionService(
             candidates.Add(new SpareTimeFillCandidate(
                 poi,
                 insertIndex,
-                poi.AverageVisitDurationMinutes,
+                simulatedItem is null
+                    ? poi.AverageVisitDurationMinutes
+                    : (int)Math.Round((simulatedItem.PlannedDepartureUtc - simulatedItem.PlannedArrivalUtc).TotalMinutes),
                 detourMinutes,
                 simulatedItem?.PlannedArrivalUtc));
         }
@@ -716,12 +720,10 @@ public sealed class ItineraryVersionService(
         }
 
         var timeZone = TimeZoneInfo.FindSystemTimeZoneById(request.TimeZoneId);
-        var travelerInterestTags = await dbContext.TravelerProfiles
+        var travelerProfile = await dbContext.TravelerProfiles
             .AsNoTracking()
-            .Where(profile => profile.UserId == request.TravelerUserId)
-            .Select(profile => profile.InterestTagsJson)
-            .SingleOrDefaultAsync(cancellationToken);
-        var preferenceTokens = TravelerPreferenceScoring.ParsePreferenceTokens(travelerInterestTags);
+            .SingleOrDefaultAsync(profile => profile.UserId == request.TravelerUserId, cancellationToken);
+        var preferenceTokens = TravelerPreferenceScoring.ParsePreferenceTokens(travelerProfile?.InterestTagsJson);
         var mandatoryIds = JsonSerializer.Deserialize<long[]>(request.MandatoryPoiIdsJson) ?? [];
         var keepIds = mandatoryIds
             .Concat(stopPoiIds)
@@ -792,6 +794,11 @@ public sealed class ItineraryVersionService(
         candidates = candidates
             .Where(candidate => keepIds.Contains(candidate.Id)
                 || ItineraryScheduleEvaluator.IsQualifiedRestCandidate(candidate))
+            .ToArray();
+        // The pace scales every place except the mandatory ones, including a place the traveler adds while editing;
+        // a typed stay still wins afterwards (EvaluateStopsAsync).
+        candidates = (weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory()))
+            .ApplyVisitDurations(candidates, mandatoryIds, travelerProfile)
             .ToArray();
         var effectiveAvailableMinutes = anchor?.AvailableMinutes ?? availableMinutesOverride ?? request.AvailableMinutes;
         var input = new GenerationInput(
