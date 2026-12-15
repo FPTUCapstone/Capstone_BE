@@ -34,7 +34,15 @@ public sealed class GetTripQueryHandler(IApplicationDbContext dbContext)
             return NotFound();
         }
 
-        if (trip.TravelerUserId != travelerUserId)
+        var isOwner = trip.TravelerUserId == travelerUserId;
+        // Members of the trip's active group read it; only the owner changes it.
+        if (!isOwner && !await dbContext.TravelGroups.AnyAsync(
+                group => group.TripId == tripId
+                    && group.Status == TravelGroupStatus.Active
+                    && group.GroupMembers.Any(member =>
+                        member.UserId == travelerUserId
+                        && member.Status == GroupMemberStatus.Active),
+                cancellationToken))
         {
             return Result.Failure<TripResponse>(
                 TripErrorCodes.AccessDenied,
@@ -117,7 +125,8 @@ public sealed class GetTripQueryHandler(IApplicationDbContext dbContext)
             trip.BudgetVnd,
             trip.LodgingPoiId is { } id ? Place(id) : null,
             days,
-            unplacedIds.Select(Place).ToArray()));
+            unplacedIds.Select(Place).ToArray(),
+            isOwner));
     }
 
     private static Result<TripResponse> NotFound() =>

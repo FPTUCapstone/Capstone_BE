@@ -114,7 +114,8 @@ public sealed class JoinTravelGroupCommandHandler(
                 new JoinTravelGroupResponse(
                     existingOperation.GroupId,
                     existingOperation.TravelGroup.Name,
-                    existingOperation.TravelGroup.ItineraryId));
+                    existingOperation.TravelGroup.ItineraryId,
+                    existingOperation.TravelGroup.TripId));
         }
 
         // 4. Read invitation
@@ -186,6 +187,7 @@ public sealed class JoinTravelGroupCommandHandler(
             new JoinTravelGroupResponse(
                 groupId,
                 travelGroup.Name,
-                travelGroup.ItineraryId));
+                travelGroup.ItineraryId,
+                travelGroup.TripId));
     }
 }

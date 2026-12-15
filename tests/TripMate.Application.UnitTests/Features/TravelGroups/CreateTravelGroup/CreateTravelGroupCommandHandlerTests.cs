@@ -312,11 +312,21 @@ internal sealed class NoOpTravelGroupCreationLock : ITravelGroupCreationLock
 {
     public Task AcquireAsync(long travelerUserId, Guid idempotencyKey, CancellationToken cancellationToken) =>
         Task.CompletedTask;
+
+    public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 internal sealed class RecordingTravelGroupCreationLock : ITravelGroupCreationLock
 {
     public List<(long TravelerUserId, Guid IdempotencyKey)> AcquiredKeys { get; } = [];
+
+    public List<long> AcquiredTrips { get; } = [];
+
+    public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken)
+    {
+        AcquiredTrips.Add(tripId);
+        return Task.CompletedTask;
+    }
 
     public Task AcquireAsync(long travelerUserId, Guid idempotencyKey, CancellationToken cancellationToken)
     {

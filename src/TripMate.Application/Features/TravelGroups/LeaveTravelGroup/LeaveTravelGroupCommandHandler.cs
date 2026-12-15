@@ -177,17 +177,8 @@ public sealed class LeaveTravelGroupCommandHandler(
                         && session.EndedAtUtc == null, transactionToken);
                 if (openSession is not null)
                 {
-                    var groupScheduleId = await dbContext.Itineraries
-                        .Where(itinerary => itinerary.Id == group.ItineraryId)
-                        .Select(itinerary => itinerary.SchedulingRequestId)
-                        .SingleOrDefaultAsync(transactionToken);
-                    var dependsOnGroup = await dbContext.Itineraries.AnyAsync(
-                        itinerary => itinerary.Id == openSession.RequestedItineraryId
-                            && (itinerary.Id == group.ItineraryId
-                                || (groupScheduleId != null
-                                    && itinerary.SchedulingRequestId == groupScheduleId)),
-                        transactionToken);
-                    if (dependsOnGroup)
+                    if (await GroupItineraryScope.CoversAsync(
+                            dbContext, group, openSession.RequestedItineraryId, transactionToken))
                     {
                         var remainingAccess = await itineraryAccessService.ResolveCurrentAsync(
                             openSession.RequestedItineraryId,
