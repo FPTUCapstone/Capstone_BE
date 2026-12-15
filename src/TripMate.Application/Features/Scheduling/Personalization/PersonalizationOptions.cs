@@ -21,6 +21,17 @@ public sealed class PersonalizationOptions
     /// <summary>Bảng tham số theo nhịp độ di chuyển (Relaxed, Moderate, Fast).</summary>
     public Dictionary<TravelerPace, PaceParams> Pace { get; init; } = [];
 
+    /// <summary>
+    /// Hệ số nhân thời lượng tham quan theo nhịp độ (Relaxed, Moderate, Fast), hợp lệ 0,5–1,5.
+    /// Mặc định 1,0 cho cả ba để cấu hình cũ không đổi hành vi; xem <see cref="VisitDurationPolicy"/>.
+    /// </summary>
+    public Dictionary<TravelerPace, double> VisitDurationFactor { get; init; } = new()
+    {
+        [TravelerPace.Relaxed] = 1.0,
+        [TravelerPace.Moderate] = 1.0,
+        [TravelerPace.Fast] = 1.0,
+    };
+
     /// <summary>Hệ số phạt thời gian chờ / nhàn rỗi (idle penalty).</summary>
     public double Mu { get; init; } = 0.005;
 
@@ -111,6 +122,25 @@ public sealed class PersonalizationOptionsValidator : IValidateOptions<Personali
                 if (!(relaxed.MaxStopsPerDay < moderate.MaxStopsPerDay && moderate.MaxStopsPerDay < fast.MaxStopsPerDay))
                 {
                     failures.Add($"MaxStopsPerDay must satisfy monotonic order: Relaxed ({relaxed.MaxStopsPerDay}) < Moderate ({moderate.MaxStopsPerDay}) < Fast ({fast.MaxStopsPerDay}).");
+                }
+            }
+        }
+
+        if (options.VisitDurationFactor is null)
+        {
+            failures.Add($"{nameof(options.VisitDurationFactor)} must contain a factor for all TravelerPace levels.");
+        }
+        else
+        {
+            foreach (var requiredPace in new[] { TravelerPace.Relaxed, TravelerPace.Moderate, TravelerPace.Fast })
+            {
+                if (!options.VisitDurationFactor.TryGetValue(requiredPace, out var factor))
+                {
+                    failures.Add($"{nameof(options.VisitDurationFactor)} is missing a factor for '{requiredPace}'.");
+                }
+                else if (!(factor >= VisitDurationPolicy.MinFactor && factor <= VisitDurationPolicy.MaxFactor))
+                {
+                    failures.Add($"{nameof(options.VisitDurationFactor)}[{requiredPace}] must be in range [{VisitDurationPolicy.MinFactor}, {VisitDurationPolicy.MaxFactor}], got {factor}.");
                 }
             }
         }

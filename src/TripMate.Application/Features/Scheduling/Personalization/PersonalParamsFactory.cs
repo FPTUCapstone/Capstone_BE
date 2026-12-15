@@ -20,6 +20,13 @@ public sealed class PersonalParamsFactory(
     /// <summary>Pace the objective uses for this traveler: the saved one, or Moderate when none is saved.</summary>
     public static TravelerPace EffectivePace(TravelerProfile? profile) => profile?.TravelPace ?? TravelerPace.Moderate;
 
+    /// <summary>Visit duration multiplier for this traveler's effective pace; 1.0 when the pace has no configured factor.</summary>
+    public double VisitDurationFactor(TravelerProfile? profile) =>
+        _options.VisitDurationFactor is not null
+        && _options.VisitDurationFactor.TryGetValue(EffectivePace(profile), out var factor)
+            ? factor
+            : 1.0;
+
     public PersonalParams Create(TravelerProfile? profile)
     {
         var o = _options;
