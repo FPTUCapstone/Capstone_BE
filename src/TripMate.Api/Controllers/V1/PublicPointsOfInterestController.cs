@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 using TripMate.Api.Authorization;
 using TripMate.Api.Common;
+using TripMate.Application.Features.PointsOfInterest.Categories;
 using TripMate.Application.Features.PointsOfInterest.Cities;
 using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Application.Features.PointsOfInterest.Explore;
@@ -31,6 +32,16 @@ public sealed class PublicPointsOfInterestController(ISender sender) : ApiContro
             : HandleFailure(result);
     }
 
+    [HttpGet("categories")]
+    [ProducesErrorResponseType(typeof(void))]
+    [ProducesResponseType(typeof(IReadOnlyList<PoiCategorySummaryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetCategories(CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetPoiCategoriesQuery(), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
     [HttpGet("cities")]
     [ProducesErrorResponseType(typeof(void))]
     [ProducesResponseType(typeof(IReadOnlyList<PoiCityDto>), StatusCodes.Status200OK)]
@@ -42,6 +53,24 @@ public sealed class PublicPointsOfInterestController(ISender sender) : ApiContro
         return result.IsSuccess
             ? Ok(result.Value)
             : HandleFailure(result);
+    }
+
+    [HttpGet("{id:long}/reviews")]
+    [ProducesResponseType(typeof(PoiFeedbackDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Reviews(long id, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetPoiFeedbackQuery(id), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    [HttpGet("{id:long}/related")]
+    [ProducesResponseType(typeof(PoiRelatedDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Related(long id, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetPoiRelatedQuery(id), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 
     [HttpGet("{id}")]

@@ -18,7 +18,8 @@ namespace TripMate.Application.Features.PointsOfInterest.Contact;
 public sealed class UpdatePoiContactCommandHandler(
     IApplicationDbContext dbContext,
     ICurrentUserService currentUserService,
-    IDateTimeProvider dateTimeProvider)
+    IDateTimeProvider dateTimeProvider,
+    IPoiDeactivationLock poiLock)
     : IRequestHandler<UpdatePoiContactCommand, Result<AdminPoiDetailDto>>
 {
     public const string PhoneNumberField = "phoneNumber";
@@ -26,10 +27,16 @@ public sealed class UpdatePoiContactCommandHandler(
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public async Task<Result<AdminPoiDetailDto>> Handle(
+    public Task<Result<AdminPoiDetailDto>> Handle(
+        UpdatePoiContactCommand request, CancellationToken cancellationToken) =>
+        dbContext.ExecuteInSerializableResultTransactionAsync(
+            token => SaveAsync(request, token), cancellationToken);
+
+    private async Task<Result<AdminPoiDetailDto>> SaveAsync(
         UpdatePoiContactCommand request,
         CancellationToken cancellationToken)
     {
+        await poiLock.AcquireAsync(request.PoiId, cancellationToken);
         var actorId = currentUserService.UserId;
         if (!actorId.HasValue
             || !await PoiManagementActor.IsActiveStaffOrAdministratorAsync(dbContext, actorId.Value, cancellationToken))
@@ -59,14 +66,21 @@ public sealed class UpdatePoiContactCommandHandler(
         {
             [PhoneNumberField] = poi.PhoneNumber,
             [WebsiteUrlField] = poi.WebsiteUrl,
+            ["googleMapsUrl"] = poi.GoogleMapsUrl,
+            ["googlePlaceId"] = poi.GooglePlaceId,
         };
         var now = dateTimeProvider.UtcNow;
-        if (poi.UpdateContact(request.PhoneNumber, request.WebsiteUrl, now))
+        var changed = poi.UpdateContact(request.PhoneNumber, request.WebsiteUrl, now);
+        if (request.GoogleMaps is { } maps)
+            changed |= poi.UpdateGoogleMaps(maps.Url, maps.PlaceId, now);
+        if (changed)
         {
             var after = new Dictionary<string, object?>
             {
                 [PhoneNumberField] = poi.PhoneNumber,
                 [WebsiteUrlField] = poi.WebsiteUrl,
+                ["googleMapsUrl"] = poi.GoogleMapsUrl,
+                ["googlePlaceId"] = poi.GooglePlaceId,
             };
             var changedFields = after.Keys.Where(key => !Equals(before[key], after[key])).Order(StringComparer.Ordinal).ToArray();
             dbContext.AuditLogs.Add(AuditLog.CreatePoiUpdated(

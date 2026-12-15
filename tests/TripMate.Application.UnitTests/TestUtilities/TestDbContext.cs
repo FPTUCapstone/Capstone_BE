@@ -81,6 +81,8 @@ public class TestDbContext(
     public DbSet<UserUnlockOperation> UserUnlockOperations => Set<UserUnlockOperation>();
 
     public DbSet<PoiCategory> PoiCategories => Set<PoiCategory>();
+    public DbSet<PoiGuideRevision> PoiGuideRevisions => Set<PoiGuideRevision>();
+    public DbSet<PoiGuideEvidence> PoiGuideEvidence => Set<PoiGuideEvidence>();
 
     public DbSet<PointOfInterest> PointsOfInterest => Set<PointOfInterest>();
 
@@ -348,6 +350,12 @@ public class TestDbContext(
         }
 
         if (ThrowOnSaveConcurrency) throw new DbUpdateConcurrencyException("Concurrency conflict simulated in test.");
+        // InMemory does not generate SQL Server rowversion values.
+        foreach (var entry in ChangeTracker.Entries<PoiGuideRevision>()
+                     .Where(e => e.State is EntityState.Added or EntityState.Modified))
+        {
+            entry.Property(r => r.RowVersion).CurrentValue = System.Security.Cryptography.RandomNumberGenerator.GetBytes(8);
+        }
         var rows = await base.SaveChangesAsync(cancellationToken);
         _persistedRowCount += rows;
         return rows;
@@ -675,6 +683,9 @@ public class TestDbContext(
         modelBuilder.ApplyConfiguration(new TripMate.Infrastructure.Persistence.Configurations.GroupMessageEditOperationConfiguration());
         modelBuilder.ApplyConfiguration(new TripMate.Infrastructure.Persistence.Configurations.BookingParticipantCheckInConfiguration());
         modelBuilder.ApplyConfiguration(new TripMate.Infrastructure.Persistence.Configurations.ItineraryPreTripCheckConfiguration());
+        modelBuilder.ApplyConfiguration(new TripMate.Infrastructure.Persistence.Configurations.PoiGuideRevisionConfiguration());
+        modelBuilder.ApplyConfiguration(new TripMate.Infrastructure.Persistence.Configurations.PoiGuideEvidenceConfiguration());
+        modelBuilder.Entity<PoiGuideRevision>().Property(r => r.RowVersion).ValueGeneratedNever();
         base.OnModelCreating(modelBuilder);
     }
 

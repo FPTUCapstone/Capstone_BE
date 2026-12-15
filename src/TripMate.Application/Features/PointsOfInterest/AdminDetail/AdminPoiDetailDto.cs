@@ -31,7 +31,10 @@ public sealed record AdminPoiDetailDto(
     IReadOnlyCollection<PoiPhotoDto> Photos,
     string? PhoneNumber = null,
     string? WebsiteUrl = null,
-    string? VisitTips = null);
+    string? VisitTips = null,
+    string? GoogleMapsUrl = null,
+    string? GooglePlaceId = null,
+    string? SuggestedGoogleMapsUrl = null);
 
 public sealed record AdminPoiCommercialLinksDto(bool HasProviderLink, int CommercialServiceCount);
 

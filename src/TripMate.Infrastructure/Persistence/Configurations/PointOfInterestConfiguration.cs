@@ -58,6 +58,8 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
         builder.Property(poi => poi.PhoneNumber)
             .HasColumnName("phone_number")
             .HasMaxLength(PointOfInterest.PhoneNumberMaxLength);
+        builder.Property(poi => poi.GoogleMapsUrl).HasColumnName("google_maps_url").HasMaxLength(2048);
+        builder.Property(poi => poi.GooglePlaceId).HasColumnName("google_place_id").HasMaxLength(255).IsUnicode(false);
         builder.Property(poi => poi.WebsiteUrl)
             .HasColumnName("website_url")
             .HasMaxLength(PointOfInterest.WebsiteUrlMaxLength);

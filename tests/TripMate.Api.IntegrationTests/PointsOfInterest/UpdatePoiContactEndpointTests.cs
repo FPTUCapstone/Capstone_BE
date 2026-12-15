@@ -19,6 +19,22 @@ public sealed class UpdatePoiContactEndpointTests
     };
 
     [Fact]
+    public async Task PutContact_RejectsIncompleteMapOverrideAndInvalidPaths()
+    {
+        await using var factory = new TripMateApiFactory();
+        using var client = factory.CreateAuthenticatedClient(42, UserRole.Administrator);
+        object[] invalid = [new { url = "https://www.google.com/maps?cid=123" },
+            new { url = "https://www.google.com/maps/placebo", placeId = "" },
+            new { url = "https://www.google.com/maps?foo=bar", placeId = "" }];
+        foreach (var googleMaps in invalid)
+        {
+            using var response = await client.PutAsJsonAsync("/api/v1/admin/pois/1/contact",
+                new { googleMaps, expectedUpdatedAtUtc = "2026-12-12T00:00:00Z" });
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+    }
+
+    [Fact]
     public async Task PutContact_WithoutAuthentication_ReturnsUnauthorized()
     {
         await using var factory = new TripMateApiFactory(ApiTestAuthenticationMode.JwtBearer);

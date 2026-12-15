@@ -106,6 +106,8 @@ public class ApplicationDbContext(
     public DbSet<UserUnlockOperation> UserUnlockOperations => Set<UserUnlockOperation>();
 
     public DbSet<PoiCategory> PoiCategories => Set<PoiCategory>();
+    public DbSet<PoiGuideRevision> PoiGuideRevisions => Set<PoiGuideRevision>();
+    public DbSet<PoiGuideEvidence> PoiGuideEvidence => Set<PoiGuideEvidence>();
 
     public DbSet<PointOfInterest> PointsOfInterest => Set<PointOfInterest>();
     public DbSet<StayListing> StayListings => Set<StayListing>();

@@ -3,9 +3,12 @@ using System.Net.Http.Json;
 
 using FluentAssertions;
 
+using Microsoft.EntityFrameworkCore;
+
 using TripMate.Api.IntegrationTests.Infrastructure;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.CommercialServices.Nearby;
+using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -113,6 +116,26 @@ public sealed class NearbyCommercialServicesEndpointTests
         page1.Items.Single().DistanceKm.Should().BeApproximately(0.55m, 0.01m);
         page2!.Items.Single().Id.Should().Be(seed.FarId);
         page2.Items.Single().DistanceKm.Should().BeApproximately(3.32m, 0.01m);
+    }
+
+    [Fact]
+    public async Task PoiRelated_RestrictsRoomsToThisPoi_AndHidesLockedOwner()
+    {
+        await using var factory = new TripMateApiFactory();
+        var seed = await factory.WithDbContextAsync(SeedAsync);
+        var id = await factory.WithDbContextAsync(db =>
+            db.PointsOfInterest.Where(p => p.Name == "Near Hotel").Select(p => p.Id).SingleAsync());
+        using var client = factory.CreateClient();
+        var url = $"/api/v1/pois/{id}/related";
+        var result = await client.GetFromJsonAsync<PoiRelatedDto>(url);
+        result!.Services.Single().Id.Should().Be(seed.NearId);
+        result.HasStay.Should().BeFalse();
+        await factory.WithDbContextAsync(async db =>
+        {
+            (await db.Users.SingleAsync(u => u.FullName == "Hotel Owner")).MustChangePassword = true;
+            return await db.SaveChangesAsync();
+        });
+        (await client.GetFromJsonAsync<PoiRelatedDto>(url))!.Services.Should().BeEmpty();
     }
 
     private static async Task<Seed> SeedAsync(IApplicationDbContext context)

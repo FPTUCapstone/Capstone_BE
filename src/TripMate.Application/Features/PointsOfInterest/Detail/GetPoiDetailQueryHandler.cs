@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.PointsOfInterest.Common;
+using TripMate.Application.Features.PointsOfInterest.Guide;
 using TripMate.Application.Features.TripReviews.Common;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
@@ -37,6 +38,7 @@ public sealed class GetPoiDetailQueryHandler(
                 p.Latitude,
                 p.Longitude,
                 p.Address,
+                p.City,
                 p.IndoorOutdoor,
                 p.AverageVisitDurationMinutes,
                 p.HasShelter,
@@ -48,7 +50,18 @@ public sealed class GetPoiDetailQueryHandler(
                 IsVerified = p.VerifiedAtUtc != null,
                 p.PhoneNumber,
                 p.WebsiteUrl,
+                AverageRating = TripReviewAggregateReader.QueryPoiReviews(dbContext)
+                    .Where(item => item.TargetId == request.Id)
+                    .Average(item => (decimal?)item.Rating),
+                ReviewCount = TripReviewAggregateReader.QueryPoiReviews(dbContext)
+                    .Count(item => item.TargetId == request.Id),
+                HasLegacyConflict = TripReviewAggregateReader
+                    .QueryConflictingLegacyPoiTargetIds(dbContext)
+                    .Any(targetId => targetId == request.Id),
                 p.VisitTips,
+                p.GoogleMapsUrl,
+                p.GooglePlaceId,
+                p.SourceUrl,
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -86,32 +99,30 @@ public sealed class GetPoiDetailQueryHandler(
             .Select(pt => new PoiTagDto(pt.TagId, pt.Tag.Name))
             .ToListAsync(cancellationToken);
 
-        var reviewStats = await dbContext.PointsOfInterest
-            .Where(point => point.Id == request.Id)
-            .Select(_ => new
-            {
-                AverageRating = TripReviewAggregateReader.QueryPoiReviews(dbContext)
-                    .Where(item => item.TargetId == request.Id)
-                    .Average(item => (decimal?)item.Rating),
-                ReviewCount = TripReviewAggregateReader.QueryPoiReviews(dbContext)
-                    .Count(item => item.TargetId == request.Id),
-                HasLegacyConflict = TripReviewAggregateReader
-                    .QueryConflictingLegacyPoiTargetIds(dbContext)
-                    .Any(targetId => targetId == request.Id),
-            })
-            .SingleAsync(cancellationToken);
-
-        if (reviewStats.HasLegacyConflict)
+        if (poi.HasLegacyConflict)
         {
             logger.LogWarning(
                 "TM-79 aggregate integrity overlap: canonical review won over legacy POI review for POI {PoiId}.",
                 request.Id);
         }
 
-        var averageRating = TripReviewAggregateDto.Round(reviewStats.AverageRating);
-        var reviewCount = reviewStats.ReviewCount;
+        var averageRating = TripReviewAggregateDto.Round(poi.AverageRating);
+        var reviewCount = poi.ReviewCount;
 
         var isOpenNow = PoiOpeningState.IsOpenNow(openingHours, dateTimeProvider.UtcNow);
+
+        var revision = await dbContext.PoiGuideRevisions.AsNoTracking()
+            .Include(r => r.Evidence)
+            .SingleOrDefaultAsync(r => r.PoiId == request.Id && r.Status == PoiGuideRevision.Published,
+                cancellationToken);
+        PoiGuideDto? guide = null;
+        if (revision?.PublishedAtUtc is { } published && revision.SchemaVersion == 1)
+        {
+            guide = PoiGuideValidator.ToPublic(GuideReader.Payload(revision),
+                revision.Evidence.Where(e => e.Decision == PoiGuideEvidence.Approved)
+                    .Select(GuideReader.Source).ToArray(),
+                photos.Select(p => p.Id).ToArray(), dateTimeProvider.UtcNow, revision.VersionNo, published);
+        }
 
         var detailDto = new PoiDetailDto(
             poi.Id,
@@ -141,7 +152,11 @@ public sealed class GetPoiDetailQueryHandler(
             poi.IsVerified,
             poi.PhoneNumber,
             poi.WebsiteUrl,
-            poi.VisitTips);
+            poi.VisitTips,
+            poi.City,
+            guide,
+            poi.GoogleMapsUrl ?? (poi.GooglePlaceId is null ? PoiGoogleMaps.FromSource(poi.SourceUrl) : null),
+            poi.GooglePlaceId);
 
         return Result.Success(detailDto);
     }

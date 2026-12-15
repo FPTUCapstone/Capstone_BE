@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Contact;
+using TripMate.Application.Features.PointsOfInterest.Deactivate;
 using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Application.Features.PointsOfInterest.Management;
 using TripMate.Application.UnitTests.TestUtilities;
@@ -20,6 +21,56 @@ namespace TripMate.Application.UnitTests.Features.PointsOfInterest.Contact;
 public class UpdatePoiContactTests
 {
     private static readonly DateTimeOffset UpdateNow = Now.AddHours(2);
+
+    [Theory]
+    [InlineData("https://www.google.com/maps?cid=123", true)]
+    [InlineData("https://maps.app.goo.gl/abc123", true)]
+    [InlineData("https://www.google.com/maps/place/Non+Nuoc/@16,108,17z", true)]
+    [InlineData("https://google.com.evil.test/maps/place/x", false)]
+    [InlineData("https://google.com/url?q=https://evil.test", false)]
+    [InlineData("https://user@www.google.com/maps?cid=1", false)]
+    [InlineData("https://www.google.com/maps/../url", false)]
+    [InlineData("javascript:alert(1)", false)]
+    public void GoogleMaps_ValidatesLinks(string url, bool accepted)
+    {
+        var command = new UpdatePoiContactCommand(null, null, Now, new(url, "ChIJ_test-1")) { PoiId = 1 };
+        new UpdatePoiContactCommandValidator().Validate(command).IsValid.Should().Be(accepted);
+    }
+
+    [Fact]
+    public async Task GoogleMaps_UsesSourceWithoutChangingPlanningAndHonoursOverrides()
+    {
+        await using var db = TestDbContext.Create(Guid.NewGuid().ToString());
+        var actor = await SeedUser(db, UserRole.Administrator);
+        var category = await SeedCategory(db, "Museum");
+        var poi = await SeedPoi(db, "Museum", category.Id);
+        const string cid = "https://www.google.com/maps?cid=18446744073709551614";
+        const string custom = "https://maps.app.goo.gl/Test123";
+        poi.ConfigurePlanningMetadata(50000, cid, Now);
+        await db.SaveChangesAsync(default);
+        var read = new GetPoiDetailQueryHandler(db, new FakeDateTimeProvider { UtcNow = UpdateNow },
+            NullLogger<GetPoiDetailQueryHandler>.Instance);
+        async Task<PoiDetailDto> Public() => (await read.Handle(new GetPoiDetailQuery(poi.Id), default)).Value;
+        (await Public()).GoogleMapsUrl.Should().Be(cid);
+        var handler = CreateHandler(db, actor.Id);
+        var command = new UpdatePoiContactCommand(null, null, poi.UpdatedAtUtc, new(custom, "ChIJ_demo")) { PoiId = poi.Id };
+        var saved = await handler.Handle(command, default);
+        db.TransactionExecutionCount.Should().Be(1);
+        saved.Value.SuggestedGoogleMapsUrl.Should().Be(cid);
+        (await Public()).GoogleMapsUrl.Should().Be(custom);
+        (await Public()).GooglePlaceId.Should().Be("ChIJ_demo");
+        (await db.AuditLogs.SingleAsync()).AfterData.Should().Contain("googleMapsUrl");
+        (await handler.Handle(command, default)).IsFailure.Should().BeTrue();
+        var oldClient = new UpdatePoiContactCommand("02363882266", null, saved.Value.UpdatedAtUtc) { PoiId = poi.Id };
+        await handler.Handle(oldClient, default);
+        (await Public()).GoogleMapsUrl.Should().Be(custom);
+        await handler.Handle(oldClient with { GoogleMaps = new(null, "ChIJ_only") }, default);
+        (await Public()).GoogleMapsUrl.Should().BeNull();
+        await handler.Handle(oldClient with { GoogleMaps = new(null, null) }, default);
+        (await Public()).GoogleMapsUrl.Should().Be(cid);
+        poi.SourceUrl.Should().Be(cid);
+        poi.VerifiedAtUtc.Should().Be(Now);
+    }
 
     [Theory]
     [InlineData("0236 3822 456", "0236 3822 456")]
@@ -192,5 +243,15 @@ public class UpdatePoiContactTests
     }
 
     private static UpdatePoiContactCommandHandler CreateHandler(TestDbContext db, long? actorId) =>
-        new(db, new FakeCurrentUserService { UserId = actorId }, new FakeDateTimeProvider { UtcNow = UpdateNow });
+        new(db, new FakeCurrentUserService { UserId = actorId }, new FakeDateTimeProvider { UtcNow = UpdateNow },
+            new TestLock(db));
+
+    private sealed class TestLock(TestDbContext db) : IPoiDeactivationLock
+    {
+        public Task AcquireAsync(long poiId, CancellationToken cancellationToken)
+        {
+            db.IsExecutingSerializableTransaction.Should().BeTrue();
+            return Task.CompletedTask;
+        }
+    }
 }

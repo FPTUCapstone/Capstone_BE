@@ -4,6 +4,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Deactivate;
 using TripMate.Application.Features.PointsOfInterest.Detail;
+using TripMate.Domain.Common;
 
 namespace TripMate.Application.Features.PointsOfInterest.AdminDetail;
 
@@ -36,6 +37,9 @@ internal static class AdminPoiDetailReader
                 p.PhoneNumber,
                 p.WebsiteUrl,
                 p.VisitTips,
+                p.GoogleMapsUrl,
+                p.GooglePlaceId,
+                p.SourceUrl,
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -107,6 +111,9 @@ internal static class AdminPoiDetailReader
             photos,
             poi.PhoneNumber,
             poi.WebsiteUrl,
-            poi.VisitTips);
+            poi.VisitTips,
+            poi.GoogleMapsUrl,
+            poi.GooglePlaceId,
+            PoiGoogleMaps.FromSource(poi.SourceUrl));
     }
 }

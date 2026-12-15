@@ -135,6 +135,44 @@ public class ExplorePoisEndpointTests
         responseBody.Should().NotContain("InvalidOperationException");
     }
 
+    [Fact]
+    public async Task Related_HidesMissingPois_AndReturnsNoUnlinkedItems()
+    {
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory);
+        using var client = factory.CreateClient();
+        (await client.GetAsync("/api/v1/pois/999999/related")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var body = await client.GetFromJsonAsync<JsonElement>($"/api/v1/pois/{seed.PoiId}/related");
+        body.GetProperty("tours").GetArrayLength().Should().Be(0);
+        body.GetProperty("services").GetArrayLength().Should().Be(0);
+        body.GetProperty("hasStay").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PoiFeedback_CountsLegacyStarsButOnlyPublishesApprovedText()
+    {
+        await using var factory = new TripMateApiFactory();
+        var seed = await SeedAsync(factory);
+        await factory.WithDbContextAsync(async db =>
+        {
+            db.Reviews.Add(Review.Create(seed.UserId, "POI", seed.PoiId, 4, SeedTime, null, null, "legacy-private"));
+            db.TripReviews.Add(TripReview.CreatePublishedForService(21, seed.UserId, seed.PoiId, 5,
+                "Sunny day", "A walk along the shore", null, null, false, "private-profile", null, SeedTime));
+            return await db.SaveChangesAsync();
+        });
+        using var client = factory.CreateClient();
+        (await client.GetAsync("/api/v1/pois/999999/reviews")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var body = await client.GetFromJsonAsync<JsonElement>($"/api/v1/pois/{seed.PoiId}/reviews");
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/pois/{seed.PoiId}");
+        var counts = body.GetProperty("counts").EnumerateArray().Select(n => n.GetInt32()).ToArray();
+        counts.Should().Equal(0, 0, 0, 1, 1);
+        counts.Sum().Should().Be(detail.GetProperty("reviewCount").GetInt32());
+        var item = body.GetProperty("recent").EnumerateArray().Single();
+        item.GetProperty("content").GetString().Should().Be("A walk along the shore");
+        item.GetProperty("author").GetString().Should().Be(TripReview.NeutralDisplayName);
+        body.ToString().Should().NotContain("private").And.NotContain("bookingId").And.NotContain("travelerUserId");
+    }
+
     private static Task<SeedResult> SeedAsync(TripMateApiFactory factory) =>
         factory.WithDbContextAsync(async context =>
         {
