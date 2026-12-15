@@ -91,6 +91,7 @@ public static class WeightedGateExecutor
         int? matrixCandidateCap = null)
     {
         var baseScorer = new PersonalizationBaseScorer(configuration.Ranking);
+        var travelerProfile = SchedulingBenchmarkScenarioFactory.CreateProfile(persona, scenario.Input.StartAtUtc);
         var personalized = scenario.Candidates
             .Select(candidate => Personalize(
                 candidate,
@@ -101,6 +102,13 @@ public static class WeightedGateExecutor
                 behaviorAffinities is not null && behaviorAffinities.TryGetValue(candidate.Id, out var affinity)
                     ? affinity
                     : NoBehaviorAffinity))
+            .ToArray();
+
+        // UC-10 phase 2 (A2): production scales the visit minutes of optional places by the traveler's pace before
+        // solving, so the gate does too. Applied before the sentinel durations of dropped candidates below.
+        personalized = new WeightedRequestInputsFactory(
+                new PersonalParamsFactory(Options.Create(configuration.Personalization)))
+            .ApplyVisitDurations(personalized, scenario.Input.MandatoryPoiIds, travelerProfile)
             .ToArray();
 
         // Production drops two kinds of optional candidates before routing: excluded ones (the removed-stop
@@ -186,6 +194,10 @@ public static class WeightedGateExecutor
         {
             VisitPoiIds = visits.Select(item => item.PointOfInterestId!.Value).ToArray(),
             OptionalVisitPoiIds = visits.Where(item => !item.IsMandatory).Select(item => item.PointOfInterestId!.Value).ToArray(),
+            OptionalVisitMinutes = visits
+                .Where(item => !item.IsMandatory)
+                .Select(item => (item.PointOfInterestId!.Value, (int)(item.PlannedDepartureUtc - item.PlannedArrivalUtc).TotalMinutes))
+                .ToArray(),
             VisitCategories = visits.Select(item => candidates.First(candidate => candidate.Id == item.PointOfInterestId).CategoryName ?? "?").ToArray(),
             PlanMinutes = last.Plan?.TotalDurationMinutes ?? 0,
             AvailableMinutes = input.AvailableMinutes,
