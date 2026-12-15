@@ -37,6 +37,12 @@ public sealed class PersonalizationRankingOptions
 
     public decimal DefaultAiFallbackScore { get; init; } = 0.50m;
 
+    /// <summary>
+    /// UC-10 phase 2 (B1): how much a place tagged "Nổi bật" lifts its base score, as a convex blend
+    /// <c>(1 - w) × base + w × Notable</c>. Valid 0–0.2; 0 (the default) turns the preference off.
+    /// </summary>
+    public decimal NotableWeight { get; init; } = 0m;
+
     // UC-10 item 6: the behavior profile sent to the AI ranking (spec .scratch/uc10-behavior-learning §3.3).
 
     /// <summary>A signal weighs half as much after this many days (decision D3).</summary>
@@ -114,6 +120,7 @@ public sealed class PersonalizationRankingOptionsValidator(
     : IValidateOptions<PersonalizationRankingOptions>
 {
     private const decimal WeightSumTolerance = 0.001m;
+    private const decimal MaxNotableWeight = 0.2m;
 
     private readonly SchedulingGenerationOptions _schedulingGenerationOptions =
         schedulingGenerationOptions ?? throw new ArgumentNullException(
@@ -199,6 +206,11 @@ public sealed class PersonalizationRankingOptionsValidator(
             options.DefaultAiFallbackScore,
             nameof(options.DefaultAiFallbackScore),
             failures);
+
+        if (options.NotableWeight is < 0m or > MaxNotableWeight)
+        {
+            failures.Add($"{nameof(options.NotableWeight)} must be between 0 and {MaxNotableWeight}.");
+        }
 
         AddPositiveFailure(options.BehaviorHalfLifeDays, nameof(options.BehaviorHalfLifeDays), failures);
         AddPositiveFailure(options.BehaviorLookbackDays, nameof(options.BehaviorLookbackDays), failures);

@@ -289,6 +289,41 @@ public sealed class GetPoiRecommendationsQueryHandlerTests
         result.Value.Items.First().PoiId.Should().Be(preferred.Id);
     }
 
+    // UC-10 phase 2 (AC-B1.4): with NotableWeight 0 the order is unchanged; above 0 a notable place leads an identical one.
+    [Theory]
+    [InlineData("0", false)]
+    [InlineData("0.05", true)]
+    public async Task Handle_NotableWeight_OnlyReordersWhenAboveZero(string weight, bool notableLeads)
+    {
+        await using var dbContext = CreateDbContext();
+        var category = PoiCategory.Create("Culture", null);
+        var notableTag = Tag.Create("Nổi bật");
+        dbContext.PoiCategories.Add(category);
+        dbContext.Tags.Add(notableTag);
+        await dbContext.SaveChangesAsync();
+        var plain = CreatePlanningReadyPoi(category, "Plain", 16.0471m, 108.2068m);
+        var notable = CreatePlanningReadyPoi(category, "Notable", 16.0471m, 108.2068m);
+        notable.AddTag(notableTag);
+        dbContext.PointsOfInterest.AddRange(plain, notable);
+        await dbContext.SaveChangesAsync();
+        var options = new PersonalizationRankingOptions
+        {
+            NotableWeight = decimal.Parse(weight, System.Globalization.CultureInfo.InvariantCulture),
+        };
+
+        var result = await CreateHandler(dbContext, options).Handle(CreateQuery(), CancellationToken.None);
+
+        var order = result.Value.Items.Select(item => item.PoiId).ToArray();
+        if (notableLeads)
+        {
+            order.First().Should().Be(notable.Id);
+        }
+        else
+        {
+            order.Should().Equal(plain.Id, notable.Id);
+        }
+    }
+
     [Theory]
     [InlineData(RecommendationEventType.Like, true)]
     [InlineData(RecommendationEventType.Dislike, false)]

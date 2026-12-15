@@ -29,6 +29,29 @@ public sealed class PersonalizationRankingOptionsTests
         options.ProviderTimeout.Should().Be(TimeSpan.FromSeconds(5));
         options.PersonalizedAiFallbackScore.Should().Be(0.60m);
         options.DefaultAiFallbackScore.Should().Be(0.50m);
+        options.NotableWeight.Should().Be(0m);
+    }
+
+    [Theory]
+    [InlineData("-0.01", false)]
+    [InlineData("0", true)]
+    [InlineData("0.05", true)]
+    [InlineData("0.2", true)]
+    [InlineData("0.21", false)]
+    public void Validate_NotableWeight_MustBeFromZeroToPointTwo(string weight, bool succeeds)
+    {
+        var options = new PersonalizationRankingOptions
+        {
+            NotableWeight = decimal.Parse(weight, System.Globalization.CultureInfo.InvariantCulture),
+        };
+
+        var result = Validate(options);
+
+        result.Succeeded.Should().Be(succeeds);
+        if (!succeeds)
+        {
+            result.FailureMessage.Should().Contain(nameof(PersonalizationRankingOptions.NotableWeight));
+        }
     }
 
     [Fact]
