@@ -529,6 +529,34 @@ public sealed class ServiceProviderRequestSqlServerTests
     }
 
     [SqlServerFact]
+    public async Task StayCatalogNearALocationTranslatesToSqlAndReturnsTheDistance()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var fixture = await SeedAsync(database);
+        await using var db = database.CreateDbContext();
+        var poiId = await db.CommercialServices.Where(item => item.Id == fixture.ServiceId).Select(item => item.PoiId!.Value).SingleAsync();
+        var poi = await db.PointsOfInterest.Where(item => item.Id == poiId)
+            .Select(item => new { item.Id, item.Latitude, item.Longitude }).SingleAsync();
+        await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString,
+            dateTimeProviderFactory: _ => new FixedClock(fixture.Now));
+        using var client = api.CreateClient();
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+        var near = await client.GetFromJsonAsync<StayFacility[]>(
+            $"/api/v1/stays?lat={poi.Latitude.ToString(culture)}&lng={poi.Longitude.ToString(culture)}&radiusKm=5");
+        near.Should().ContainSingle(item => item.PoiId == poi.Id)
+            .Which.DistanceKm.Should().BeInRange(0m, 0.2m);
+
+        var far = await client.GetFromJsonAsync<StayFacility[]>(
+            $"/api/v1/stays?lat={(poi.Latitude + 1m).ToString(culture)}&lng={poi.Longitude.ToString(culture)}&radiusKm=20");
+        far.Should().BeEmpty();
+
+        (await client.GetAsync("/api/v1/stays?lat=16.05")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetFromJsonAsync<StayFacility[]>("/api/v1/stays")).Should()
+            .Contain(item => item.PoiId == poi.Id && item.DistanceKm == null);
+    }
+
+    [SqlServerFact]
     public async Task VerifiedApplicantReceivesHotelManagementRightsOnlyAfterStaffApproval()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();

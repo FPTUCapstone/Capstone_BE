@@ -17,8 +17,17 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
 {
     [AllowAnonymous]
     [HttpGet("api/v1/stays")]
-    public async Task<IActionResult> Catalog([FromQuery] string? query, [FromQuery] long? beforeId, CancellationToken token) =>
-        Respond(await Sender.Send(new ListStayFacilities(null, query, beforeId, false), token));
+    public async Task<IActionResult> Catalog([FromQuery] string? query, [FromQuery] long? beforeId,
+        [FromQuery(Name = PublicCommercialServicesController.NearbyLatitudeParameter)] decimal? latitude,
+        [FromQuery(Name = PublicCommercialServicesController.NearbyLongitudeParameter)] decimal? longitude,
+        [FromQuery] decimal? radiusKm, CancellationToken token)
+    {
+        // Any location parameter switches to "near me"; the handler rejects an incomplete one.
+        var near = latitude is null && longitude is null && radiusKm is null
+            ? null
+            : new StayNearbyOrigin(latitude, longitude, radiusKm);
+        return Respond(await Sender.Send(new ListStayFacilities(null, query, beforeId, false, Near: near), token));
+    }
 
     [AllowAnonymous]
     [HttpGet("api/v1/stays/{poiId:long:min(1)}")]
