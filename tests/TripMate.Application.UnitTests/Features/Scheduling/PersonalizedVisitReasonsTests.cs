@@ -24,6 +24,47 @@ public sealed class PersonalizedVisitReasonsTests
             .Should().Be("Hợp sở thích của bạn (Bảo tàng) · Đi vào khung giờ đẹp · Gần lộ trình");
     }
 
+    // UC-10 phase 2 (B2): "Điểm nổi bật" sits after the interest match and before the time and detour parts.
+    [Fact]
+    public void Describe_NotableOptionalPlaceWithoutInterestMatch_SaysNotableOnly()
+    {
+        var reason = PersonalizedVisitReasons.Describe(
+            isMandatory: false, matchesInterests: false, "Culture", timeFitFactor: 1.0, travelMinutes: 30, isNotable: true);
+
+        reason.Should().Be("Điểm nổi bật");
+        reason.Should().NotContain("Hợp sở thích");
+    }
+
+    [Fact]
+    public void Describe_KeepsTheDocumentedOrderOfAllParts()
+    {
+        PersonalizedVisitReasons.Describe(
+                isMandatory: false, matchesInterests: true, "Bảo tàng", timeFitFactor: 1.1, travelMinutes: 12, isNotable: true)
+            .Should().Be("Hợp sở thích của bạn (Bảo tàng) · Điểm nổi bật · Đi vào khung giờ đẹp · Gần lộ trình");
+    }
+
+    [Fact]
+    public void Describe_MandatoryPlaceNeverGetsTheNotablePart()
+    {
+        PersonalizedVisitReasons.Describe(
+                isMandatory: true, matchesInterests: false, "Culture", timeFitFactor: 1.0, travelMinutes: 5, isNotable: true)
+            .Should().Be("Điểm bạn đã chọn");
+    }
+
+    [Fact]
+    public void Describe_WithoutTheNotableFlag_IsUnchanged()
+    {
+        PersonalizedVisitReasons.Describe(isMandatory: false, matchesInterests: false, "Culture", 1.0, 30)
+            .Should().Be("Vừa thời gian chuyến đi");
+    }
+
+    [Fact]
+    public void WithTimeOfDay_KeepsTheNotablePart()
+    {
+        PersonalizedVisitReasons.WithTimeOfDay("Điểm nổi bật · Đi vào khung giờ đẹp · Gần lộ trình", "Buổi sáng mát")
+            .Should().Be("Điểm nổi bật · Gần lộ trình · Buổi sáng mát");
+    }
+
     [Theory]
     [InlineData(1.04, 16)]
     [InlineData(0.7, 40)]
