@@ -80,6 +80,32 @@ if (arguments.TryGetValue("load", out var load))
     return 0;
 }
 
+// --trip-pace 8 [--days 3] [--visit-minutes 60] [--corpus real]: UC-10 phase 2 (A1) pace check. Plans a multi-day trip with the real TripPlanner for every persona
+// and pace, hours per day = the value (--visit-minutes sets every place to that stay, a control run); writes docs/benchmarks/UC-10-pace-check-<date>[-label].md. Only 8 hours has D2 targets.
+if (arguments.TryGetValue("trip-pace", out var tripPaceHours))
+{
+    var hoursPerDay = int.Parse(tripPaceHours, CultureInfo.InvariantCulture);
+    var tripDays = int.Parse(arguments.GetValueOrDefault("days", "3"), CultureInfo.InvariantCulture);
+    var tripDate = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    var tripReport = await TripPaceEvidence.RunAsync(
+        WeightedGateConfiguration.LoadShipped(root, overrides),
+        hoursPerDay,
+        tripDays,
+        uniformVisitMinutes: arguments.TryGetValue("visit-minutes", out var uniformMinutes)
+            ? int.Parse(uniformMinutes, CultureInfo.InvariantCulture)
+            : null,
+        realDaNang: string.Equals(arguments.GetValueOrDefault("corpus"), "real", StringComparison.OrdinalIgnoreCase));
+    var tripOutput = Path.Combine(
+        root,
+        "docs",
+        "benchmarks",
+        $"UC-10-pace-check-{tripDate}-{hoursPerDay}h{(label is null ? string.Empty : "-" + label)}.md");
+    await File.WriteAllTextAsync(tripOutput, tripReport.Render(tripDate));
+    Console.WriteLine(tripOutput);
+    Console.WriteLine(tripReport.HasD2Verdict ? (tripReport.AllDaysWithinD2 ? "Pace check PASSED" : "Pace check OFF TARGET") : "Pace check reported (no D2 target)");
+    return 0;
+}
+
 var configuration = WeightedGateConfiguration.LoadShipped(root, overrides);
 var cityData = SchedulingBenchmarkScenarioFactory.CreateDaNangV3bData();
 var personas = cityData.Personas;

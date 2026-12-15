@@ -27,6 +27,16 @@ public sealed class WeightedRequestInputsFactory(
     public IReadOnlySet<string> DeriveLovedCategories(TravelerProfile? profile) =>
         _paramsFactory.Create(profile).LovedCategories;
 
+    /// <summary>
+    /// Scales the visit duration of every optional candidate by the traveler's pace factor.
+    /// Mandatory places keep their catalog duration; a factor of 1.0 returns <paramref name="candidates"/> untouched.
+    /// </summary>
+    public IReadOnlyList<GenerationCandidate> ApplyVisitDurations(
+        IReadOnlyList<GenerationCandidate> candidates,
+        IReadOnlyCollection<long> mandatoryPoiIds,
+        TravelerProfile? profile) =>
+        VisitDurationPolicy.Apply(candidates, mandatoryPoiIds, _paramsFactory.VisitDurationFactor(profile));
+
     public WeightedRequestInputs Create(
         IReadOnlyCollection<GenerationCandidate> candidates,
         TravelerProfile? profile,
