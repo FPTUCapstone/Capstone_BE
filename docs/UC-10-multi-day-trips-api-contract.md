@@ -11,7 +11,7 @@ Capstone_FE and Capstone_Mobile. JSON is camelCase and enums are strings. Travel
 | --- | --- |
 | `POST /api/v1/trips` | New. Creates a trip of 2 to 4 days. `404` while the flag is off. |
 | `GET /api/v1/trips/{tripId}` | New. Reads a trip. Works with the flag off. |
-| `GET /api/v1/itineraries` | Each row has `tripId`, `dayNo`, `dayCount`. New query `groupTrips=true`. |
+| `GET /api/v1/itineraries` | Each row has `tripId`, `dayNo`, `dayCount`; a row of a trip day has the trip's title when it has one. New query `groupTrips=true`. |
 | `GET /api/v1/itineraries/{id}` (and every endpoint returning the detail) | New `tripId`, `dayNo`, `dayCount`. |
 | `POST /api/v1/travel-groups` | On a day of a trip the group covers the whole trip. New `409`. Response has `tripId`. |
 | `POST /api/v1/travel-groups/join`, `GET /api/v1/travel-groups/{groupId}/members` | New `tripId`. |
