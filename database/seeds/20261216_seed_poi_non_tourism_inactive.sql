@@ -8,10 +8,10 @@
    Effect of Inactive: the place disappears from Explore, search, the planner, favourites, tours and routes; an
    itinerary that already holds it still opens and shows the stop as unavailable.
    Safety: a place is changed only when it is matched by poi_id AND name (accent-insensitive) and nothing important
-   depends on it. A place is SKIPPED, and listed with the reason, when it has any of: an item in an Active itinerary,
+   depends on it. A place is SKIPPED, and listed with the reason, when it has any of: an item in an Active itinerary that has not ended,
    a favourite, a review, an Active route, a tour stop, a provider link, a commercial service or a stay listing. A
    skipped place stays Active; run the seed again later (it is idempotent) once the dependency is gone, for example
-   after an Active itinerary ends. Items in Draft or Cancelled itineraries are not a reason to skip; they are counted.
+   once that itinerary has ended. Items in Draft, Cancelled or ended itineraries are not a reason to skip; they are counted.
    Idempotent: a place already Inactive is left alone.
 
    The audit log is not written (the admin screen writes one per place); the printed undo statement is the record.
@@ -127,10 +127,12 @@ BEGIN TRY
     SELECT p.poi_id, p.name, p.status, p.updated_at,
            (SELECT COUNT(*) FROM planning.ItineraryItems AS it
             INNER JOIN planning.Itineraries AS i ON i.itinerary_id = it.itinerary_id
-            WHERE it.poi_id = p.poi_id AND i.status = N'Active') AS active_itinerary_items,
+            WHERE it.poi_id = p.poi_id AND i.status = N'Active'
+              AND (i.valid_to IS NULL OR i.valid_to >= SYSUTCDATETIME())) AS active_itinerary_items,
            (SELECT COUNT(*) FROM planning.ItineraryItems AS it
             INNER JOIN planning.Itineraries AS i ON i.itinerary_id = it.itinerary_id
-            WHERE it.poi_id = p.poi_id AND i.status <> N'Active') AS other_itinerary_items,
+            WHERE it.poi_id = p.poi_id
+              AND (i.status <> N'Active' OR i.valid_to < SYSUTCDATETIME())) AS other_itinerary_items,
            (SELECT COUNT(*) FROM social.PoiFavorites AS f WHERE f.poi_id = p.poi_id)
              + (SELECT COUNT(*) FROM catalog.FavoritePOIs AS f2 WHERE f2.poi_id = p.poi_id) AS favorites,
            (SELECT COUNT(*) FROM social.TripReviews AS r WHERE r.poi_id = p.poi_id) AS reviews,
@@ -181,7 +183,7 @@ BEGIN TRY
     IF @Changed > 0
     BEGIN
         DECLARE @OtherItems INT = (SELECT SUM(other_itinerary_items) FROM #ToChange);
-        PRINT CONCAT(N'Affected by the places set Inactive: Active itineraries 0, favourites 0, reviews 0, Active routes 0, tour stops 0, commercial links 0 (checked above). Items left in Draft or Cancelled itineraries: ', @OtherItems, N' (they stay and show the stop as unavailable).');
+        PRINT CONCAT(N'Affected by the places set Inactive: Active itineraries 0, favourites 0, reviews 0, Active routes 0, tour stops 0, commercial links 0 (checked above). Items left in Draft, Cancelled or ended itineraries: ', @OtherItems, N' (they stay and show the stop as unavailable).');
         SELECT poi_id, name AS set_inactive, other_itinerary_items AS draft_or_cancelled_items FROM #ToChange ORDER BY poi_id;
         -- PRINT cuts a message at 4000 characters, so the undo is printed in batches of 40 places, each a complete statement.
         DECLARE @UndoRows NVARCHAR(MAX);
