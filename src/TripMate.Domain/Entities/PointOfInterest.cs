@@ -64,6 +64,22 @@ public class PointOfInterest : BaseEntity
 
     /// <summary>Official website (absolute HTTP(S) URL) shown on the detail page; null when unknown.</summary>
     public string? WebsiteUrl { get; private set; }
+    public string? GoogleMapsUrl { get; private set; }
+    public string? GooglePlaceId { get; private set; }
+
+    public bool UpdateGoogleMaps(string? link, string? placeId, DateTimeOffset updatedAtUtc)
+    {
+        if (Status != PointOfInterestStatus.Active) throw new InvalidOperationException("Inactive POI.");
+        if (!PoiGoogleMaps.ValidLink(link)) throw new ArgumentException("Invalid Google Maps URL.", nameof(link));
+        if (!PoiGoogleMaps.ValidPlaceId(placeId)) throw new ArgumentException("Invalid Google Place ID.", nameof(placeId));
+        link = string.IsNullOrWhiteSpace(link) ? null : link.Trim();
+        placeId = string.IsNullOrWhiteSpace(placeId) ? null : placeId.Trim();
+        if (GoogleMapsUrl == link && GooglePlaceId == placeId) return false;
+        GoogleMapsUrl = link;
+        GooglePlaceId = placeId;
+        UpdatedAtUtc = updatedAtUtc.ToUniversalTime();
+        return true;
+    }
 
     /// <summary>Practical visiting tips (best time, parking, tickets) shown on the detail page; null when none.</summary>
     public string? VisitTips { get; private set; }

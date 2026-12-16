@@ -512,6 +512,12 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // InMemory does not generate SQL Server rowversion values.
+        foreach (var entry in ChangeTracker.Entries<PoiGuideRevision>()
+                     .Where(e => e.State is EntityState.Added or EntityState.Modified))
+        {
+            entry.Property(r => r.RowVersion).CurrentValue = System.Security.Cryptography.RandomNumberGenerator.GetBytes(8);
+        }
         var rows = await base.SaveChangesAsync(cancellationToken);
         _persistedRowCount += rows;
         return rows;
@@ -540,6 +546,9 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<UserUnlockOperation> UserUnlockOperations => Set<UserUnlockOperation>();
     public DbSet<PoiCategory> PoiCategories => Set<PoiCategory>();
+    public DbSet<StayListing> StayListings => Set<StayListing>();
+    public DbSet<PoiGuideRevision> PoiGuideRevisions => Set<PoiGuideRevision>();
+    public DbSet<PoiGuideEvidence> PoiGuideEvidence => Set<PoiGuideEvidence>();
     public DbSet<PointOfInterest> PointsOfInterest => Set<PointOfInterest>();
 
     public DbSet<RouteSegment> RouteSegments => Set<RouteSegment>();
@@ -817,6 +826,7 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
         modelBuilder.ApplyConfigurationsFromAssembly(
             typeof(ApplicationDbContext).Assembly);
 
+        modelBuilder.Entity<PoiGuideRevision>().Property(r => r.RowVersion).ValueGeneratedNever();
         base.OnModelCreating(modelBuilder);
     }
 }

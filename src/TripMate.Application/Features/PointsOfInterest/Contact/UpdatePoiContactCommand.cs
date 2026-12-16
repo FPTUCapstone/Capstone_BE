@@ -15,9 +15,12 @@ namespace TripMate.Application.Features.PointsOfInterest.Contact;
 public sealed record UpdatePoiContactCommand(
     string? PhoneNumber,
     string? WebsiteUrl,
-    DateTimeOffset? ExpectedUpdatedAtUtc)
+    DateTimeOffset? ExpectedUpdatedAtUtc,
+    PoiMapInput? GoogleMaps = null)
     : IRequest<Result<AdminPoiDetailDto>>
 {
     [JsonIgnore]
     public long PoiId { get; init; }
 }
+
+public sealed record PoiMapInput([property: JsonRequired] string? Url, [property: JsonRequired] string? PlaceId);

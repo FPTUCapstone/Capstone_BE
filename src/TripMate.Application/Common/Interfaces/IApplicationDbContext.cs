@@ -81,6 +81,8 @@ public interface IApplicationDbContext
     DbSet<UserUnlockOperation> UserUnlockOperations { get; }
 
     DbSet<PoiCategory> PoiCategories { get; }
+    DbSet<PoiGuideRevision> PoiGuideRevisions { get; }
+    DbSet<PoiGuideEvidence> PoiGuideEvidence { get; }
 
     DbSet<PointOfInterest> PointsOfInterest { get; }
     DbSet<StayListing> StayListings => throw new NotSupportedException();

@@ -220,6 +220,8 @@ public class ConfirmPasswordResetFlowTests
         // The confirm flow only touches Users and RefreshTokens; the remaining context
         // members are never reached, so their entity types are kept out of the model.
         DbSet<Domain.Entities.PoiCategory> IApplicationDbContext.PoiCategories => throw new NotSupportedException();
+        DbSet<Domain.Entities.PoiGuideRevision> IApplicationDbContext.PoiGuideRevisions => throw new NotSupportedException();
+        DbSet<Domain.Entities.PoiGuideEvidence> IApplicationDbContext.PoiGuideEvidence => throw new NotSupportedException();
 
         DbSet<Domain.Entities.PointOfInterest> IApplicationDbContext.PointsOfInterest => throw new NotSupportedException();
 
