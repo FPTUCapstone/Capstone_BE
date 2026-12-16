@@ -126,7 +126,11 @@ public sealed class ListMyItinerariesQueryHandler(
                 .Select(itinerary => new ItinerarySummaryResponse(
                     itinerary.Id,
                     itinerary.SchedulingRequestId,
-                    itinerary.Title,
+                    // A day of a trip is named after the trip; clients add "Ngày x/y".
+                    itinerary.SchedulingRequest != null && itinerary.SchedulingRequest.Trip != null
+                        && itinerary.SchedulingRequest.Trip.Title != null
+                        ? itinerary.SchedulingRequest.Trip.Title
+                        : itinerary.Title,
                     itinerary.Version,
                     itinerary.Status,
                     itinerary.ValidFromUtc,
@@ -204,7 +208,6 @@ public sealed class ListMyItinerariesQueryHandler(
                 return row.TripId is { } tripId && trips.TryGetValue(tripId, out var trip)
                     ? row with
                     {
-                        Title = string.IsNullOrWhiteSpace(trip.Title) ? row.Title : trip.Title,
                         Status = trip.Status,
                         ValidFrom = trip.ValidFrom,
                         ValidTo = trip.ValidTo,
@@ -238,8 +241,7 @@ public sealed class ListMyItinerariesQueryHandler(
                 itinerary.SchedulingRequestId!.Value,
                 itinerary.SchedulingRequest!.TripId!.Value,
                 itinerary.SchedulingRequest.DayNo!.Value,
-                itinerary.SchedulingRequest.Trip!.Title,
-                itinerary.SchedulingRequest.Trip.StartDate,
+                itinerary.SchedulingRequest.Trip!.StartDate,
                 itinerary.SchedulingRequest.Trip.TimeZoneId,
                 itinerary.Status,
                 itinerary.ValidFromUtc,
@@ -286,7 +288,6 @@ public sealed class ListMyItinerariesQueryHandler(
                         : Itinerary.CompletedStatus;
                     return new GroupedTrip(
                         ordered.Where(day => day != shown).Select(day => day.ItineraryId).ToArray(),
-                        ordered[0].Title,
                         status,
                         ordered.Min(day => day.ValidFrom),
                         ordered.Max(day => day.ValidTo),
@@ -326,7 +327,6 @@ public sealed class ListMyItinerariesQueryHandler(
         long RequestId,
         long TripId,
         int DayNo,
-        string? Title,
         DateOnly StartDate,
         string TimeZoneId,
         string Status,
@@ -336,7 +336,6 @@ public sealed class ListMyItinerariesQueryHandler(
 
     private sealed record GroupedTrip(
         long[] HiddenItineraryIds,
-        string? Title,
         string Status,
         DateTimeOffset? ValidFrom,
         DateTimeOffset? ValidTo,

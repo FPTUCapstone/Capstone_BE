@@ -106,6 +106,18 @@ public sealed class TripItineraryListTests
         page.Items.Single().Title.Should().Be("Đà Nẵng 3 ngày");
     }
 
+    // Pickers list every day and add "Ngày x/y" themselves; the day's own title does not say which trip it is.
+    [Fact]
+    public async Task List_WithoutGroupTrips_NamesEveryDayAfterItsTrip()
+    {
+        await using var harness = new Harness();
+        await CreateAsync(harness, title: "Đà Nẵng 3 ngày");
+
+        var page = await ListAsync(harness, TripTestData.Now, groupTrips: false);
+
+        page.Items.Should().HaveCount(3).And.OnlyContain(item => item.Title == "Đà Nẵng 3 ngày");
+    }
+
     [Fact]
     public async Task List_GroupTrips_PagesAcrossTripsAndSingleDays()
     {
