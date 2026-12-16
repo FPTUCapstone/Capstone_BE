@@ -40,6 +40,17 @@ public class CreateTravelGroupCommandHandler(
                 request.IdempotencyKey,
                 transactionCancellationToken);
 
+            // Null for a single-day itinerary, for one of another traveler and for one that does not exist.
+            var tripId = await dbContext.Itineraries
+                .Where(itinerary => itinerary.Id == request.ItineraryId
+                    && itinerary.TravelerUserId == request.HostUserId)
+                .Select(itinerary => itinerary.SchedulingRequest!.TripId)
+                .FirstOrDefaultAsync(transactionCancellationToken);
+            if (tripId is { } lockedTripId)
+            {
+                await creationLock.AcquireTripAsync(lockedTripId, transactionCancellationToken);
+            }
+
             var previousRequest = await dbContext.TravelGroupCreationRequests
                 .Include(operation => operation.TravelGroup)
                 .FirstOrDefaultAsync(
@@ -87,6 +98,16 @@ public class CreateTravelGroupCommandHandler(
                     "The specified itinerary does not exist or is inaccessible.");
             }
 
+            if (tripId is not null
+                && await dbContext.TravelGroups.AnyAsync(
+                    group => group.TripId == tripId && group.Status == TravelGroupStatus.Active,
+                    transactionCancellationToken))
+            {
+                return Result.Failure<CreateTravelGroupResponse>(
+                    TravelGroupErrorCodes.TripAlreadyGrouped,
+                    "This trip already has a travel group.");
+            }
+
             var activeFriendIds = await dbContext.Users
                 .AsNoTracking()
                 .Where(u => candidateIds.Contains(u.Id) && u.Status == AccountStatus.Active)
@@ -120,7 +141,8 @@ public class CreateTravelGroupCommandHandler(
                 itinerary.Id,
                 request.HostUserId,
                 request.GroupName,
-                now);
+                now,
+                tripId);
             var hostMember = GroupMember.CreateHost(
                 travelGroup,
                 request.HostUserId,
@@ -156,5 +178,6 @@ public class CreateTravelGroupCommandHandler(
             travelGroup.HostUserId,
             travelGroup.CreatedAtUtc,
             travelGroup.GroupMembers.Count(m => m.Status == GroupMemberStatus.Active),
-            travelGroup.AvatarUrl);
+            travelGroup.AvatarUrl,
+            travelGroup.TripId);
 }

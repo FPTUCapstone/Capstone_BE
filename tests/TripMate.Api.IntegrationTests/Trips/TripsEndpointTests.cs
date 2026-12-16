@@ -505,6 +505,99 @@ public sealed class TripsEndpointTests
             .Should().HaveCount(2).And.AllBe(Itinerary.ActiveStatus);
     }
 
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Group_OnOneDayOfATrip_LetsMembersReadEveryDay_UntilTheyLeave()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var ownerId = await SeedSqlAsync(database);
+        var (friendId, outsiderId) = await SeedFriendAndOutsiderAsync(database, ownerId);
+        using var factory = Factory(connectionString: database.ConnectionString);
+        using var owner = factory.CreateAuthenticatedClient(ownerId, UserRole.Traveler);
+        using var member = factory.CreateAuthenticatedClient(friendId, UserRole.Traveler);
+        using var outsider = factory.CreateAuthenticatedClient(outsiderId, UserRole.Traveler);
+        var days = await CreateDaysAsync(owner);
+        var tripId = (await DetailAsync(owner, days[0].ItineraryId)).GetProperty("tripId").GetInt64();
+
+        using var created = await CreateGroupAsync(owner, days[0].ItineraryId, friendId);
+        using var second = await CreateGroupAsync(owner, days[1].ItineraryId, friendId);
+
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        using var group = await ReadAsync(created);
+        group.RootElement.GetProperty("tripId").GetInt64().Should().Be(tripId);
+        second.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var conflict = await ReadAsync(second);
+        conflict.RootElement.GetProperty("errorCode").GetString().Should().Be("travel_group.trip_already_grouped");
+
+        foreach (var day in days)
+        {
+            var detail = await DetailAsync(member, day.ItineraryId);
+            detail.GetProperty("canManage").GetBoolean().Should().BeFalse();
+            using var denied = await outsider.GetAsync($"/api/v1/itineraries/{day.ItineraryId}");
+            denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        using var trip = JsonDocument.Parse(await member.GetStringAsync($"/api/v1/trips/{tripId}"));
+        trip.RootElement.GetProperty("isOwner").GetBoolean().Should().BeFalse();
+        trip.RootElement.GetProperty("days").GetArrayLength().Should().Be(2);
+        using var outsiderTrip = await outsider.GetAsync($"/api/v1/trips/{tripId}");
+        outsiderTrip.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var list = JsonDocument.Parse(await member.GetStringAsync("/api/v1/itineraries?groupTrips=true"));
+        list.RootElement.GetProperty("totalCount").GetInt32().Should().Be(1);
+        using var edit = await AdjustAsync(member, days[1].ItineraryId, days[1].PoiIds);
+        edit.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var accept = await member.PostAsync($"/api/v1/itineraries/{days[1].ItineraryId}/accept", null);
+        accept.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        using var leave = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"/api/v1/travel-groups/{group.RootElement.GetProperty("groupId").GetInt64()}/leave");
+        leave.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        using var left = await member.SendAsync(leave);
+
+        left.StatusCode.Should().Be(HttpStatusCode.OK, await left.Content.ReadAsStringAsync());
+        using var afterDay = await member.GetAsync($"/api/v1/itineraries/{days[1].ItineraryId}");
+        afterDay.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var afterTrip = await member.GetAsync($"/api/v1/trips/{tripId}");
+        afterTrip.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private static async Task<(long FriendId, long OutsiderId)> SeedFriendAndOutsiderAsync(
+        SqlServerTestDatabase database,
+        long ownerId)
+    {
+        await using var context = database.CreateDbContext();
+        var now = new Clock().UtcNow;
+        var users = new[] { "friend", "outsider" }
+            .Select(name => new User
+            {
+                Email = $"{name}-{Guid.NewGuid():N}@example.com",
+                FullName = name,
+                Role = UserRole.Traveler,
+                Status = AccountStatus.Active,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
+            })
+            .ToArray();
+        context.Users.AddRange(users);
+        await context.SaveChangesAsync();
+        var friendship = new Friendship(ownerId, users[0].Id, now);
+        friendship.Apply(users[0].Id, Friendship.Accept);
+        context.Friendships.Add(friendship);
+        await context.SaveChangesAsync();
+        return (users[0].Id, users[1].Id);
+    }
+
+    private static async Task<HttpResponseMessage> CreateGroupAsync(HttpClient client, long itineraryId, long friendId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/travel-groups")
+        {
+            Content = JsonContent.Create(new { itineraryId, groupName = "Nhóm chuyến", memberUserIds = new[] { friendId } }),
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        return await client.SendAsync(request);
+    }
+
     /// <summary>Creates the two-day trip and returns each day with the places it visits.</summary>
     private static async Task<(long ItineraryId, long[] PoiIds)[]> CreateDaysAsync(HttpClient client)
     {

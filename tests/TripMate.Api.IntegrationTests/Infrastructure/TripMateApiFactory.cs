@@ -838,6 +838,8 @@ internal sealed class NoOpTravelGroupCreationLock : ITravelGroupCreationLock
         Guid idempotencyKey,
         CancellationToken cancellationToken) =>
         Task.CompletedTask;
+
+    public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 internal sealed class NoOpGroupInvitationLock : IGroupInvitationLock

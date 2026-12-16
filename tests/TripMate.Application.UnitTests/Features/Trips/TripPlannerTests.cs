@@ -1,6 +1,7 @@
 using FluentAssertions;
 
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.RecommendationFeedback.Derived;
@@ -32,7 +33,8 @@ public sealed class TripPlannerTests
     private static TripPlanner Planner(
         TestDbContext dbContext,
         IRouteDurationProvider routing,
-        CountingRankingProvider? provider = null) =>
+        CountingRankingProvider? provider = null,
+        WeightedRequestInputsFactory? weightedInputsFactory = null) =>
         new(
             dbContext,
             routing,
@@ -41,7 +43,8 @@ public sealed class TripPlannerTests
                 provider ?? new CountingRankingProvider(),
                 new PersonalizationRankingOptions(),
                 provider is not null,
-                NullLogger<PoiRankingOrchestrator>.Instance));
+                NullLogger<PoiRankingOrchestrator>.Instance),
+            weightedInputsFactory: weightedInputsFactory);
 
     private static Task<bool> KeepLease(CancellationToken cancellationToken) => Task.FromResult(true);
 
@@ -102,6 +105,48 @@ public sealed class TripPlannerTests
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
         VisitIds(result.Value).Should().OnlyHaveUniqueItems().And.Contain(chosen);
         result.Value.Days.Should().HaveCount(4);
+    }
+
+    // UC-10 phase 2 (A2, R2): the pace scales the places the system suggests, not the ones the traveler chose.
+    [Theory]
+    [InlineData(TravelerPace.Relaxed, 70)]
+    [InlineData(TravelerPace.Moderate, 60)]
+    [InlineData(TravelerPace.Fast, 60)]
+    public async Task Plan_ScalesSuggestionsByPace_ButNotChosenPlaces(TravelerPace pace, int expectedSuggestionMinutes)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var ids = await SeedAsync(dbContext, 30);
+        var chosen = ids.Take(3).ToArray();
+        var profile = TravelerProfile.CreateEmpty(5, TripTestData.Now);
+        profile.ReplacePreferences(null, null, pace, null, null, TripTestData.Now);
+        dbContext.TravelerProfiles.Add(profile);
+        await dbContext.SaveChangesAsync();
+        var factory = new WeightedRequestInputsFactory(new PersonalParamsFactory(Options.Create(new PersonalizationOptions
+        {
+            VisitDurationFactor = new Dictionary<TravelerPace, double>
+            {
+                [TravelerPace.Relaxed] = 1.2,
+                [TravelerPace.Moderate] = 1.0,
+                [TravelerPace.Fast] = 1.0,
+            },
+        })));
+        var command = TripTestData.Command(2) with { MandatoryPoiIds = chosen };
+
+        var result = await Planner(dbContext, new TripTestData.RecordingRouting(), weightedInputsFactory: factory)
+            .PlanAsync(command, KeepLease, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var visits = result.Value.Days
+            .SelectMany(day => day.Plan.Items)
+            .Where(item => item.Kind == ItineraryItemKind.Visit)
+            .ToArray();
+        var chosenVisits = visits.Where(item => chosen.Contains(item.PointOfInterestId!.Value)).ToArray();
+        var suggestedVisits = visits.Where(item => !chosen.Contains(item.PointOfInterestId!.Value)).ToArray();
+        chosenVisits.Should().HaveCount(3);
+        suggestedVisits.Should().NotBeEmpty("the days have room for suggestions");
+        chosenVisits.Should().OnlyContain(item => (item.PlannedDepartureUtc - item.PlannedArrivalUtc).TotalMinutes == 60);
+        suggestedVisits.Should().OnlyContain(item =>
+            (item.PlannedDepartureUtc - item.PlannedArrivalUtc).TotalMinutes == expectedSuggestionMinutes);
     }
 
     [Fact]

@@ -6,13 +6,15 @@ namespace TripMate.Application.Features.Scheduling.Common;
 
 /// <summary>
 /// ADR-002 G5: WeightedUtility visit reasons, in Vietnamese, taken from the parts of J that chose the visit: the traveler's
-/// own choice, an interest match (base score), the time-of-day factor and a short detour (travel cost). Web and Mobile show
+/// own choice, an interest match (base score), a notable place (UC-10 phase 2), the time-of-day factor and a short
+/// detour (travel cost). Web and Mobile show
 /// the text as-is; the itinerary explanation picks its preference and nearby templates from "sở thích" and "gần".
 /// </summary>
 internal static class PersonalizedVisitReasons
 {
     internal const string SelectedByTraveler = "Điểm bạn đã chọn";
     internal const string MatchesInterests = "Hợp sở thích của bạn";
+    internal const string Notable = "Điểm nổi bật";
     internal const string GoodTimeOfDay = "Đi vào khung giờ đẹp";
     internal const string NearRoute = "Gần lộ trình";
     internal const string FitsTrip = "Vừa thời gian chuyến đi";
@@ -30,9 +32,10 @@ internal static class PersonalizedVisitReasons
         bool matchesInterests,
         string? categoryName,
         double timeFitFactor,
-        int travelMinutes)
+        int travelMinutes,
+        bool isNotable = false)
     {
-        var parts = new List<string>(3);
+        var parts = new List<string>(4);
         if (isMandatory)
         {
             parts.Add(SelectedByTraveler);
@@ -40,6 +43,12 @@ internal static class PersonalizedVisitReasons
         else if (matchesInterests)
         {
             parts.Add(string.IsNullOrWhiteSpace(categoryName) ? MatchesInterests : $"{MatchesInterests} ({categoryName.Trim()})");
+        }
+
+        // A place the traveler chose is already explained by their choice; the tag says nothing more about it.
+        if (!isMandatory && isNotable)
+        {
+            parts.Add(Notable);
         }
 
         if (timeFitFactor >= GoodTimeFactor)
@@ -64,7 +73,7 @@ internal static class PersonalizedVisitReasons
     {
         var kept = (reason ?? string.Empty)
             .Split(Separator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(part => part == SelectedByTraveler || part == NearRoute || part.StartsWith(MatchesInterests, StringComparison.Ordinal))
+            .Where(part => part == SelectedByTraveler || part == Notable || part == NearRoute || part.StartsWith(MatchesInterests, StringComparison.Ordinal))
             .ToList();
         kept.Add(slotReason);
         return string.Join(Separator, kept);
@@ -116,7 +125,8 @@ internal static class PersonalizedVisitReasons
                     candidate.PreferenceScore > 0,
                     candidate.CategoryName,
                     factor,
-                    travelMinutes),
+                    travelMinutes,
+                    NotablePoiTag.IsNotable(candidate.Tags)),
             };
         }
 

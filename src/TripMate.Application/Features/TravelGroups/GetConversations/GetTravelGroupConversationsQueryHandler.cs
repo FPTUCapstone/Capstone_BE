@@ -38,6 +38,11 @@ public sealed class GetTravelGroupConversationsQueryHandler(IApplicationDbContex
                 group.CreatedAtUtc,
                 group.ItineraryId,
                 group.Itinerary.Title,
+                group.TripId,
+                TripTitle = dbContext.Trips
+                    .Where(trip => trip.Id == group.TripId)
+                    .Select(trip => trip.Title)
+                    .FirstOrDefault(),
                 group.Itinerary.SourceType,
                 group.HostUserId,
                 MemberCount = group.GroupMembers.Count(member => member.Status == GroupMemberStatus.Active),
@@ -64,9 +69,12 @@ public sealed class GetTravelGroupConversationsQueryHandler(IApplicationDbContex
 
         var items = rows.Take(request.Limit)
             .Select(row => new TravelGroupConversationResponse(
-                row.Id, row.Name, row.ItineraryId, row.Title, row.SourceType, row.HostUserId,
+                row.Id, row.Name, row.ItineraryId,
+                // A group of a multi-day trip is named after the trip, not after the day it was created on.
+                string.IsNullOrWhiteSpace(row.TripTitle) ? row.Title : row.TripTitle,
+                row.SourceType, row.HostUserId,
                 row.MemberCount, row.Status.ToString(), row.LastMessage, row.LastMessageAtUtc, row.UnreadCount,
-                row.CreatedAtUtc, row.AvatarUrl))
+                row.CreatedAtUtc, row.AvatarUrl, row.TripId))
             .ToList();
 
         return Result.Success(new GetTravelGroupConversationsResponse(

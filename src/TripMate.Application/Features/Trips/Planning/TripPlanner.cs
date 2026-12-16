@@ -171,8 +171,14 @@ public sealed class TripPlanner(
             .Where(poi => ranking.ProviderPoolPoiIds.Contains(poi.Id))
             .Select(poi => ranking.Entries[poi.Id])
             .ToArray();
-        var suggestions = MatrixCandidateSelector.Select([], pooled, pooled.Length).OrderedPoiIds
-            .Select(id => CreateSchedulingRequestCommandHandler.ToCandidate(poisById[id], tokens, ranking.Entries[id]))
+        var inputsFactory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
+        // The pace scales the places the system picks; the traveler's own places keep the catalog duration (spec A2).
+        var suggestions = inputsFactory.ApplyVisitDurations(
+                MatrixCandidateSelector.Select([], pooled, pooled.Length).OrderedPoiIds
+                    .Select(id => CreateSchedulingRequestCommandHandler.ToCandidate(poisById[id], tokens, ranking.Entries[id]))
+                    .ToArray(),
+                chosenIds,
+                profile)
             .ToArray();
         var chosen = chosenIds
             .Select(id => CreateSchedulingRequestCommandHandler.ToCandidate(poisById[id], tokens, rankingEntry: null))
@@ -185,7 +191,6 @@ public sealed class TripPlanner(
             command.TransportMode,
             cancellationToken);
         var frames = TripDayLayout.Build(command, timeZone, lodging, endPoi);
-        var inputsFactory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
         var lovedCategories = inputsFactory.DeriveLovedCategories(profile);
 
         // The ranking above and the rebalancing below can each take most of a lease on their own.

@@ -9,7 +9,8 @@ public sealed record TripResponse(
     decimal? BudgetVnd,
     TripPlaceDto? Lodging,
     IReadOnlyList<TripDayDto> Days,
-    IReadOnlyList<TripPlaceDto> UnplacedPlaces);
+    IReadOnlyList<TripPlaceDto> UnplacedPlaces,
+    bool IsOwner = true);
 
 public sealed record TripPlaceDto(long PoiId, string Name);
 

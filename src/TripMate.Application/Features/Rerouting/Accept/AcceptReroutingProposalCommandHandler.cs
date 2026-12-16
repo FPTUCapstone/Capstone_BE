@@ -101,7 +101,9 @@ public sealed class AcceptReroutingProposalCommandHandler(
             readCancellationToken => accessService.ResolveCurrentAsync(
                 session.RequestedItineraryId, request.TravelerUserId, trackCurrent: false, readCancellationToken),
             cancellationToken);
-        if (access.IsFailure)
+        // UC-10 multi-day: a companion sees every day of a trip, but only the owner changes it.
+        if (access.IsFailure
+            || (!access.Value.CanManage && session.Itinerary.SchedulingRequest?.TripId != null))
         {
             return ReroutingDecisionGate.NotFound<NavigationSessionResponse>();
         }

@@ -49,7 +49,10 @@ public sealed class GetActiveTripDetailsQueryHandler(
                 candidate.CurrentLatitude,
                 candidate.CurrentLongitude,
                 candidate.TravelerUser.FullName,
-                candidate.TravelerUser.Email))
+                candidate.TravelerUser.Email,
+                candidate.Itinerary.SchedulingRequest != null
+                    ? candidate.Itinerary.SchedulingRequest.TripId
+                    : null))
             .FirstOrDefaultAsync(cancellationToken);
 
         if (session is null)
@@ -73,9 +76,12 @@ public sealed class GetActiveTripDetailsQueryHandler(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var itineraryId = session.ItineraryId;
+        var tripId = session.TripId;
         var groups = await dbContext.TravelGroups
             .AsNoTracking()
-            .Where(group => group.ItineraryId == itineraryId)
+            // A group of a multi-day trip covers every day of it, and only while it is active.
+            .Where(group => (group.TripId == null && group.ItineraryId == itineraryId)
+                || (tripId != null && group.TripId == tripId && group.Status == TravelGroupStatus.Active))
             .OrderBy(group => group.Id)
             // The SQL column is nullable even though UC-17 creates named groups. Coalesce in
             // SQL so EF does not call GetString on a NULL value while materializing the row.
@@ -353,7 +359,8 @@ public sealed class GetActiveTripDetailsQueryHandler(
         decimal? CurrentLatitude,
         decimal? CurrentLongitude,
         string TravelerName,
-        string? TravelerEmail);
+        string? TravelerEmail,
+        long? TripId);
 
     private sealed record GroupRow(long GroupId, string? Name, string HostName);
 

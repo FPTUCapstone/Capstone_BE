@@ -31,6 +31,9 @@ internal sealed class ReroutingTestKit : IAsyncDisposable
 
     public Itinerary Itinerary { get; private set; } = null!;
 
+    /// <summary>Who navigates the next session. Someone other than <see cref="TravelerId"/> is a group companion.</summary>
+    public long SessionTravelerId { get; set; } = TravelerId;
+
     public ItineraryVersionService Service => new(Db, Routing);
 
     public static Task<ReroutingTestKit> CreateAsync() => Task.FromResult(new ReroutingTestKit(TestDbContext.Create()));
@@ -157,7 +160,7 @@ internal sealed class ReroutingTestKit : IAsyncDisposable
         var session = TripSession.Start(
             Itinerary.Id,
             Itinerary.Id,
-            TravelerId,
+            SessionTravelerId,
             Guid.NewGuid(),
             RequestStart,
             RequestStart.AddHours(12),

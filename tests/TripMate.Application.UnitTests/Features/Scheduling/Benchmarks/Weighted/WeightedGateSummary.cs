@@ -29,6 +29,9 @@ public sealed record WeightedGateRun(
     /// <summary>Visited optional POIs (mandatory stops are the same for every traveler).</summary>
     public IReadOnlyList<long> OptionalVisitPoiIds { get; init; } = [];
 
+    /// <summary>Planned minutes of every optional visit, to check the pace's visit duration policy.</summary>
+    public IReadOnlyList<(long PoiId, int Minutes)> OptionalVisitMinutes { get; init; } = [];
+
     /// <summary>Category of each visit, for the diversity check of travelers without a profile.</summary>
     public IReadOnlyList<string> VisitCategories { get; init; } = [];
 

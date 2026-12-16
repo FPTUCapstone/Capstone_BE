@@ -23,6 +23,7 @@ public sealed class ItineraryAccessService(IApplicationDbContext dbContext)
                 itinerary.Id,
                 itinerary.TravelerUserId,
                 itinerary.SchedulingRequestId,
+                TripId = itinerary.SchedulingRequest != null ? itinerary.SchedulingRequest.TripId : null,
             })
             .SingleOrDefaultAsync(cancellationToken);
 
@@ -34,10 +35,14 @@ public sealed class ItineraryAccessService(IApplicationDbContext dbContext)
         }
 
         var isOwner = requested.TravelerUserId == travelerUserId;
+        // A group of a multi-day trip covers every day of it. The null test matters: without it a
+        // single-day itinerary would match every group that has no trip.
+        var tripId = requested.TripId;
         var isGroupMember = requested.SchedulingRequestId.HasValue
             && await dbContext.TravelGroups.AnyAsync(
                 group => group.Status == TravelGroupStatus.Active
-                    && group.Itinerary.SchedulingRequestId == requested.SchedulingRequestId
+                    && (group.Itinerary.SchedulingRequestId == requested.SchedulingRequestId
+                        || (tripId != null && group.TripId == tripId))
                     && group.GroupMembers.Any(member =>
                         member.UserId == travelerUserId
                         && member.Status == GroupMemberStatus.Active),

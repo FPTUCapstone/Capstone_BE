@@ -582,10 +582,13 @@ public sealed class CreateSchedulingRequestCommandHandler(
             canonical,
             timeZone,
             endPoi,
-            matrixCandidates.Select(poi => ToCandidate(
-                poi,
-                preferenceTokens,
-                mandatoryIds.Contains(poi.Id) ? null : optionalRankingEntries[poi.Id])).ToArray(),
+            inputsFactory.ApplyVisitDurations(
+                matrixCandidates.Select(poi => ToCandidate(
+                    poi,
+                    preferenceTokens,
+                    mandatoryIds.Contains(poi.Id) ? null : optionalRankingEntries[poi.Id])).ToArray(),
+                mandatoryIds,
+                travelerProfile),
             lovedCategories);
         long generationStartedAt = Stopwatch.GetTimestamp();
         // One speed-adjusted, memoized routing serves the shortening, generation and the time-of-day refinement.

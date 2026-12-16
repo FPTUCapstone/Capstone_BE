@@ -42,6 +42,40 @@ public sealed class ShippedPaceCalibrationTests
         }
     }
 
+    /// <summary>
+    /// UC-10 phase 2 (AC-A2.5): the shipped configuration lengthens a relaxed traveler's optional visits by 20% and no
+    /// other pace, and the gate (which now applies the policy like production does) keeps Relaxed within 3 ± 1 stops.
+    /// </summary>
+    [Fact]
+    public async Task ShippedCalibration_LengthensRelaxedVisitsOnly_AndRelaxedStaysWithinTheStopTarget()
+    {
+        var configuration = WeightedGateConfiguration.LoadShipped(
+            WeightedGateConfiguration.FindRepositoryRoot(AppContext.BaseDirectory));
+        configuration.Personalization.VisitDurationFactor.Should().BeEquivalentTo(new Dictionary<TravelerPace, double>
+        {
+            [TravelerPace.Relaxed] = 1.2,
+            [TravelerPace.Moderate] = 1.0,
+            [TravelerPace.Fast] = 1.0,
+        });
+        var cityData = SchedulingBenchmarkScenarioFactory.CreateDaNangV3bData();
+        var scenario = SchedulingBenchmarkScenarioFactory.CreateScenario(cityData);
+        var (min, max) = WeightedGateSummary.StopTargets[TravelerPace.Relaxed];
+        var catalogMinutes = scenario.Candidates.ToDictionary(candidate => candidate.Id, candidate => candidate.VisitDurationMinutes);
+
+        foreach (var persona in cityData.Personas
+            .Where(persona => SchedulingBenchmarkScenarioFactory.CreateProfile(persona, cityData.StartAtUtc) is not null))
+        {
+            var run = await WeightedGateExecutor.RunAsync(
+                scenario, persona with { Pace = TravelerPace.Relaxed }, configuration, warmupIterations: 0, measuredIterations: 1);
+
+            run.StopCount.Should().BeInRange(min, max, persona.Id);
+            run.OptionalVisitMinutes.Should().NotBeEmpty(persona.Id);
+            run.OptionalVisitMinutes.Should().OnlyContain(
+                visit => visit.Minutes == VisitDurationPolicy.Scale(catalogMinutes[visit.PoiId], 1.2),
+                "{0}: every optional visit of a relaxed traveler is scaled", persona.Id);
+        }
+    }
+
     /// <summary>PLAN G4: a traveler without a profile gets a varied day (at least two POI categories), not one theme.</summary>
     [Fact]
     public async Task ShippedCalibration_GivesATravelerWithoutAProfileAtLeastTwoCategories()

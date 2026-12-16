@@ -6,7 +6,8 @@ internal sealed record PersonalizationPoiFeatures(
     decimal CategoryAffinity,
     decimal TagAffinity,
     decimal ScenicQuality,
-    decimal PhotoQuality);
+    decimal PhotoQuality,
+    decimal Notable = 0m);
 
 internal static class PersonalizationFeatureBuilder
 {
@@ -43,6 +44,7 @@ internal static class PersonalizationFeatureBuilder
             categoryAffinity,
             tagAffinity,
             scenicQuality,
-            photoQuality);
+            photoQuality,
+            NotablePoiTag.IsNotable(tagNames) ? 1m : 0m);
     }
 }
