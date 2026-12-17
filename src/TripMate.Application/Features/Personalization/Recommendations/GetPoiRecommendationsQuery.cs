@@ -9,5 +9,6 @@ public sealed record GetPoiRecommendationsQuery(
     decimal ExplorationLatitude,
     decimal ExplorationLongitude,
     int SearchRadiusKm,
-    int? Limit)
+    int? Limit,
+    string? City = null)
     : IRequest<Result<PoiRecommendationResultDto>>;

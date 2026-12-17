@@ -2,6 +2,7 @@ using MediatR;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 using TripMate.Api.Authorization;
 using TripMate.Api.Common;
@@ -71,6 +72,16 @@ public sealed class PublicPointsOfInterestController(ISender sender) : ApiContro
     {
         var result = await Sender.Send(new GetPoiRelatedQuery(id), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    [HttpGet("cities/nearby")]
+    public async Task<IActionResult> GetNearbyCity(
+        [FromQuery, BindRequired] decimal latitude,
+        [FromQuery, BindRequired] decimal longitude,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetNearbyPoiCityQuery(latitude, longitude), cancellationToken);
+        return result.IsSuccess ? new JsonResult(result.Value) : HandleFailure(result);
     }
 
     [HttpGet("{id}")]

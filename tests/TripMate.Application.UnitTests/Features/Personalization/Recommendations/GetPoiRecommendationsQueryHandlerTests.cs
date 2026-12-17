@@ -16,6 +16,25 @@ namespace TripMate.Application.UnitTests.Features.Personalization.Recommendation
 
 public sealed class GetPoiRecommendationsQueryHandlerTests
 {
+    [Fact]
+    public async Task Handle_WithCity_ReturnsOnlyThatCityWithinRadius()
+    {
+        await using var db = CreateDbContext();
+        var category = PoiCategory.Create("Culture", null);
+        db.PoiCategories.Add(category);
+        await db.SaveChangesAsync();
+        var selected = CreatePlanningReadyPoi(category, "Selected", 16.0471m, 108.2068m);
+        var other = CreatePlanningReadyPoi(category, "Other", 16.0471m, 108.2068m);
+        selected.SetCity("Đà Nẵng");
+        other.SetCity("Huế");
+        db.PointsOfInterest.AddRange(selected, other);
+        await db.SaveChangesAsync();
+
+        var result = await CreateHandler(db).Handle(CreateQuery() with { City = " Đà Nẵng " }, default);
+        result.Value.Items.Should().ContainSingle().Which.PoiId.Should().Be(selected.Id);
+        result.Value.TotalAvailable.Should().Be(1);
+    }
+
     private static readonly DateTimeOffset SeedTime =
         new(2026, 10, 2, 0, 0, 0, TimeSpan.Zero);
 

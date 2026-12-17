@@ -9,6 +9,7 @@ public sealed class GetPoiRecommendationsQueryValidator
 {
     public GetPoiRecommendationsQueryValidator()
     {
+        RuleFor(query => query.City).MaximumLength(100);
         RuleFor(query => query.ExplorationLatitude).InclusiveBetween(-90m, 90m);
         RuleFor(query => query.ExplorationLongitude).InclusiveBetween(-180m, 180m);
         RuleFor(query => query.SearchRadiusKm)

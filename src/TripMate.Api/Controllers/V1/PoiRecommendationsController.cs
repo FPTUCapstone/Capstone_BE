@@ -36,7 +36,8 @@ public sealed class PoiRecommendationsController(
             request.ExplorationLatitude,
             request.ExplorationLongitude,
             request.SearchRadiusKm,
-            request.Limit), cancellationToken);
+            request.Limit,
+            request.City), cancellationToken);
 
         return result.IsSuccess
             ? Ok(result.Value)
