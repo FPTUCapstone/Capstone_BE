@@ -3,6 +3,8 @@ using System.Text.Json;
 
 using MediatR;
 
+using Microsoft.EntityFrameworkCore;
+
 using Moq;
 
 using TripMate.Application.Common.Interfaces;
@@ -10,6 +12,7 @@ using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Bookings.Common;
 using TripMate.Application.Features.Bookings.Refunds;
 using TripMate.Application.Features.SupportChat;
+using TripMate.Application.UnitTests.TestUtilities;
 
 namespace TripMate.Application.UnitTests.Features.SupportChat;
 
@@ -21,6 +24,8 @@ public sealed class SupportChatUnifiedHandlerTests
     private readonly Mock<ISupportChatModel> model = new();
     private readonly Mock<ISupportChatPlanner> planner = new();
     private readonly Mock<ISupportChatLiveDataReader> live = new();
+    private readonly IApplicationDbContext dbContext = new TestDbContext(
+        new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
     public SupportChatUnifiedHandlerTests()
     {
@@ -36,7 +41,7 @@ public sealed class SupportChatUnifiedHandlerTests
     }
 
     private SendSupportChatMessageHandler Handler() => new(user.Object, sender.Object, knowledge.Object,
-        model.Object, planner.Object, live.Object);
+        model.Object, planner.Object, live.Object, dbContext);
 
     [Fact]
     public async Task LiveDataAnswersWithoutStaticDocumentMatchAndReturnsServerActions()

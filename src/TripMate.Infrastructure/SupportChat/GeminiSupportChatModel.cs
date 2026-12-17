@@ -128,6 +128,10 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
             throw new SupportChatUnavailableException();
         var answer = result.GetProperty("answer").GetString();
         var sourceIds = result.GetProperty("sourceIds").EnumerateArray().Select(id => id.GetString()).ToArray();
+        // When no knowledge passages exist (e.g. tour search path), the model should return empty
+        // sourceIds per system instructions. Discard any it returns to avoid vacuous validation failure.
+        if (grounding.Knowledge.Count == 0)
+            sourceIds = [];
         if (string.IsNullOrWhiteSpace(answer) || answer.Length > 6000 || sourceIds.Length > 3
             || sourceIds.Any(id => id is null || grounding.Knowledge.All(passage => passage.Source.Id != id))
             || sourceIds.Distinct(StringComparer.Ordinal).Count() != sourceIds.Length)

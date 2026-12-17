@@ -16,13 +16,23 @@ internal sealed class GeminiSupportChatKnowledge(GeminiSupportChatClient client)
     {
         client.EnsureEnabled();
         // Only static corpus vectors are retained. Query vectors and user text are request-local.
-        var documents = await GetCorpusVectorsAsync(cancellationToken);
-        var query = await client.SendAsync(client.Options.EmbeddingModel, "embedContent", new
+        double[][]? documents;
+        double[]? query;
+        try
         {
-            model = $"models/{client.Options.EmbeddingModel}",
-            content = new { parts = new[] { new { text = question } } },
-            taskType = "RETRIEVAL_QUERY"
-        }, root => ReadVector(root.GetProperty("embedding")), cancellationToken);
+            documents = await GetCorpusVectorsAsync(cancellationToken);
+            query = await client.SendAsync(client.Options.EmbeddingModel, "embedContent", new
+            {
+                model = $"models/{client.Options.EmbeddingModel}",
+                content = new { parts = new[] { new { text = question } } },
+                taskType = "RETRIEVAL_QUERY"
+            }, root => ReadVector(root.GetProperty("embedding")), cancellationToken);
+        }
+        catch (SupportChatUnavailableException)
+        {
+            // Embedding model unavailable — degrade gracefully by returning empty knowledge context.
+            return [];
+        }
         if (query.Length != documents[0].Length)
             throw new SupportChatUnavailableException();
         cancellationToken.ThrowIfCancellationRequested();
