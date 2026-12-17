@@ -27,14 +27,17 @@ public sealed partial class ServiceBooking
         var s = ReadUse();
         if (s == null || Status is not (Confirmed or Completed)) return [];
         if (s.Issue != null)
-            return role != "admin" ? [] : s.Issue switch {
-                "Condition" => ["assess"], "Quality" => ["resolve"],
+            return role != "admin" ? [] : s.Issue switch
+            {
+                "Condition" => ["assess"],
+                "Quality" => ["resolve"],
                 _ => ["verify", "retry"]
             };
         if (Status == Completed)
             return role == "traveler" && s.Stage == "Closed" && now <= OutcomeAtUtc?.AddDays(7)
                 ? ["complain"] : [];
-        if (role == "traveler") return s.Stage switch {
+        if (role == "traveler") return s.Stage switch
+        {
             "Ready" when s.Vehicle && now < StartAtUtc && s.Delivery == null => ["request"],
             "Delivery" => ["withdraw"],
             "Receipt" => ["receive", "dispute"],
@@ -45,7 +48,8 @@ public sealed partial class ServiceBooking
         };
         if (role != "provider") return [];
         if (s.Stage is "Receipt" or "Condition" or "Refund" && now >= s.Entries[^1].At.AddHours(24)) return ["escalate"];
-        return s.Stage switch {
+        return s.Stage switch
+        {
             "Delivery" => ["deliver", "decline"],
             "Ready" when now >= StartAtUtc && now < (EndAtUtc ?? StartAtUtc.AddDays(1)) => ["start"],
             "Correct" => ["start"],
@@ -75,7 +79,8 @@ public sealed partial class ServiceBooking
             if (amount > (action == "assess" ? s.Deduction : s.Security) || (amount > 0 && note.Length < 15)) return false;
         }
         else if (amount != 0) return false;
-        var next = action switch {
+        var next = action switch
+        {
             "request" => s with { Stage = "Delivery", Delivery = note },
             "withdraw" or "decline" => s with { Stage = "Ready", Delivery = null },
             "deliver" => s with { Stage = "Ready" },

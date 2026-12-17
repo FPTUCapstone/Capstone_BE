@@ -1,4 +1,5 @@
 using FluentAssertions;
+
 using TripMate.Domain.Entities;
 
 namespace TripMate.Application.UnitTests.Features.ServiceProviderRequests;
@@ -23,33 +24,33 @@ public class ServiceUseTests
     {
         var b = Rental();
         b.ReadUse()!.Security.Should().Be(1000000);
-        b.ApplyUse("provider",3,Start,"start","Biên bản 01",2500000).Should().BeTrue();
-        b.TryCancelByProvider("Hủy",Start).Should().BeFalse();
-        b.TryRecordOutcome(ServiceBooking.NoShow,0,3,Start.AddDays(2)).Should().BeFalse();
-        b.TryRecordOutcome(ServiceBooking.Completed,1500000,3,Start.AddDays(2)).Should().BeFalse();
+        b.ApplyUse("provider", 3, Start, "start", "Biên bản 01", 2500000).Should().BeTrue();
+        b.TryCancelByProvider("Hủy", Start).Should().BeFalse();
+        b.TryRecordOutcome(ServiceBooking.NoShow, 0, 3, Start.AddDays(2)).Should().BeFalse();
+        b.TryRecordOutcome(ServiceBooking.Completed, 1500000, 3, Start.AddDays(2)).Should().BeFalse();
         b.TryDefaultComplete(Start.AddDays(10)).Should().BeFalse();
-        b.Actions("provider",Start.AddHours(23)).Should().BeEmpty();
-        b.ApplyUse("provider",3,Start.AddDays(1),"escalate","Chờ khách xác nhận",0).Should().BeTrue();
+        b.Actions("provider", Start.AddHours(23)).Should().BeEmpty();
+        b.ApplyUse("provider", 3, Start.AddDays(1), "escalate", "Chờ khách xác nhận", 0).Should().BeTrue();
         b.NeedsReview.Should().BeTrue();
-        b.ApplyUse("admin",4,Start.AddDays(1),"retry","Cần sửa lại",0).Should().BeTrue();
-        b.TryCancelByProvider("Hủy",Start.AddDays(1)).Should().BeFalse();
-        b.ApplyUse("provider",3,Start.AddDays(1),"start","Biên bản sửa",2500000).Should().BeTrue();
+        b.ApplyUse("admin", 4, Start.AddDays(1), "retry", "Cần sửa lại", 0).Should().BeTrue();
+        b.TryCancelByProvider("Hủy", Start.AddDays(1)).Should().BeFalse();
+        b.ApplyUse("provider", 3, Start.AddDays(1), "start", "Biên bản sửa", 2500000).Should().BeTrue();
     }
 
     [Fact]
     public void FullDamageClaimNeedsEvidenceAndCannotIncreaseOnReview()
     {
         var b = Rental();
-        b.ApplyUse("provider",3,Start,"start","Biên bản 01",2500000).Should().BeTrue();
-        b.ApplyUse("traveler",1,Start,"receive",null,0).Should().BeTrue();
-        b.ApplyUse("provider",3,Start,"finish","Hư xe",1000000).Should().BeFalse();
-        b.ApplyUse("provider",3,Start,"finish","Hóa đơn thay gương 01",1000000).Should().BeTrue();
-        b.ApplyUse("traveler",1,Start,"dispute","Yêu cầu xác minh",0).Should().BeTrue();
-        b.ApplyUse("admin",4,Start,"assess","Kiểm tra chứng từ 01",1000001).Should().BeFalse();
-        b.ApplyUse("admin",4,Start,"assess","Kiểm tra chứng từ 01",1000000).Should().BeTrue();
+        b.ApplyUse("provider", 3, Start, "start", "Biên bản 01", 2500000).Should().BeTrue();
+        b.ApplyUse("traveler", 1, Start, "receive", null, 0).Should().BeTrue();
+        b.ApplyUse("provider", 3, Start, "finish", "Hư xe", 1000000).Should().BeFalse();
+        b.ApplyUse("provider", 3, Start, "finish", "Hóa đơn thay gương 01", 1000000).Should().BeTrue();
+        b.ApplyUse("traveler", 1, Start, "dispute", "Yêu cầu xác minh", 0).Should().BeTrue();
+        b.ApplyUse("admin", 4, Start, "assess", "Kiểm tra chứng từ 01", 1000001).Should().BeFalse();
+        b.ApplyUse("admin", 4, Start, "assess", "Kiểm tra chứng từ 01", 1000000).Should().BeTrue();
         b.Status.Should().Be(ServiceBooking.Completed);
         b.CommissionAmount.Should().Be(150000);
-        b.Actions("traveler",Start.AddDays(7)).Should().Contain("complain");
-        b.Actions("traveler",Start.AddDays(7).AddSeconds(1)).Should().BeEmpty();
+        b.Actions("traveler", Start.AddDays(7)).Should().Contain("complain");
+        b.Actions("traveler", Start.AddDays(7).AddSeconds(1)).Should().BeEmpty();
     }
 }

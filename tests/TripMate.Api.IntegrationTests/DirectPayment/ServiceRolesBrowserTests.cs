@@ -76,10 +76,14 @@ public sealed class ServiceRolesBrowserTests
                 await database.ExecuteNonQueryAsync($"INSERT INTO commercial.ServiceAvailability(service_id,starts_at,quantity) VALUES ({seed.ServiceId},'{day.UtcDateTime:yyyy-MM-ddTHH:mm:ss}',2)");
             var info = new System.Diagnostics.ProcessStartInfo("node")
             {
-                RedirectStandardInput=true, RedirectStandardOutput=true, RedirectStandardError=true, UseShellExecute=false, CreateNoWindow=true
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
             };
             info.ArgumentList.Add(script);
-            info.ArgumentList.Add(System.Text.Json.JsonSerializer.Serialize(new { operations, category, policy, poi, service=seed.ServiceId, day=day.ToString("yyyy-MM-dd") }));
+            info.ArgumentList.Add(System.Text.Json.JsonSerializer.Serialize(new { operations, category, policy, poi, service = seed.ServiceId, day = day.ToString("yyyy-MM-dd") }));
             using var process = System.Diagnostics.Process.Start(info)!;
             var error = process.StandardError.ReadToEndAsync();
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -101,16 +105,16 @@ public sealed class ServiceRolesBrowserTests
                     }
                     var client = role == "provider" ? provider : role == "staff" ? staff : traveler;
                     var body = data.GetProperty("body").GetString();
-                    using var req = new HttpRequestMessage(new HttpMethod(data.GetProperty("method").GetString()!),path);
-                    if (!string.IsNullOrWhiteSpace(body)) req.Content = new StringContent(body,System.Text.Encoding.UTF8,"application/json");
-                    if (data.TryGetProperty("key",out var key)) req.Headers.Add("Idempotency-Key",key.GetString());
-                    var res = await client.SendAsync(req,timeout.Token);
+                    using var req = new HttpRequestMessage(new HttpMethod(data.GetProperty("method").GetString()!), path);
+                    if (!string.IsNullOrWhiteSpace(body)) req.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+                    if (data.TryGetProperty("key", out var key)) req.Headers.Add("Idempotency-Key", key.GetString());
+                    var res = await client.SendAsync(req, timeout.Token);
                     var text = await res.Content.ReadAsStringAsync();
-                    await process.StandardInput.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new { status=(int)res.StatusCode,text }));
+                    await process.StandardInput.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new { status = (int)res.StatusCode, text }));
                 }
                 await process.WaitForExitAsync(timeout.Token);
-                process.ExitCode.Should().Be(0, "{0}",await error);
-                var final = await db.ServiceBookings.AsNoTracking().Where(b=>b.ServiceId==seed.ServiceId).OrderByDescending(b=>b.Id).FirstAsync();
+                process.ExitCode.Should().Be(0, "{0}", await error);
+                var final = await db.ServiceBookings.AsNoTracking().Where(b => b.ServiceId == seed.ServiceId).OrderByDescending(b => b.Id).FirstAsync();
                 if (operations)
                 {
                     final.Status.Should().Be("Completed");
@@ -125,10 +129,10 @@ public sealed class ServiceRolesBrowserTests
                 final.Status.Should().Be("Cancelled");
                 final.PaymentPolicy.Should().Be(policy);
                 final.CancelledBy.Should().Be(policy == "Full" ? "Provider" : "Traveler");
-                final.RefundStatus.Should().Be(policy=="PayAtVenue"?"None":"Completed");
-                final.RefundSettled.Should().Be(policy=="PayAtVenue"?0:policy=="Full"?final.TotalPrice:decimal.Floor(final.TotalPrice*0.3m));
+                final.RefundStatus.Should().Be(policy == "PayAtVenue" ? "None" : "Completed");
+                final.RefundSettled.Should().Be(policy == "PayAtVenue" ? 0 : policy == "Full" ? final.TotalPrice : decimal.Floor(final.TotalPrice * 0.3m));
             }
-            finally { if(!process.HasExited) process.Kill(true); }
+            finally { if (!process.HasExited) process.Kill(true); }
         }
     }
     private static async Task<long> AddStaffAsync(SqlServerTestDatabase database)

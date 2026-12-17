@@ -1,6 +1,9 @@
 using System.Text.Json;
+
 using MediatR;
+
 using Microsoft.EntityFrameworkCore;
+
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.CommercialServices.Booking;
@@ -62,7 +65,7 @@ public sealed class ReviewServiceRefundHandler(IApplicationDbContext db, ICurren
     }
 
     private static string Snapshot(ServiceBooking b) => JsonSerializer.Serialize(new
-        { b.RefundReference, b.RefundAmount, b.RefundReported, b.RefundSettled, b.RefundDisputedAt });
+    { b.RefundReference, b.RefundAmount, b.RefundReported, b.RefundSettled, b.RefundDisputedAt });
 
     private static Result<bool> Conflict() => Result.Failure<bool>(ProviderRequestErrors.VersionConflict,
         "Khoản hoàn đã thay đổi. Vui lòng tải lại để kiểm tra.");

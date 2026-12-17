@@ -267,8 +267,11 @@ public sealed class ServiceCancellationRefundSqlServerTests
 
         var startInfo = new System.Diagnostics.ProcessStartInfo("node")
         {
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
         };
         startInfo.ArgumentList.Add(harness);
         startInfo.ArgumentList.Add(width.ToString(System.Globalization.CultureInfo.InvariantCulture));
