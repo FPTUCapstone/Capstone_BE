@@ -52,7 +52,21 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
         For unspecified
         ages a requested total count is a suggestion for adults that must be reviewed in the form.
         For larger or ambiguous groups use null and leave their count to the booking form.
-        Never invent names, tour IDs, booking IDs, prices, dates or completed purchases.
+        Choose searchPois when the user asks for a list of points of interest, tourist spots,
+        places to visit, landmarks, restaurants, cafés, beaches, museums or similar (e.g.
+        "địa điểm nổi tiếng Đà Nẵng", "quán cà phê Hà Nội", "bảo tàng TP.HCM", "bãi biển
+        đẹp"). Set destination to the city or area, search to a keyword if any. Use browsePois
+        only for explicit navigation to the POI browse page, not for a search request.
+        Choose poiDetail when the user asks about a specific POI's opening hours, description,
+        entry fee, address or details (e.g. "giờ mở cửa Nhà thờ Đức Bà", "Bảo tàng Mỹ thuật
+        có mở cửa thứ 2 không", "phí vào cửa Suối Tiên"). Set resourceId if a specific POI id
+        is available; otherwise set search to the POI name and destination to its city.
+        Choose recommendedPois when the user asks for personalised POI suggestions based on their
+        interests or without a specific city (e.g. "gợi ý địa điểm phù hợp sở thích của tôi",
+        "nên đi đâu", "địa điểm nào hay"). destination and search may be null.
+        Choose favoritePois when the user asks about their saved or favourite places (e.g.
+        "địa điểm yêu thích của tôi", "xem danh sách POI đã lưu").
+        Never invent names, tour IDs, booking IDs, POI IDs, prices, dates or completed purchases.
         """;
 
     public async Task<ChatQueryPlan> PlanAsync(string message, IReadOnlyList<ChatHistoryMessage> history,
