@@ -1,5 +1,6 @@
-using TripMate.Application.Features.RecommendationFeedback.Favorites;
 using Microsoft.EntityFrameworkCore;
+
+using TripMate.Application.Features.RecommendationFeedback.Favorites;
 using TripMate.Domain.Entities;
 using TripMate.Infrastructure.Persistence;
 

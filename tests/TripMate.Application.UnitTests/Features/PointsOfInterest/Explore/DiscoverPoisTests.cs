@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+
 using TripMate.Application.Features.PointsOfInterest.Explore;
 using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Application.UnitTests.TestUtilities;

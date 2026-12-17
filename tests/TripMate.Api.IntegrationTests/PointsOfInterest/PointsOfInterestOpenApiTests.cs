@@ -425,7 +425,7 @@ public sealed class PointsOfInterestOpenApiTests
         // PagedPoiResponseDto
         var pagedSchema = schemas.GetProperty("PagedPoiResponseDto");
         RequiredPropertyNames(pagedSchema).Should().BeEquivalentTo(
-            ["page", "pageSize", "totalCount", "totalPages", "items"]);
+            ["page", "pageSize", "totalCount", "totalPages", "items", "hasPreferences", "personalizedCount"]);
 
         // PoiListItemDto
         var itemSchema = schemas.GetProperty("PoiListItemDto");

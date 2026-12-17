@@ -1,5 +1,7 @@
 using MediatR;
+
 using Moq;
+
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.PointsOfInterest.Cities;
 

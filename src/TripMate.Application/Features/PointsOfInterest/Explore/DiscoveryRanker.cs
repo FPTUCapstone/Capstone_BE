@@ -1,6 +1,8 @@
+using System.Globalization;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
-using System.Globalization;
+
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Personalization;
@@ -92,8 +94,14 @@ internal sealed class DiscoveryRanker(
 
         var rows = await query.Select(p => new
         {
-            p.Id, p.CategoryId, Category = p.Category.Name, p.Latitude, p.Longitude,
-            Tags = p.PoiTags.Select(t => t.Tag.Name).ToArray(), p.ScenicScore, p.PhotoRating,
+            p.Id,
+            p.CategoryId,
+            Category = p.Category.Name,
+            p.Latitude,
+            p.Longitude,
+            Tags = p.PoiTags.Select(t => t.Tag.Name).ToArray(),
+            p.ScenicScore,
+            p.PhotoRating,
         }).ToArrayAsync(ct);
         if (filters.MaxDistanceKm.HasValue && filters.OriginLatitude.HasValue && filters.OriginLongitude.HasValue)
         {
@@ -152,10 +160,17 @@ internal sealed class DiscoveryRanker(
 
     private static string DisplayName(string name) => TravelerPreferenceScoring.NormalizePoiPreferenceToken(name) switch
     {
-        "nature" => "thiên nhiên", "natural attraction" => "tham quan thiên nhiên",
-        "beach" => "biển", "culture" => "văn hóa", "museum" => "bảo tàng",
-        "history" => "lịch sử", "heritage" => "di sản", "architecture" => "kiến trúc",
-        "culinary" => "ẩm thực", "relaxation" => "thư giãn", "photography" => "chụp ảnh",
+        "nature" => "thiên nhiên",
+        "natural attraction" => "tham quan thiên nhiên",
+        "beach" => "biển",
+        "culture" => "văn hóa",
+        "museum" => "bảo tàng",
+        "history" => "lịch sử",
+        "heritage" => "di sản",
+        "architecture" => "kiến trúc",
+        "culinary" => "ẩm thực",
+        "relaxation" => "thư giãn",
+        "photography" => "chụp ảnh",
         _ => name,
     };
 
