@@ -208,8 +208,14 @@ public sealed class UpdateBookingParticipantCommandHandler(
             if (blocked is not null)
                 return Result.Failure<MyBookingParticipantDto>(BookingParticipantErrorCodes.EditClosed, blocked);
 
-            var before = new { participant.FullName, participant.PhoneNumber, participant.Email,
-                IdDocumentType = participant.IdDocumentType?.ToString(), participant.Nationality };
+            var before = new
+            {
+                participant.FullName,
+                participant.PhoneNumber,
+                participant.Email,
+                IdDocumentType = participant.IdDocumentType?.ToString(),
+                participant.Nationality,
+            };
             bool replaceDocument = request.IdDocumentNumber is not null;
             string? protectedDocument = string.IsNullOrWhiteSpace(request.IdDocumentNumber)
                 ? null
@@ -224,8 +230,11 @@ public sealed class UpdateBookingParticipantCommandHandler(
                 beforeData: JsonSerializer.Serialize(before),
                 afterData: JsonSerializer.Serialize(new
                 {
-                    participant.FullName, participant.PhoneNumber, participant.Email,
-                    IdDocumentType = participant.IdDocumentType?.ToString(), participant.Nationality,
+                    participant.FullName,
+                    participant.PhoneNumber,
+                    participant.Email,
+                    IdDocumentType = participant.IdDocumentType?.ToString(),
+                    participant.Nationality,
                     IdDocumentChanged = replaceDocument,
                 })));
             if (booking.TourSchedule.Tour is { OperatorUserId: > 0 } tour)
