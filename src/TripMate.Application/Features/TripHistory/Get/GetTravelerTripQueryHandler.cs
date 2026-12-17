@@ -64,8 +64,14 @@ public sealed class GetTravelerTripQueryHandler(
             return null;
         }
 
-        bool hasRefund = await TripRefundHistory.BookingIds(dbContext).ContainsAsync(bookingId, cancellationToken);
-        var tab = hasRefund ? List.ListTravelerTripsQuery.TabCancelled : TripHistoryClassifier.TryTabForBooking(row.Status);
+        bool wholeBookingRefund = await TripRefundHistory.BookingIds(dbContext).ContainsAsync(bookingId, cancellationToken);
+        var tab = wholeBookingRefund ? List.ListTravelerTripsQuery.TabCancelled : TripHistoryClassifier.TryTabForBooking(row.Status);
+        // A BR-158 partial-cancellation refund does not change the tab, but the Traveler still sees it.
+        bool hasRefund = wholeBookingRefund
+            || await dbContext.Refunds.AsNoTracking().AnyAsync(
+                refund => refund.BookingId == bookingId && refund.Status != RefundStatus.Rejected, cancellationToken)
+            || await dbContext.DirectRefundCases.AsNoTracking().AnyAsync(
+                directCase => directCase.BookingId == bookingId, cancellationToken);
         if (tab is null)
         {
             return null;
@@ -82,7 +88,7 @@ public sealed class GetTravelerTripQueryHandler(
         }
 
         var counts = await dbContext.BookingParticipants.AsNoTracking()
-            .Where(participant => participant.BookingId == bookingId)
+            .Where(participant => participant.BookingId == bookingId && participant.CancelledAtUtc == null)
             .GroupBy(participant => participant.ParticipantType)
             .Select(group => new { Type = group.Key, Count = group.Count() })
             .ToListAsync(cancellationToken);

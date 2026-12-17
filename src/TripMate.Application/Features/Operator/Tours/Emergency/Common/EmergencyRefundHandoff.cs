@@ -245,6 +245,7 @@ public static class EmergencyRefundHandoff
         EmergencyTourReason.DestinationUnavailable => "điểm đến không hoạt động",
         EmergencyTourReason.TransportFailure => "sự cố phương tiện",
         EmergencyTourReason.SafetyIncident => "sự cố an toàn",
+        EmergencyTourReason.NotEnoughParticipants => "không đủ số khách tối thiểu",
         _ => "lý do khác",
     };
 

@@ -48,6 +48,9 @@ public static class AuditActionTypes
     public const string WeatherSafetyReviewEscalated = "WEATHER_SAFETY_REVIEW_ESCALATED";
     public const string BookingItineraryMaterializationFailed = "BOOKING_ITINERARY_MATERIALIZATION_FAILED";
     public const string BookingBalanceOverdueCancelled = "BOOKING_BALANCE_OVERDUE_CANCELLED";
+    public const string BookingCompleted = "BOOKING_COMPLETED";
+    public const string BookingParticipantsCancelled = "BOOKING_PARTICIPANTS_CANCELLED";
+    public const string BookingParticipantUpdated = "BOOKING_PARTICIPANT_UPDATED";
 
     // UC-05 Sign Out
     public const string AuthSignOut = "AUTH_SIGN_OUT";
