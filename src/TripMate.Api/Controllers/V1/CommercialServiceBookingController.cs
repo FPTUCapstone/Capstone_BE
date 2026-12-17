@@ -16,6 +16,21 @@ namespace TripMate.Api.Controllers.V1;
 
 public sealed class CommercialServiceBookingController(ISender sender) : ApiControllerBase(sender)
 {
+    [Authorize(Roles = nameof(UserRole.Staff))]
+    [HttpGet("api/v1/admin/service-ops")]
+    public async Task<IActionResult> Cases(CancellationToken token) =>
+        Respond(await Sender.Send(new ServiceOperations("admin", null, null), token));
+
+    [Authorize]
+    [HttpGet("api/v1/{role:regex(^(traveler|provider|admin)$)}/service-ops/{id:long}")]
+    public async Task<IActionResult> ReadOperations(string role, long id, CancellationToken token) =>
+        Respond(await Sender.Send(new ServiceOperations(role, id, null), token));
+
+    [Authorize]
+    [HttpPost("api/v1/{role:regex(^(traveler|provider|admin)$)}/service-ops/{id:long}")]
+    public async Task<IActionResult> ApplyOperation(string role, long id, [FromBody] UseChange change, CancellationToken token) =>
+        Respond(await Sender.Send(new ServiceOperations(role, id, change), token));
+
     [AllowAnonymous]
     [HttpGet("api/v1/commercial-services/poi/{poiId:long}/options")]
     public async Task<IActionResult> Options(long poiId, CancellationToken token) =>
@@ -79,8 +94,8 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
     [Authorize(Roles = nameof(UserRole.Traveler))]
     // TM-231 D1/D2: pending, awaiting payment or confirmed (before start); the receipt carries the refund owed.
     [HttpPost("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}/cancel")]
-    public async Task<IActionResult> Cancel(long bookingId, CancellationToken token) =>
-        Respond(await Sender.Send(new CancelTravelerServiceBooking(bookingId), token));
+    public async Task<IActionResult> Cancel(long bookingId, CancellationToken token, [FromQuery] decimal? expectedRefund = null) =>
+        Respond(await Sender.Send(new CancelTravelerServiceBooking(bookingId, expectedRefund), token));
 
     /// <summary>TM-231 plan C3 (spec §12.3 C1–C4): create or reuse the payOS link of an accepted prepaid request.</summary>
     [Authorize(Roles = nameof(UserRole.Traveler))]
@@ -105,6 +120,18 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
     [HttpPost("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}/payments/mock-complete")]
     public async Task<IActionResult> MockCompletePayment(long bookingId, CancellationToken token) =>
         Respond(await Sender.Send(new MockCompleteServicePayment(bookingId), token));
+
+    public sealed record RefundReviewBody(string Decision, string Version, string? Evidence);
+
+    [Authorize(Roles = nameof(UserRole.Traveler))]
+    [HttpPost("api/v1/traveler/service-booking-requests/{id:long:min(1)}/refund-review")]
+    public async Task<IActionResult> Review(long id, [FromBody] RefundReviewBody body, CancellationToken token) =>
+        Respond(await Sender.Send(new ReviewServiceRefund(id, body.Decision, body.Version, null), token));
+
+    [Authorize(Roles = nameof(UserRole.Staff))]
+    [HttpPost("api/v1/admin/service-bookings/refunds/{id:long:min(1)}/review")]
+    public async Task<IActionResult> Resolve(long id, [FromBody] RefundReviewBody body, CancellationToken token) =>
+        Respond(await Sender.Send(new ReviewServiceRefund(id, body.Decision, body.Version, body.Evidence), token));
 
     private IActionResult Respond<T>(Result<T> result)
     {

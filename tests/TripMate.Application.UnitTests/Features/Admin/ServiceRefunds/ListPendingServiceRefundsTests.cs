@@ -154,6 +154,7 @@ public sealed class ListPendingServiceRefundsTests
         var settled = Paid(504);
         settled.TryCancelByProvider("Hết phòng", Now.AddDays(-20)).Should().BeTrue();
         settled.TryConfirmRefund("FT-1", Now.AddDays(-19)).Should().BeTrue();
+        settled.ReviewRefund("received", Now).Should().BeTrue();
         var noRefund = Paid(505);
         context.ServiceBookings.AddRange(old, recent, duplicate, settled, noRefund);
         await context.SaveChangesAsync();

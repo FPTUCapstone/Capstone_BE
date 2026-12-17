@@ -147,7 +147,7 @@ public sealed class ProviderRequestCancelRefundTests
     }
 
     [Fact]
-    public async Task Refund_confirmation_completes_the_refund_and_tells_the_traveler()
+    public async Task Refund_confirmation_reports_the_transfer_and_tells_the_traveler()
     {
         await using var fixture = await Fixture.Create();
         var id = await fixture.AddPaidAsync(1_000_000m);
@@ -159,7 +159,8 @@ public sealed class ProviderRequestCancelRefundTests
         var result = await fixture.ConfirmRefundAsync(id, "  FT2612090001  ");
 
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        result.Value.RefundStatus.Should().Be(ServiceBooking.RefundStatusCompleted);
+        result.Value.RefundStatus.Should().Be(ServiceBooking.RefundStatusPending);
+        result.Value.RefundReported.Should().BePositive();
         result.Value.RefundReference.Should().Be("FT2612090001");
         var notice = await fixture.Database.Notifications.AsNoTracking().SingleAsync();
         notice.UserId.Should().Be(10);
@@ -239,7 +240,8 @@ public sealed class ProviderRequestCancelRefundTests
 
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
         result.Value.Status.Should().Be(ServiceBooking.Confirmed);
-        result.Value.RefundStatus.Should().Be(ServiceBooking.RefundStatusCompleted);
+        result.Value.RefundStatus.Should().Be(ServiceBooking.RefundStatusPending);
+        result.Value.RefundReported.Should().BePositive();
     }
 
     [Fact]
@@ -272,6 +274,32 @@ public sealed class ProviderRequestCancelRefundTests
 
         page.IsSuccess.Should().BeTrue(page.ErrorMessage);
         page.Value.Items.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Traveler_can_only_review_their_own_current_transfer()
+    {
+        await using var fixture = await Fixture.Create();
+        var id = await fixture.AddPaidAsync(1_000_000m);
+        await fixture.CancelAsync(id, "Xe hỏng");
+        await fixture.ConfirmRefundAsync(id, "FT-1");
+        var db = fixture.Database;
+        db.ChangeTracker.Clear();
+        var booking = await db.ServiceBookings.SingleAsync(b => b.Id == id);
+        db.Users.Add(new User { Id = 11, Role = UserRole.Traveler, FullName = "Other traveler", Status = AccountStatus.Active });
+        (await db.Users.SingleAsync(u => u.Id == 10)).Role = UserRole.Traveler;
+        await db.SaveChangesAsync();
+        fixture.Current.SetupGet(c => c.Role).Returns(nameof(UserRole.Traveler));
+        fixture.Current.SetupGet(c => c.UserId).Returns(11L);
+        var handler = new ReviewServiceRefundHandler(fixture.Port.Object, fixture.Current.Object, fixture.Clock.Object);
+        var request = new ReviewServiceRefund(id, "received", Convert.ToBase64String(booking.RowVersion), null);
+        (await handler.Handle(request, default)).ErrorCode.Should().Be(ProviderRequestErrors.NotFound);
+        fixture.Current.SetupGet(c => c.UserId).Returns(10L);
+        (await handler.Handle(request with { Decision = "verified" }, default)).ErrorCode.Should().Be(ProviderRequestErrors.Forbidden);
+        (await handler.Handle(request with { Version = "old" }, default)).ErrorCode.Should().Be(ProviderRequestErrors.VersionConflict);
+        (await handler.Handle(request, default)).IsSuccess.Should().BeTrue();
+        booking.RefundSettled.Should().Be(1_000_000m);
+        booking.RefundStatus.Should().Be(ServiceBooking.RefundStatusCompleted);
     }
 
     private sealed class Fixture : IAsyncDisposable

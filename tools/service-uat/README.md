@@ -1,0 +1,33 @@
+# Kiểm thử thuê xe và lưu trú
+
+Chỉ chạy với SQL Server thử có quyền tạo và xóa database tạm. Dùng bản Web tương ứng đã cài phụ thuộc và Chromium của Playwright. Các script ghi ảnh và nhật ký ra thư mục thử. Không dùng tài khoản thật.
+
+## Next.js và Kestrel
+
+Đặt biến môi trường cho tiến trình kiểm thử và Node trước khi chạy.
+
+- TRIPMATE_SQLSERVER_TEST_CONNECTION dùng cho SQL Server thử của bộ integration test.
+- TRIPMATE_WEB_ROOT là đường dẫn tuyệt đối đến thư mục Web chứa package.json.
+- TRIPMATE_NEXT_FIXTURE là đường dẫn tuyệt đối tới thư mục trống mới bên ngoài kho mã nguồn.
+- NEXT_UAT_PASSWORD là mật khẩu ngẫu nhiên riêng cho các tài khoản thử, dùng chung giữa host .NET và script trình duyệt. Không đưa vào biến NEXT_PUBLIC.
+- UAT_BROWSER là đường dẫn đến Chromium nếu không dùng bản mặc định của Playwright.
+
+Từ thư mục gốc Backend chạy `dotnet test tests/TripMate.Api.IntegrationTests --filter FullyQualifiedName~NextServiceHostTests`. Đợi fixture.json trong TRIPMATE_NEXT_FIXTURE. Kestrel lắng nghe ở 127.0.0.1 cổng 5317.
+
+Trong terminal Web riêng, đặt TRIPMATE_WEB_ORIGIN bằng http://127.0.0.1:3317, TRIPMATE_API_BASE_URL bằng http://127.0.0.1:5317, NEXT_PUBLIC_API_URL bằng /api/v1 và TRIPMATE_ADMIN_SESSION_SECRET bằng 32 byte ngẫu nhiên mã hóa base64url không padding. Chạy `node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3317`.
+
+Trong thư mục này chạy tuần tự và kiểm tra mã thoát của từng lệnh.
+
+```sh
+node next-roles.cjs Vehicle
+node next-roles.cjs Hotel
+node next-bell.cjs
+```
+
+Kiểm tra sáu nhật ký kết thúc bằng SUCCESS cho mỗi loại dịch vụ và hai cặp BELL PASS, PRIVATE PASS. Kết quả test host .NET riêng chỉ xác nhận host chạy và kết thúc được. Tạo tệp done trong TRIPMATE_NEXT_FIXTURE để host giải phóng database sau khi chạy, kể cả khi có lỗi. Dừng Next.js.
+
+Thanh toán dùng Mock. Bộ thử đổi thời điểm bắt đầu và kết thúc trên đơn thử sau khi đặt để kiểm tra bàn giao. Mã biên nhận hoàn là dữ liệu giả lập.
+
+## Kiểm tra nhanh qua TestServer
+
+Tạo thư mục trống bên ngoài kho cho TRIPMATE_ROLES_OUTPUT. Đặt TRIPMATE_ROLES_UAT là đường dẫn tuyệt đối đến roles.cjs. Giữ TRIPMATE_WEB_ROOT, UAT_BROWSER và TRIPMATE_SQLSERVER_TEST_CONNECTION. Chạy `dotnet test tests/TripMate.Api.IntegrationTests --filter FullyQualifiedName~ServiceRolesBrowserTests` từ gốc Backend với TRIPMATE_OPERATIONS bằng 1 cho quyết toán và 0 cho hủy. Chế độ này thay thế phiên đăng nhập và proxy bằng bộ nối kiểm thử.
