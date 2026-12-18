@@ -85,7 +85,26 @@ public sealed class ApprovePendingChangeCommandHandler(
                         OperatorTourErrorCodes.ScheduleHasActiveBookings,
                         "MSG143: the capacity cannot be reduced below the number of slots already sold.");
                 }
+
+                if (proposed.ScheduleId is { } lockedScheduleId
+                    && liveSchedulesById.TryGetValue(lockedScheduleId, out var lockedSchedule))
+                {
+                    var soldScheduleCheck = SoldScheduleChangeGuard.Validate(lockedSchedule, proposed);
+                    if (soldScheduleCheck.IsFailure)
+                    {
+                        return Result.Failure<PendingChangeDecisionResponse>(
+                            soldScheduleCheck.ErrorCode!, soldScheduleCheck.ErrorMessage!);
+                    }
+                }
             }
+
+            // Travelers holding seats are told when the meeting point of their departure moves.
+            var meetingPointChanges = proposedSchedules
+                .Where(proposed => proposed.ScheduleId is { } id
+                    && liveSchedulesById.TryGetValue(id, out var live)
+                    && live.ReservedCapacity > 0
+                    && SoldScheduleChangeGuard.MeetingPointChanged(live, proposed))
+                .ToDictionary(proposed => proposed.ScheduleId!.Value, proposed => proposed.MeetingPoint?.Trim());
 
             CancellationPolicyTemplate? policy = await dbContext.CancellationPolicyTemplates
                 .Include(template => template.Rules)
@@ -180,6 +199,9 @@ public sealed class ApprovePendingChangeCommandHandler(
                     string.Join(",", referencedIds));
             }
 
+            if (meetingPointChanges.Count > 0)
+                await NotifyMeetingPointChangesAsync(tour, meetingPointChanges, now, transactionCancellationToken);
+
             changeSet.MarkApplied(adminUserId, now);
             dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(adminUserId,
                 AuditActionTypes.TourPendingChangeApproved, AuditEntityTypes.Tour, tour.Id, now,
@@ -214,6 +236,40 @@ public sealed class ApprovePendingChangeCommandHandler(
         }
 
         return decision;
+    }
+
+    private async Task NotifyMeetingPointChangesAsync(Tour tour, IReadOnlyDictionary<long, string?> changes,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        long[] scheduleIds = changes.Keys.ToArray();
+        var bookings = await dbContext.Bookings.AsNoTracking()
+            .Where(booking => scheduleIds.Contains(booking.TourScheduleId)
+                && (booking.Status == BookingStatus.PendingPayment
+                    || booking.Status == BookingStatus.DepositPaid
+                    || booking.Status == BookingStatus.Confirmed))
+            .Select(booking => new { booking.Id, booking.TravelerUserId, booking.BookingCode, booking.TourScheduleId })
+            .ToListAsync(cancellationToken);
+        foreach (var booking in bookings)
+        {
+            string meetingPoint = string.IsNullOrWhiteSpace(changes[booking.TourScheduleId])
+                ? "(nhà điều hành sẽ thông báo sau)"
+                : changes[booking.TourScheduleId]!;
+            string body = $"Điểm hẹn của tour {tour.Title} (đơn {booking.BookingCode}) đã đổi thành: {meetingPoint}. "
+                + "Ngày giờ khởi hành không thay đổi. Nếu điểm hẹn mới không phù hợp, bạn có thể liên hệ nhà điều hành hoặc hủy đơn theo chính sách.";
+            if (body.Length > 1000) body = body[..997] + "...";
+            dbContext.Notifications.Add(new Notification
+            {
+                UserId = booking.TravelerUserId,
+                Channel = NotificationChannel.InApp,
+                Type = Notification.TourMeetingPointChangedType,
+                Title = "Điểm hẹn tour đã thay đổi",
+                Body = body,
+                RelatedEntityType = Notification.BookingRelatedEntityType,
+                RelatedEntityId = booking.Id,
+                Status = NotificationStatus.Pending,
+                CreatedAtUtc = now,
+            });
+        }
     }
 
     private async Task<IReadOnlyCollection<long>> LoadReferencedScheduleIdsAsync(

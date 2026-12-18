@@ -36,6 +36,7 @@ public static class DependencyInjection
         services.AddScoped<PendingBookingExpiryProcessor>();
         services.AddScoped<BalancePaymentLifecycleProcessor>();
         services.AddScoped<TripMate.Application.Features.Traveler.Bookings.Reminders.TripReminderProcessor>();
+        services.AddScoped<TripMate.Application.Features.Traveler.Bookings.Completion.TourCompletionProcessor>();
         services.AddScoped<BookingInvoiceAssembler>();
         services.AddScoped<OperatorRevenueAggregator>();
         services.AddScoped<TourItineraryWarningService>();

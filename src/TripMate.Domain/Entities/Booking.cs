@@ -90,6 +90,13 @@ public class Booking : BaseEntity
     /// <summary>Subtotal before voucher discount, derived from the two persisted amounts.</summary>
     public decimal SubtotalAmount => TotalAmount + DiscountAmount;
 
+    /// <summary>Participants still travelling (not cancelled individually under BR-158).</summary>
+    public IEnumerable<BookingParticipant> GetActiveParticipants() => _participants.Where(p => !p.IsCancelled);
+
+    /// <summary>Sum of the PaidAmount shares already released by partial cancellations (BR-158).</summary>
+    public decimal CancelledParticipantsPaidShare =>
+        _participants.Where(p => p.IsCancelled).Sum(p => p.CancelledPaidShare ?? 0m);
+
     /// <summary>Unpaid amount remaining on this booking.</summary>
     public decimal RemainingBalanceAmount => Math.Max(0m, TotalAmount - PaidAmount);
 
@@ -392,6 +399,47 @@ public class Booking : BaseEntity
         CancelReason = reason;
     }
 
+    /// <summary>
+    /// BR-158: cancels some participants of a fully paid group booking. Their seats leave
+    /// <see cref="Quantity"/>, each records the PaidAmount share it releases, and the rest of the
+    /// booking (status, ticket, payment) is unchanged. At least one participant must remain;
+    /// cancelling everyone is a full cancellation.
+    /// </summary>
+    public void CancelParticipants(IReadOnlyDictionary<long, decimal> paidSharesByParticipantId,
+        long operationId, DateTimeOffset cancelledAtUtc)
+    {
+        ArgumentNullException.ThrowIfNull(paidSharesByParticipantId);
+        if (Status != BookingStatus.Confirmed || PaymentStatus != PaymentStatus.Paid)
+            throw new InvalidOperationException("Only a fully paid, confirmed booking can be partly cancelled.");
+        if (paidSharesByParticipantId.Count == 0)
+            throw new ArgumentException("At least one participant is required.", nameof(paidSharesByParticipantId));
+
+        var selected = _participants.Where(p => paidSharesByParticipantId.ContainsKey(p.Id)).ToList();
+        if (selected.Count != paidSharesByParticipantId.Count || selected.Any(p => p.IsCancelled))
+            throw new InvalidOperationException("Every selected participant must be an active participant of this booking.");
+        if (selected.Count >= GetActiveParticipants().Count() || selected.Count >= Quantity)
+            throw new InvalidOperationException("At least one participant must remain on the booking.");
+
+        foreach (var participant in selected)
+            participant.MarkCancelled(cancelledAtUtc, paidSharesByParticipantId[participant.Id], operationId);
+        Quantity -= selected.Count;
+    }
+
+    /// <summary>
+    /// Tour Completion Service (SRS 2.2.x, "sets a booking to Completed after the tour ends"):
+    /// a Confirmed booking becomes Completed once its departure has ended. Cancelled, Expired,
+    /// Interrupted and unpaid bookings never complete. Returns false when nothing changed so the
+    /// sweep stays idempotent.
+    /// </summary>
+    public bool MarkCompleted(DateTimeOffset departureEndAtUtc, DateTimeOffset nowUtc)
+    {
+        if (Status != BookingStatus.Confirmed || nowUtc.ToUniversalTime() < departureEndAtUtc.ToUniversalTime())
+            return false;
+
+        Status = BookingStatus.Completed;
+        return true;
+    }
+
     public void Interrupt(DateTimeOffset interruptedAtUtc, string reason)
     {
         if (Status is not (BookingStatus.PendingPayment or BookingStatus.DepositPaid or BookingStatus.Confirmed))
@@ -407,6 +455,17 @@ public class Booking : BaseEntity
 
     public void ApplyRefund(decimal cumulativeRefundAmount)
     {
+        if (Status is BookingStatus.Confirmed or BookingStatus.Completed)
+        {
+            // BR-158 partial cancellation (or an accepted complaint): the booking keeps travelling,
+            // so its ticket, check-in and settlement still see it as Paid. The refund itself is
+            // tracked on payment.Refunds / DirectRefundCases.
+            decimal activeCap = PaidAmount > 0m ? PaidAmount : TotalAmount;
+            if (cumulativeRefundAmount < 0 || cumulativeRefundAmount > activeCap)
+                throw new ArgumentOutOfRangeException(nameof(cumulativeRefundAmount));
+            return;
+        }
+
         if (Status != BookingStatus.Cancelled)
             throw new InvalidOperationException("Only a cancelled booking can receive a refund.");
 

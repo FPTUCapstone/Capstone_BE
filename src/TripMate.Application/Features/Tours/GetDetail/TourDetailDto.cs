@@ -84,6 +84,15 @@ public sealed record TourDetailScheduleDto(
 {
     public int MinimumCapacity { get; init; } = 1;
 
+    /// <summary>
+    /// True once paid or deposit-paid participants reach <see cref="MinimumCapacity"/>: the
+    /// operator has the group it needs, so the Traveler can plan around this date.
+    /// </summary>
+    public bool IsDepartureGuaranteed { get; init; }
+
+    /// <summary>Participants still needed before the departure is guaranteed (0 once it is).</summary>
+    public int ParticipantsNeededForGuarantee { get; init; }
+
     public decimal? MeetingLatitude { get; init; }
 
     public decimal? MeetingLongitude { get; init; }

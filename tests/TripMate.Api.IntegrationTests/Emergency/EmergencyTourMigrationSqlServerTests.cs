@@ -421,7 +421,7 @@ public sealed class EmergencyTourMigrationSqlServerTests
             INSERT INTO commerce.Tours (operator_user_id, title, base_price) VALUES (@operator, N'Da Nang', 1000000);
             DECLARE @tour BIGINT = SCOPE_IDENTITY();
             INSERT INTO commerce.TourSchedules (tour_id, start_datetime, end_datetime, total_capacity)
-                VALUES (@tour, '2026-12-01T08:00:00', '2026-12-01T17:00:00', 20);
+                VALUES (@tour, '2099-12-01T08:00:00', '2099-12-01T17:00:00', 20); -- future: the tour-completion backfill must leave it alone
             DECLARE @schedule BIGINT = SCOPE_IDENTITY();
             INSERT INTO commerce.Bookings (booking_code, traveler_user_id, tour_schedule_id, quantity, unit_price,
                 total_amount, status, payment_status)

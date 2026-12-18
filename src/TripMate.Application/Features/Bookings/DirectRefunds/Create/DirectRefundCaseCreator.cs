@@ -31,12 +31,16 @@ public static class DirectRefundCaseCreator
         DateTimeOffset nowUtc,
         long? sourceRefId,
         CancellationToken cancellationToken,
-        IPiiProtector? piiProtector = null)
+        IPiiProtector? piiProtector = null,
+        bool oneActivePerSource = true)
     {
-        // One active obligation per source type per booking (Disputed cases are closed).
+        // One active obligation per source type per booking (Disputed cases are closed). Booking
+        // cancellations opt out: BR-158 partial cancellations can each owe a refund, keyed by their
+        // own cancellation operation (UQ_DirectRefundCases_Booking_Source_Ref); the cap still holds.
         bool exists = await dbContext.DirectRefundCases.AsNoTracking()
             .AnyAsync(c => c.BookingId == bookingId
                 && c.SourceType == sourceType
+                && (oneActivePerSource || c.SourceRefId == sourceRefId)
                 && c.Status != DirectRefundCase.StatusDisputed, cancellationToken);
         if (exists)
             return Result.Failure<DirectRefundCase>(ErrorDuplicateSource,

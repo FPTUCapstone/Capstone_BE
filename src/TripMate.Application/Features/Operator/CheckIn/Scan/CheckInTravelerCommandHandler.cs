@@ -463,7 +463,7 @@ public sealed class CheckInTravelerCommandHandler(
         CancellationToken cancellationToken)
     {
         var primaryParticipant = await dbContext.BookingParticipants.AsNoTracking()
-            .Where(p => p.BookingId == bookingId)
+            .Where(p => p.BookingId == bookingId && p.CancelledAtUtc == null)
             .OrderBy(p => p.Id)
             .Select(p => p.FullName)
             .FirstOrDefaultAsync(cancellationToken);
