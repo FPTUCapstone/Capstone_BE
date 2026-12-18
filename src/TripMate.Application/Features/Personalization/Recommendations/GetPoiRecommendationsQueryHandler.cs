@@ -43,7 +43,7 @@ public sealed class GetPoiRecommendationsQueryHandler(
             query.ExplorationLatitude,
             query.ExplorationLongitude,
             query.SearchRadiusKm);
-        var candidateRows = await _dbContext.PointsOfInterest
+        var candidateQuery = _dbContext.PointsOfInterest
             .AsNoTracking()
             .Where(poi =>
                 poi.Status == PointOfInterestStatus.Active
@@ -56,7 +56,13 @@ public sealed class GetPoiRecommendationsQueryHandler(
                 && poi.Latitude >= bounds.MinimumLatitude
                 && poi.Latitude <= bounds.MaximumLatitude
                 && poi.Longitude >= bounds.MinimumLongitude
-                && poi.Longitude <= bounds.MaximumLongitude)
+                && poi.Longitude <= bounds.MaximumLongitude);
+        if (!string.IsNullOrWhiteSpace(query.City))
+        {
+            var city = query.City.Trim();
+            candidateQuery = candidateQuery.Where(poi => poi.City == city);
+        }
+        var candidateRows = await candidateQuery
             .Select(poi => new CandidateRow(
                 poi.Id,
                 poi.CategoryId,

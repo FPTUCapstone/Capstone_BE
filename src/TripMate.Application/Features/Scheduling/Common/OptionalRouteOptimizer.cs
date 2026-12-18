@@ -583,7 +583,7 @@ public sealed class OptionalRouteOptimizer(
                 candidate.EstimatedVisitCost,
                 isMandatoryStop ? "Mandatory location" : "Suggested nearby location"));
             continuousMinutes += candidate.VisitDurationMinutes;
-            if (ItineraryScheduleEvaluator.IsDiningRest(candidate, currentTime, input.TimeZone))
+            if (ItineraryScheduleEvaluator.IsDiningRest(candidate))
             {
                 continuousMinutes = 0;
                 restCount++;
@@ -663,7 +663,7 @@ public sealed class OptionalRouteOptimizer(
             var departureTime = arrivalTime.AddMinutes(candidate.VisitDurationMinutes);
             var proposedCost = totalCost + (candidate.EstimatedVisitCost ?? 0m);
             var continuousMinutesAfterVisit = continuousMinutes + travelMinutes + candidate.VisitDurationMinutes;
-            var diningRest = ItineraryScheduleEvaluator.IsDiningRest(candidate, arrivalTime, input.TimeZone);
+            var diningRest = ItineraryScheduleEvaluator.IsDiningRest(candidate);
             if (diningRest) continuousMinutesAfterVisit = 0;
 
             var nextCandidate = optionalCandidates
