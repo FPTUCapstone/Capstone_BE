@@ -21,7 +21,17 @@ const at=(day,h=12,m=0)=>new Date(`${day}T${String(h).padStart(2,'0')}:${String(
 const local=d=>new Date(d.getTime()+7*3600000).toISOString().slice(0,16);
 const page=(c,r)=>P[c+':'+r];
 
-async function go(pg,route){await pg.goto(origin+route,{waitUntil:'domcontentloaded',timeout:90000})}
+// The admin session lasts 15 minutes by design: a Staff page sent back to /admin/login signs in again through the UI.
+async function go(pg,route){
+ await pg.goto(origin+route,{waitUntil:'domcontentloaded',timeout:90000});
+ if(new URL(pg.url()).pathname==='/admin/login'&&pg._email){
+  await pg.locator('input[type=email]').first().waitFor();await pg.waitForTimeout(1500);
+  await pg.locator('input[type=email]').first().fill(pg._email);await pg.locator('input[type=password]').first().fill(process.env.NEXT_UAT_PASSWORD);
+  await pg.locator('form button[type=submit]').first().click();await pg.waitForURL(u=>u.pathname!=='/admin/login',{timeout:45000});
+  log('RELOGIN staff (phiên quản trị 15 phút hết hạn)');
+  await pg.goto(origin+route,{waitUntil:'domcontentloaded',timeout:90000});
+ }
+}
 async function postOf(pg,pattern,fn){
  const [r]=await Promise.all([pg.waitForResponse(x=>x.request().method()==='POST'&&x.url().includes(pattern),{timeout:60000}),fn()]);
  const body=await r.text();return {ok:r.ok(),status:r.status(),body,json:()=>JSON.parse(body)};
@@ -145,12 +155,12 @@ async function settleRefund(cat,id,amount,{fail}={}){
  const t=page(cat,'traveler');
  await report('FT-'+id+'-1');
  if(fail){
-  await go(t,views.traveler(id));await must(t,'/refund-review',()=>t.getByRole('button',{name:/Báo chưa nhận đủ/}).click());step('khách báo chưa nhận');
+  await go(t,views.traveler(id));await must(t,'/refund-review',()=>t.locator('#service-booking-'+id).getByRole('button',{name:/Báo chưa nhận đủ/}).click());step('khách báo chưa nhận');
   const s=P['all:staff'];await go(s,views.staff());await see(s,/Khách báo chưa nhận đủ/,'refund-staff');
   await must(s,'/refunds',()=>s.getByRole('button',{name:'Chuyển thất bại'}).first().click());step('Staff: chuyển thất bại');
   await report('FT-'+id+'-2');
  }
- await go(t,views.traveler(id));await must(t,'/refund-review',()=>t.getByRole('button',{name:/^Đã nhận/}).click());
+ await go(t,views.traveler(id));await must(t,'/refund-review',()=>t.locator('#service-booking-'+id).getByRole('button',{name:/^Đã nhận/}).click());
  await see(t,new RegExp('Đã hoàn '+fmt(amount).replace(/\./g,'\\.')),'refund-received');
 }
 async function intruders(cat,id){
@@ -608,6 +618,7 @@ async function run(){
    if(c==='Restaurant'){P[c+':provider2']=await login(browser,c,'provider',log);}
   }
   P['all:staff']=await login(browser,'Vehicle','staff',log);P['all:staff2']=await login(browser,'Vehicle','staff2',log);
+  P['all:staff']._email='staff-refunds@example.test';P['all:staff2']._email='staff-refunds-2@example.test';
   for(const k of cats){P[CAT[k]+':staff']=P['all:staff']}
   for(const code of codes.filter(c=>!c.endsWith('body'))){
    ctx={code,steps:[],evidence:[],bookings:new Set(),days:[]};const started=Date.now();
