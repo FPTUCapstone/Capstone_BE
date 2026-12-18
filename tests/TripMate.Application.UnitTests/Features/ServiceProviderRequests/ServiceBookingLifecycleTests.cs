@@ -8,6 +8,22 @@ public sealed class ServiceBookingLifecycleTests
 {
     private static readonly DateTimeOffset Submitted = DateTimeOffset.Parse("2026-11-10T04:00:00Z");
 
+    [Theory]
+    [InlineData("2026-11-12T23:00:00+07:00", "2026-11-13T01:00:00+07:00", "2026-11-14T00:00:00+07:00")]
+    [InlineData("2026-11-12T14:00:00+07:00", "2026-11-18T12:00:00+07:00", "2026-11-19T00:00:00+07:00")]
+    public void Legacy_manual_completion_waits_for_the_first_midnight_after_return(string start, string end, string opens)
+    {
+        var booking = ServiceBooking.CreatePendingRequest(10, 2, DateTimeOffset.Parse(start), DateTimeOffset.Parse(end),
+            1, 600_000, Submitted);
+        booking.TryDecide(ServiceBooking.Confirmed, null, 30, Submitted).Should().BeTrue();
+        var boundary = DateTimeOffset.Parse(opens);
+        booking.TryRecordOutcome(ServiceBooking.Completed, 600_000, 30, boundary.AddTicks(-1)).Should().BeFalse();
+        booking.CommissionAmount.Should().Be(0);
+        booking.Status.Should().Be(ServiceBooking.Confirmed);
+        booking.TryRecordOutcome(ServiceBooking.Completed, 600_000, 30, boundary).Should().BeTrue();
+        booking.IsAutoCompleted.Should().BeFalse();
+    }
+
     [Fact]
     public void Rejection_requires_reason_and_decision_is_final()
     {
