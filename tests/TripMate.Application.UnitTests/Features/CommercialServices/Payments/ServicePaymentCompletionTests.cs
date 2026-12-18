@@ -111,6 +111,21 @@ public sealed class ServicePaymentCompletionTests
     }
 
     [Fact]
+    public async Task Vehicle_payment_recovery_refunds_when_a_later_pickup_now_overlaps()
+    {
+        await using var fixture = await Fixture.Create(slots: 1);
+        var (bookingId, attempt) = await fixture.AwaitingPaymentAsync(endsAt: Day.AddHours(8));
+        await fixture.ExpireAsync(bookingId);
+        fixture.Database.ServiceAvailability.Add(new ServiceAvailability(fixture.ServiceId, Day.AddHours(6), 1));
+        await fixture.AddConfirmedBookingAsync(11, Day.AddHours(6));
+
+        var result = await fixture.CompleteAsync(Paid(attempt, Deadline.AddSeconds(-30)), Deadline.AddMinutes(5));
+
+        result.Outcome.Should().Be(ServicePaymentOutcome.RefundPending);
+        (await fixture.BookingAsync(bookingId)).Status.Should().Be(ServiceBooking.Cancelled);
+    }
+
+    [Fact]
     public async Task PaidInTime_AfterTheExpiryJob_WithTheUnitStillFree_IsReinstated()
     {
         await using var fixture = await Fixture.Create(slots: 1);
@@ -218,9 +233,10 @@ public sealed class ServicePaymentCompletionTests
             return fixture;
         }
 
-        public async Task<(long BookingId, ServicePaymentAttempt Attempt)> AwaitingPaymentAsync(bool attachLink = true)
+        public async Task<(long BookingId, ServicePaymentAttempt Attempt)> AwaitingPaymentAsync(bool attachLink = true,
+            DateTimeOffset? endsAt = null)
         {
-            var booking = NewRequest(TravelerUserId);
+            var booking = NewRequest(TravelerUserId, endsAt);
             booking.TryAccept(ProviderUserId, Accepted).Should().BeTrue();
             Database.ServiceBookings.Add(booking);
             await Database.SaveChangesAsync();
@@ -234,9 +250,10 @@ public sealed class ServicePaymentCompletionTests
             return await AddAttemptAsync(bookingId, booking.AmountDueOnline, attachLink: true, close: true);
         }
 
-        public async Task AddConfirmedBookingAsync(long travelerId)
+        public async Task AddConfirmedBookingAsync(long travelerId, DateTimeOffset? start = null)
         {
-            var other = ServiceBooking.CreatePendingRequest(travelerId, ServiceId, Day, null, 1, 200_000m, Submitted);
+            var other = ServiceBooking.CreatePendingRequest(travelerId, ServiceId, start ?? Day,
+                start?.AddHours(4), 1, 200_000m, Submitted);
             other.SetSubmission(Guid.NewGuid(), new string('b', 64), "Other", "0905000000", "o@example.test");
             other.TryAccept(ProviderUserId, Accepted).Should().BeTrue();
             other.Status.Should().Be(ServiceBooking.Confirmed);
@@ -271,9 +288,9 @@ public sealed class ServicePaymentCompletionTests
 
         public ValueTask DisposeAsync() => Database.DisposeAsync();
 
-        private ServiceBooking NewRequest(long travelerId)
+        private ServiceBooking NewRequest(long travelerId, DateTimeOffset? endsAt)
         {
-            var booking = ServiceBooking.CreatePendingRequest(travelerId, ServiceId, Day, null, 1, 200_000m, Submitted,
+            var booking = ServiceBooking.CreatePendingRequest(travelerId, ServiceId, Day, endsAt, 1, 200_000m, Submitted,
                 paymentPolicy: CommercialService.PaymentPolicyFull, depositPercent: null);
             booking.SetSubmission(Guid.NewGuid(), new string('a', 64), "Traveler", "0905123456", "t@example.test");
             return booking;

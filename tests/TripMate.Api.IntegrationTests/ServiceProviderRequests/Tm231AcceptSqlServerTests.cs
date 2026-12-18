@@ -15,13 +15,15 @@ public sealed class Tm231AcceptSqlServerTests
 {
     private const string SubmitPath = "/api/v1/traveler/service-booking-requests";
 
-    [SqlServerFact]
+    [SqlServerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "SqlServer")]
-    public async Task Two_concurrent_accepts_on_the_last_prepaid_unit_leave_exactly_one_awaiting_payment()
+    public async Task Two_concurrent_accepts_on_the_last_prepaid_unit_leave_exactly_one_awaiting_payment(bool overlappingVehicle)
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();
         var seed = await ServiceProviderRequestSqlServerTests.SeedAsync(database, includeBooking: false,
-            categoryName: CommercialService.CategoryRestaurant);
+            categoryName: overlappingVehicle ? CommercialService.CategoryVehicle : CommercialService.CategoryRestaurant);
         var start = DateTimeOffset.UtcNow.AddDays(3);
         start = new DateTimeOffset(start.Year, start.Month, start.Day, 5, 0, 0, TimeSpan.Zero);
         await database.ExecuteNonQueryAsync($"""
@@ -31,6 +33,14 @@ public sealed class Tm231AcceptSqlServerTests
                 VALUES ({seed.ServiceId}, '{start.UtcDateTime:yyyy-MM-ddTHH:mm:ss}', 1);
             INSERT dbo.Users(role, email, full_name, status) VALUES ('Traveler', N'tm231-b@example.test', N'Traveler B', 'Active');
             """);
+        if (overlappingVehicle)
+        {
+            await database.ExecuteNonQueryAsync($"""
+                UPDATE commercial.Services SET price_unit = N'PerDay' WHERE service_id = {seed.ServiceId};
+                INSERT INTO commercial.ServiceAvailability (service_id, starts_at, quantity)
+                    VALUES ({seed.ServiceId}, '{start.AddHours(6).UtcDateTime:yyyy-MM-ddTHH:mm:ss}', 1);
+                """);
+        }
         var secondTravelerId = await database.ExecuteScalarAsync<long>(
             "SELECT user_id FROM dbo.Users WHERE email = N'tm231-b@example.test';");
         await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
@@ -38,8 +48,9 @@ public sealed class Tm231AcceptSqlServerTests
         using var travelerB = api.CreateAuthenticatedClient(secondTravelerId, UserRole.Traveler);
         using var provider = api.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
 
-        var first = await SubmitAsync(travelerA, seed.ServiceId, start);
-        var second = await SubmitAsync(travelerB, seed.ServiceId, start);
+        var first = await SubmitAsync(travelerA, seed.ServiceId, start, overlappingVehicle ? start.AddHours(8) : null);
+        var second = await SubmitAsync(travelerB, seed.ServiceId, overlappingVehicle ? start.AddHours(6) : start,
+            overlappingVehicle ? start.AddHours(10) : null);
         first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
         second.StatusCode.Should().Be(HttpStatusCode.OK, await second.Content.ReadAsStringAsync());
         var ids = await Task.WhenAll(IdAsync(first), IdAsync(second));
@@ -63,7 +74,8 @@ public sealed class Tm231AcceptSqlServerTests
     private static async Task<long> IdAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<SubmissionReceipt>())!.Id;
 
-    private static Task<HttpResponseMessage> SubmitAsync(HttpClient client, long serviceId, DateTimeOffset startsAt)
+    private static Task<HttpResponseMessage> SubmitAsync(HttpClient client, long serviceId, DateTimeOffset startsAt,
+        DateTimeOffset? endsAt)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, SubmitPath)
         {
@@ -71,6 +83,7 @@ public sealed class Tm231AcceptSqlServerTests
             {
                 serviceId,
                 startsAt,
+                endsAt,
                 quantity = 1,
                 contactName = "Traveler",
                 contactPhone = "0905123456",
