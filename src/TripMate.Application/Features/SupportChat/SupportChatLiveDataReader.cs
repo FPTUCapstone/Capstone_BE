@@ -460,7 +460,10 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         var addressKeyword = plan.Destination;
         if (addressKeyword is not null && addressKeyword.Length > ExplorePoisQuery.SearchMaxLength)
             addressKeyword = addressKeyword[..ExplorePoisQuery.SearchMaxLength];
-        var query = new ExplorePoisQuery { Search = nameKeyword, AddressSearch = addressKeyword, Sort = ExplorePoisQuery.SortRating, PageSize = RowLimit };
+        var categorySearch = plan.CategoryName;
+        if (categorySearch is not null && categorySearch.Length > ExplorePoisQuery.SearchMaxLength)
+            categorySearch = categorySearch[..ExplorePoisQuery.SearchMaxLength];
+        var query = new ExplorePoisQuery { Search = nameKeyword, AddressSearch = addressKeyword, CategorySearch = categorySearch, Sort = ExplorePoisQuery.SortRating, PageSize = RowLimit };
         var result = await sender.Send(query, token);
         if (result.IsFailure) return Failure(result);
         var page = result.Value;
@@ -478,6 +481,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         {
             plan.Intent,
             search = plan.Search,
+            categorySearch = plan.CategoryName,
             destination = plan.Destination,
             page.TotalCount,
             limit = RowLimit,
@@ -507,10 +511,14 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         if (addressKeyword is not null && addressKeyword.Length > ExplorePoisQuery.SearchMaxLength)
             addressKeyword = addressKeyword[..ExplorePoisQuery.SearchMaxLength];
 
+        var recCategorySearch = plan.CategoryName;
+        if (recCategorySearch is not null && recCategorySearch.Length > ExplorePoisQuery.SearchMaxLength)
+            recCategorySearch = recCategorySearch[..ExplorePoisQuery.SearchMaxLength];
         var query = new ExplorePoisQuery
         {
             Search = plan.Search,
             AddressSearch = addressKeyword,
+            CategorySearch = recCategorySearch,
             InterestTagNames = interests,
             Sort = ExplorePoisQuery.SortRating,
             PageSize = RowLimit,
@@ -532,6 +540,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         {
             plan.Intent,
             search = plan.Search,
+            categorySearch = plan.CategoryName,
             destination = plan.Destination,
             hasPersonalization = interests is not null,
             interestCount = interests?.Count ?? 0,

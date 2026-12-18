@@ -53,6 +53,7 @@ public sealed class ExplorePoisQueryHandler(
             "ExplorePois.PublicPage.v1",
             request.City?.Trim(),
             request.CategoryId,
+            request.CategorySearch,
             request.OpenNow,
             request.Sort,
             page,
@@ -96,6 +97,12 @@ public sealed class ExplorePoisQueryHandler(
         {
             var addressTerm = PoiCatalogCache.NormalizeSearch(request.AddressSearch.Trim());
             filtered = filtered.Where(p => p.NormalizedAddress.Contains(addressTerm, StringComparison.Ordinal));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.CategorySearch))
+        {
+            var categoryTerm = PoiCatalogCache.NormalizeSearch(request.CategorySearch.Trim());
+            filtered = filtered.Where(p => p.NormalizedCategory.Contains(categoryTerm, StringComparison.Ordinal));
         }
 
         if (request.InterestTagNames?.Count > 0)

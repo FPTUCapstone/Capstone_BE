@@ -16,6 +16,11 @@ public sealed class ExplorePoisQueryValidator : AbstractValidator<ExplorePoisQue
             .WithMessage(
                 $"'{{PropertyName}}' must be {ExplorePoisQuery.SearchMaxLength} characters or fewer after trimming.");
 
+        RuleFor(q => q.CategorySearch)
+            .Must(search => search is null || search.Trim().Length <= ExplorePoisQuery.SearchMaxLength)
+            .WithMessage(
+                $"'{{PropertyName}}' must be {ExplorePoisQuery.SearchMaxLength} characters or fewer after trimming.");
+
         RuleFor(q => q.CategoryId)
             .GreaterThanOrEqualTo(ExplorePoisQuery.MinCategoryId)
             .When(q => q.CategoryId.HasValue);

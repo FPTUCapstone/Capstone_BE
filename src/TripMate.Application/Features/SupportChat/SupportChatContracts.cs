@@ -63,7 +63,7 @@ public static class ChatIntents
 
 public sealed record ChatQueryPlan(string Intent, string? Search = null, string? Destination = null,
     string? ResourceId = null, string? DepartureDate = null, long? MaxPrice = null, int? PartySize = null,
-    int? ChildCount = null, int? InfantCount = null)
+    int? ChildCount = null, int? InfantCount = null, string? CategoryName = null)
 {
     // PartySize retains the adult count for compatibility with existing plans.
     public long? RequestedParticipants => PartySize.HasValue

@@ -57,13 +57,20 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
         "địa điểm nổi tiếng Đà Nẵng", "quán cà phê Hà Nội", "bảo tàng TP.HCM", "bãi biển
         đẹp"). Set destination to the city or area, search to a keyword if any. Use browsePois
         only for explicit navigation to the POI browse page, not for a search request.
+        categoryName contains the specific type of POI the user is looking for, taken from the
+        Vietnamese phrasing in their request (e.g. "nhà hàng", "quán cà phê", "bảo tàng",
+        "bãi biển", "điểm vui chơi", "chùa", "công viên", "quán ăn", "bar", "khách sạn",
+        "làng nghề", "thác nước"). Use the most natural Vietnamese category term. Leave null
+        when the user asks for general "địa điểm" or "nơi tham quan" without a specific type.
+        Do not put categoryName into search; they are separate fields.
         Choose poiDetail when the user asks about a specific POI's opening hours, description,
         entry fee, address or details (e.g. "giờ mở cửa Nhà thờ Đức Bà", "Bảo tàng Mỹ thuật
         có mở cửa thứ 2 không", "phí vào cửa Suối Tiên"). Set resourceId if a specific POI id
         is available; otherwise set search to the POI name and destination to its city.
         Choose recommendedPois when the user asks for personalised POI suggestions based on their
         interests or without a specific city (e.g. "gợi ý địa điểm phù hợp sở thích của tôi",
-        "nên đi đâu", "địa điểm nào hay"). destination and search may be null.
+        "nên đi đâu", "địa điểm nào hay"). destination and search may be null. categoryName
+        may be set if the user mentions a preferred type (e.g. "gợi ý quán ăn theo sở thích").
         Choose favoritePois when the user asks about their saved or favourite places (e.g.
         "địa điểm yêu thích của tôi", "xem danh sách POI đã lưu").
         Never invent names, tour IDs, booking IDs, POI IDs, prices, dates or completed purchases.
@@ -109,8 +116,9 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
                         partySize = new { type = "INTEGER", nullable = true },
                         childCount = new { type = "INTEGER", nullable = true },
                         infantCount = new { type = "INTEGER", nullable = true },
+                        categoryName = nullableText,
                     },
-                    required = new[] { "intent", "search", "destination", "resourceId", "departureDate", "maxPrice", "partySize", "childCount", "infantCount" },
+                    required = new[] { "intent", "search", "destination", "resourceId", "departureDate", "maxPrice", "partySize", "childCount", "infantCount", "categoryName" },
                 },
             },
         };
@@ -122,7 +130,7 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
         using var document = GeminiSupportChatClient.ReadStructuredOutput(root);
         var plan = document.RootElement;
         var count = plan.EnumerateObject().Count();
-        if (count != 7 && count != 9) throw new SupportChatUnavailableException();
+        if (count != 7 && count != 9 && count != 10) throw new SupportChatUnavailableException();
         var price = plan.GetProperty("maxPrice");
         var party = plan.GetProperty("partySize");
         var result = new ChatQueryPlan(plan.GetProperty("intent").GetString()!,
@@ -131,7 +139,8 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
             price.ValueKind == JsonValueKind.Null ? null : price.GetInt64(),
             party.ValueKind == JsonValueKind.Null ? null : party.GetInt32(),
             count == 7 || plan.GetProperty("childCount").ValueKind == JsonValueKind.Null ? null : plan.GetProperty("childCount").GetInt32(),
-            count == 7 || plan.GetProperty("infantCount").ValueKind == JsonValueKind.Null ? null : plan.GetProperty("infantCount").GetInt32());
+            count == 7 || plan.GetProperty("infantCount").ValueKind == JsonValueKind.Null ? null : plan.GetProperty("infantCount").GetInt32(),
+            count >= 10 && plan.TryGetProperty("categoryName", out var cat) && cat.ValueKind != JsonValueKind.Null ? cat.GetString() : null);
         if (!new ChatQueryPlanValidator().Validate(result).IsValid) throw new SupportChatUnavailableException();
         return result;
     }
