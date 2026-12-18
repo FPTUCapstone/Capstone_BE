@@ -54,9 +54,9 @@
     ]
   ],
   "BestTravelMinutes": 88,
-  "BestDurationMinutes": 363,
+  "BestDurationMinutes": 333,
   "BestEstimatedCost": 75000,
-  "EndAtUtc": "2026-10-20T07:03:00+00:00",
+  "EndAtUtc": "2026-10-20T06:33:00+00:00",
   "NodesExpanded": 158395,
   "PrunedByConstraints": 337,
   "PrunedByForwardChecking": 8487,

@@ -8,6 +8,7 @@ namespace TripMate.Application.Features.Trips.Planning;
 internal sealed record TripDayFrame(
     int DayNo,
     DateOnly Date,
+    TimeOnly StartTime,
     DateTimeOffset StartAtUtc,
     int AvailableMinutes,
     RoutePoint Start,
@@ -71,6 +72,7 @@ internal static class TripDayLayout
             frames.Add(new TripDayFrame(
                 index + 1,
                 date,
+                hours.Start,
                 new DateTimeOffset(local, timeZone.GetUtcOffset(local)).ToUniversalTime(),
                 (int)(hours.End - hours.Start).TotalMinutes,
                 start,

@@ -230,7 +230,7 @@ public sealed class LunchBreakTests
     }
 
     [Fact]
-    public async Task LunchWithFrequentRest_StillRestsAfterTheAfternoonVisit()
+    public async Task LunchWithFrequentRest_DoesNotRestAfterTheLastVisit()
     {
         var (input, matrix) = Scenario(RestPreference.Frequent, [Poi(1, "Museum 1", 180), Poi(2, "Museum 2", 180)]);
 
@@ -239,8 +239,7 @@ public sealed class LunchBreakTests
         Timeline(plan).Should().Equal(
             "Visit 1 08:15-11:15",
             "Rest Lunch break 11:15-12:00",
-            "Visit 2 12:15-15:15",
-            "Rest Free/rest time 15:15-15:45");
+            "Visit 2 12:15-15:15");
     }
 
     [Fact]
@@ -410,6 +409,39 @@ public sealed class LunchBreakTests
             // The Csp may choose plans with no visit after the lunch hour; the heuristic's sweep must contain some.
             lunches.Should().BeGreaterThan(0);
         }
+    }
+
+    /// <summary>
+    /// QA 2026-12-18: the free rest pushed the next visit past 13:00, so the day had no lunch at all. The lunch break now
+    /// takes the place of that rest, also when it has to wait for 11:00 as long as the rest would have lasted.
+    /// </summary>
+    [Theory]
+    [InlineData(150, "Visit 1 08:15-10:45", "Rest Lunch break 11:00-11:45", "Visit 2 12:00-14:00")]
+    [InlineData(130, "Visit 1 08:15-10:25", "Rest Lunch break 11:00-11:45", "Visit 2 12:00-14:00")]
+    public async Task RestThatWouldLoseTheLunch_IsReplacedByIt(int firstVisit, params string[] expected)
+    {
+        var (input, matrix) = Scenario(
+            firstVisit == 130 ? RestPreference.Frequent : RestPreference.Auto,
+            [Poi(1, "Museum 1", firstVisit), Poi(2, "Museum 2", 120)]);
+
+        var plan = (await Fixed(input, matrix, 1, 2)).Value;
+
+        Timeline(plan).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task RestThatLeavesTimeForLunchLater_IsKept()
+    {
+        var (input, matrix) = Scenario(RestPreference.Auto, [Poi(1, "Museum 1", 150), Poi(2, "Museum 2", 60), Poi(3, "Museum 3", 60)]);
+
+        var plan = (await Fixed(input, matrix, 1, 2, 3)).Value;
+
+        Timeline(plan).Should().Equal(
+            "Visit 1 08:15-10:45",
+            "Rest Free/rest time 10:45-11:15",
+            "Visit 2 11:30-12:30",
+            "Rest Lunch break 12:30-13:15",
+            "Visit 3 13:30-14:30");
     }
 
     [Fact]

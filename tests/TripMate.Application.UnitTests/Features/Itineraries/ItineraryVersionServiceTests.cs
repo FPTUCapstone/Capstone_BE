@@ -413,16 +413,12 @@ public sealed class ItineraryVersionServiceTests
         var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider())
             .CreateRegeneratedVersionAsync(original, request, CancellationToken.None);
 
-        result.IsSuccess.Should().Be(allowShorterVisits);
-        if (allowShorterVisits)
-        {
-            var item = result.Value.Items.Single(entry => entry.PointOfInterestId == chosen.Id);
-            (item.PlannedDepartureUtc!.Value - item.PlannedArrivalUtc!.Value).TotalMinutes.Should().Be(435);
-        }
-        else
-        {
-            result.ErrorCode.Should().Be(ItineraryErrorCodes.ConstraintsInfeasible);
-        }
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var item = result.Value.Items.Single(entry => entry.PointOfInterestId == chosen.Id);
+        (item.PlannedDepartureUtc!.Value - item.PlannedArrivalUtc!.Value).TotalMinutes
+            .Should().Be(allowShorterVisits ? 435 : 480);
+        // Without the permission the place keeps its time and the draft is late, as when it was created (QA 2026-12-18).
+        (result.Value.ValidToUtc > request.StartAtUtc.AddMinutes(request.AvailableMinutes)).Should().Be(!allowShorterVisits);
     }
 
     /// <summary>ADR-002 (G2): a version saved from the traveler's own order is not presented as a solver result.</summary>

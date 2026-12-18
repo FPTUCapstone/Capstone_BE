@@ -10,6 +10,7 @@ using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.TripReviews.Common;
 using TripMate.Domain.Common;
+using TripMate.Domain.Constants;
 
 namespace TripMate.Application.Features.PointsOfInterest.Explore;
 
@@ -96,8 +97,12 @@ public sealed class ExplorePoisQueryHandler(
 
         if (!string.IsNullOrWhiteSpace(request.CategorySearch))
         {
-            var categoryTerm = PoiCatalogCache.NormalizeSearch(request.CategorySearch.Trim());
-            filtered = filtered.Where(p => p.NormalizedCategory.Contains(categoryTerm, StringComparison.Ordinal));
+            var canonical = PoiCategoryNames.NormalizeToCanonical(request.CategorySearch.Trim());
+            var accepted = PoiCategoryNames.GetAcceptedNames(canonical)
+                .Select(n => PoiCatalogCache.NormalizeSearch(n))
+                .Where(n => n.Length > 0)
+                .ToHashSet(StringComparer.Ordinal);
+            filtered = filtered.Where(p => accepted.Any(term => p.NormalizedCategory.Contains(term, StringComparison.Ordinal)));
         }
 
         if (request.InterestTagNames?.Count > 0)

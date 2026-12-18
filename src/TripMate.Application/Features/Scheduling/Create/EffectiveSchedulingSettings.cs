@@ -76,6 +76,7 @@ internal sealed record EffectiveSchedulingSettings(
                     MiniRouting = configuredOptions.MiniRouting,
                     Csp = configuredOptions.Csp,
                     DiversityCaps = configuredOptions.DiversityCaps,
+                    FillCorridorKm = configuredOptions.FillCorridorKm,
                 };
             }
         }

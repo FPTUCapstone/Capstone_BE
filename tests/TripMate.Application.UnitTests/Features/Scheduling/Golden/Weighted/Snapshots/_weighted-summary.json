@@ -498,7 +498,7 @@
       "Source": "GroupE_Tie",
       "Feasible": true,
       "SearchCompleted": false,
-      "NodesExpanded": 130000,
+      "NodesExpanded": 190000,
       "BestModelObjective": 30956,
       "BestEvaluatedObjective": 32956
     },

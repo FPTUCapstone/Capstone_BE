@@ -169,7 +169,7 @@ public class ReturnTravelObjectiveTests
     }
 
     [Fact]
-    public void PhysicalRestAfterLastVisit_ReturnsFromRestLocationAndChargesEachRawLegOnce()
+    public void PhysicalRestBetweenVisits_ChargesEachRawLegOnce()
     {
         var visit = CreateCandidate(101, "Mandatory", visitDurationMinutes: 120);
         var rest = CreateCandidate(201, "Cafe", visitDurationMinutes: 30) with
@@ -177,26 +177,28 @@ public class ReturnTravelObjectiveTests
             CategoryName = PoiCategoryNames.FoodAndDrink,
             HasShelter = true,
         };
+        var last = CreateCandidate(102, "Last");
         var fixture = CreateFixture(
             new int[,]
             {
-                { 0, 7, 31, 91 },
-                { 5, 0, 5, 40 },
-                { 6, 8, 0, 13 },
-                { 9, 10, 11, 0 },
+                { 0, 7, 31, 50, 91 },
+                { 5, 0, 5, 9, 40 },
+                { 6, 8, 0, 4, 60 },
+                { 9, 10, 11, 0, 13 },
+                { 9, 10, 11, 12, 0 },
             },
-            mandatoryPoiIds: [101],
+            mandatoryPoiIds: [101, 102],
             restPreference: RestPreference.Frequent,
-            candidates: [visit, rest]);
+            candidates: [visit, rest, last]);
 
-        var schedule = Evaluate(fixture, [visit]);
+        var schedule = Evaluate(fixture, [visit, last]);
         var evaluated = ObjectiveCalculator.Evaluate(fixture.Inputs, fixture.Context, schedule);
 
         schedule.Plan.Items.Should().ContainSingle(item =>
             item.Kind == ItineraryItemKind.Rest && item.PointOfInterestId == rest.Id);
-        schedule.TotalMatrixTravelMinutes.Should().Be(7 + 5 + 13);
+        schedule.TotalMatrixTravelMinutes.Should().Be(7 + 5 + 4 + 13);
         evaluated.Should().Be(-52_500,
-            "the objective charges start-to-visit, visit-to-rest, and rest-to-end raw legs exactly once");
+            "the objective charges start-to-visit, visit-to-rest, rest-to-visit and visit-to-end raw legs exactly once");
     }
 
     private static long Replay(Fixture fixture, RouteState route) =>

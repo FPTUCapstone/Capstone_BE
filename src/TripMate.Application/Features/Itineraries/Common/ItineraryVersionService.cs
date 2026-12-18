@@ -10,6 +10,7 @@ using TripMate.Application.Features.Scheduling.Create;
 using TripMate.Application.Features.Scheduling.Csp;
 using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.Personalization;
+using TripMate.Application.Features.Scheduling.Planning;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
 using TripMate.Application.Features.Trips.Common;
 using TripMate.Domain.Constants;
@@ -42,7 +43,8 @@ public sealed class ItineraryVersionService(
         // is saved when regeneration fails.
         request.ReopenFillPrompt();
 
-        var effectiveGenerationOptions = generationOptions ?? new SchedulingGenerationOptions();
+        var effective = await ResolveSettingsAsync(request, cancellationToken);
+        var effectiveGenerationOptions = effective.Options;
         var timeZone = TimeZoneInfo.FindSystemTimeZoneById(request.TimeZoneId);
         var travelerProfile = await dbContext.TravelerProfiles
             .AsNoTracking()
@@ -159,7 +161,7 @@ public sealed class ItineraryVersionService(
             mandatoryIds,
             lovedCategories,
             request.LunchBreak);
-        var routing = new MemoizingRouteDurationProvider(routeDurationProvider);
+        var routing = new MemoizingRouteDurationProvider(effective.RouteDurationProvider);
         WeightedRequestInputs? weightedInputs = null;
         if (effectiveGenerationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
         {
@@ -170,17 +172,17 @@ public sealed class ItineraryVersionService(
                 ranking?.OutcomeCategory ?? PoiRankingOutcomeCategory.ProviderSkipped);
         }
 
-        if (request.AllowShorterVisits)
-        {
-            input = await ShorterVisitFitter.ShortenChosenAsync(
-                input,
-                routing,
-                effectiveGenerationOptions,
-                cancellationToken);
-        }
-
-        var plan = await new ItineraryGenerationService(routing, effectiveGenerationOptions)
-            .GenerateAsync(input, weightedInputs, cancellationToken);
+        // The same planner as creation, so an over-time draft can be regenerated too (QA 2026-12-18).
+        var day = await DayPlanner.PlanAsync(
+            input,
+            request.AllowShorterVisits,
+            weightedInputs,
+            routing,
+            effectiveGenerationOptions,
+            timeOfDayOptions ?? new TimeOfDayOptions(),
+            pois,
+            cancellationToken);
+        var plan = day.Plan;
         if (plan.IsFailure)
         {
             return Result.Failure<Itinerary>(
@@ -189,9 +191,6 @@ public sealed class ItineraryVersionService(
                     : ItineraryErrorCodes.ConstraintsInfeasible,
                 plan.ErrorMessage ?? "The saved constraints cannot produce an itinerary.");
         }
-
-        plan = Result.Success(await new TimeOfDayRefiner(routing, effectiveGenerationOptions, timeOfDayOptions ?? new TimeOfDayOptions())
-            .RefineAsync(input, plan.Value, TimeOfDayTraitsFactory.From(pois), cancellationToken));
 
         // Nothing else fits: keep the current version instead of saving an identical copy.
         // The same places in another visit order are not an alternative for the traveler.
@@ -460,6 +459,7 @@ public sealed class ItineraryVersionService(
         var start = new RoutePoint(request.StartLatitude, request.StartLongitude);
         var end = (await TripDayEnd.ResolveAsync(dbContext, request, cancellationToken)).Point;
         RoutePoint[] route = [start, .. stops.Select(stop => coordinates[stop.PoiId]), end];
+        // Only the candidate limit and the corridor are read here; the admin settings do not change them.
         var options = generationOptions ?? new SchedulingGenerationOptions();
         var keepCount = StopIds(stops).Concat(mandatoryIds).Distinct().Count();
         var limit = Math.Min(SpareTimeFill.MaxFillCandidates, options.EffectiveMaxMatrixCandidates - keepCount);
@@ -510,6 +510,7 @@ public sealed class ItineraryVersionService(
             context.Value.MandatoryIds,
             stops,
             context.Value.Routing,
+            context.Value.Options,
             context.Value.ExtensionLimitMinutes,
             cancellationToken,
             allowCompression: true);
@@ -535,6 +536,7 @@ public sealed class ItineraryVersionService(
                 context.Value.MandatoryIds,
                 trial,
                 context.Value.Routing,
+                context.Value.Options,
                 context.Value.ExtensionLimitMinutes,
                 ct,
                 allowCompression: false)).Plan,
@@ -684,6 +686,7 @@ public sealed class ItineraryVersionService(
                 context.Value.MandatoryIds,
                 stops,
                 context.Value.Routing,
+                context.Value.Options,
                 context.Value.ExtensionLimitMinutes,
                 cancellationToken));
         }
@@ -695,7 +698,19 @@ public sealed class ItineraryVersionService(
         GenerationInput Input,
         IReadOnlyCollection<long> MandatoryIds,
         IRouteDurationProvider Routing,
+        SchedulingGenerationOptions Options,
         int ExtensionLimitMinutes);
+
+    /// <summary>The buffer and the travel times creation uses (SystemConfigs), so an edit never shifts untouched stops.</summary>
+    private Task<EffectiveSchedulingSettings> ResolveSettingsAsync(
+        SchedulingRequest request,
+        CancellationToken cancellationToken) =>
+        EffectiveSchedulingSettings.ResolveAsync(
+            dbContext,
+            generationOptions ?? new SchedulingGenerationOptions(),
+            routeDurationProvider,
+            request.TransportMode,
+            cancellationToken);
 
     private async Task<Result<EvaluationContext>> BuildEvaluationContextAsync(
         SchedulingRequest request,
@@ -819,10 +834,12 @@ public sealed class ItineraryVersionService(
         var extensionLimitMinutes = anchor is null
             ? LatestReturnMinutes(request)
             : SchedulingRequest.MaxAvailableMinutes;
+        var effective = await ResolveSettingsAsync(request, cancellationToken);
         return Result.Success(new EvaluationContext(
             input,
             mandatoryIds,
-            new MemoizingRouteDurationProvider(routeDurationProvider),
+            new MemoizingRouteDurationProvider(effective.RouteDurationProvider),
+            effective.Options,
             extensionLimitMinutes));
     }
 
@@ -832,6 +849,7 @@ public sealed class ItineraryVersionService(
         IReadOnlyCollection<long> mandatoryIds,
         IReadOnlyList<ItineraryStop> stops,
         IRouteDurationProvider sharedRouting,
+        SchedulingGenerationOptions options,
         int extensionLimitMinutes,
         CancellationToken cancellationToken,
         bool allowCompression = true)
@@ -869,7 +887,7 @@ public sealed class ItineraryVersionService(
                     leg.from.TransportModeToNext!.Value))
                 .ToArray(),
             stops.Select(stop => candidateLocations[stop.PoiId]).ToArray()));
-        var plan = await new ItineraryGenerationService(routing, generationOptions)
+        var plan = await new ItineraryGenerationService(routing, options)
             .GenerateFixedOrderAsync(input, orderedVisitPoiIds, cancellationToken);
         if (plan.IsFailure && !allowCompression)
         {
@@ -881,7 +899,7 @@ public sealed class ItineraryVersionService(
             // Tier 1: Elastic Visit Duration Compression
             var deadline = input.StartAtUtc.AddMinutes(input.AvailableMinutes);
             var relaxedInput = input with { AvailableMinutes = SchedulingRequest.MaxAvailableMinutes };
-            var relaxedPlan = await new ItineraryGenerationService(routing, generationOptions)
+            var relaxedPlan = await new ItineraryGenerationService(routing, options)
                 .GenerateFixedOrderAsync(relaxedInput, orderedVisitPoiIds, cancellationToken);
 
             var fullCompressedInput = ElasticVisitCompression.ApplyCompression(input, compressibleIds);
@@ -890,7 +908,7 @@ public sealed class ItineraryVersionService(
             {
                 var overflowMinutes = (int)Math.Ceiling((relaxedPlan.Value.EndAtUtc - deadline).TotalMinutes);
                 var proportionalInput = ElasticVisitCompression.ApplyCompression(input, compressibleIds, overflowMinutes);
-                var proportionalPlan = await new ItineraryGenerationService(routing, generationOptions)
+                var proportionalPlan = await new ItineraryGenerationService(routing, options)
                     .GenerateFixedOrderAsync(proportionalInput, orderedVisitPoiIds, cancellationToken);
 
                 if (proportionalPlan.IsSuccess)
@@ -902,7 +920,7 @@ public sealed class ItineraryVersionService(
 
             if (!absorbed)
             {
-                var fullCompressedPlan = await new ItineraryGenerationService(routing, generationOptions)
+                var fullCompressedPlan = await new ItineraryGenerationService(routing, options)
                     .GenerateFixedOrderAsync(fullCompressedInput, orderedVisitPoiIds, cancellationToken);
 
                 if (fullCompressedPlan.IsSuccess)
@@ -916,7 +934,7 @@ public sealed class ItineraryVersionService(
             {
                 // The diagnosis applies the elastic compression itself; passing a compressed input would
                 // compress twice, let every prefix fit and lose the reason.
-                var explanation = await new FixedOrderDiagnosis(routing, generationOptions)
+                var explanation = await new FixedOrderDiagnosis(routing, options)
                     .ExplainAsync(input, orderedVisitPoiIds, cancellationToken, customStays.Keys.ToHashSet());
                 if (explanation is null)
                 {
@@ -927,7 +945,7 @@ public sealed class ItineraryVersionService(
                 {
                     // The traveler confirms extending the whole trip, so report what the whole compressed order
                     // needs; null when even the longest allowed trip is not enough.
-                    var extendedPlan = await new ItineraryGenerationService(routing, generationOptions)
+                    var extendedPlan = await new ItineraryGenerationService(routing, options)
                         .GenerateFixedOrderAsync(
                             fullCompressedInput with { AvailableMinutes = extensionLimitMinutes },
                             orderedVisitPoiIds,

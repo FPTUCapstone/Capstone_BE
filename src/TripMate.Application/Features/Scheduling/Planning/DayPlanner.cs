@@ -43,7 +43,8 @@ internal static class DayPlanner
             {
                 // An over-time draft keeps the order it was planned in: the time-of-day pass works inside the window.
                 return new Outcome(
-                    Result.Success(overtime.Plan),
+                    Result.Success(await OvertimeDraft.FillWaitsAsync(
+                        overtime, input, weighted, routing, options, cancellationToken)),
                     input,
                     IsOvertimeDraft: true);
             }

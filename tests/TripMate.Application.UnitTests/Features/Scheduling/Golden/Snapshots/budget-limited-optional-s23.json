@@ -36,7 +36,7 @@
     ]
   ],
   "BestTravelMinutes": 62,
-  "BestFinish": 227,
+  "BestFinish": 197,
   "NodesExpanded": 620,
   "PrunedByConstraints": 0,
   "PrunedByForwardChecking": 0,
@@ -53,7 +53,7 @@
   "TieEvaluationLimitReached": false,
   "UsedRelaxedRestModel": true,
   "ChoseRelaxedRestModel": false,
-  "DriftMeasured": false,
+  "DriftMeasured": true,
   "MaxModelVsEvaluatorDriftMinutes": 0,
   "TravelMinutesModelVsEvaluatorDiff": 0
 }
