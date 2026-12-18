@@ -12,6 +12,20 @@ namespace TripMate.Application.UnitTests.Features.CommercialServices;
 /// <summary>TM-231: what the traveler must see to pay or cancel a service booking without guessing the rules.</summary>
 public sealed partial class CommercialServiceBookingHandlerTests
 {
+    [Fact]
+    public async Task Crossing_a_refund_boundary_requires_a_fresh_quote()
+    {
+        await using var fixture = await Fixture.Create();
+        var hotel = await AddHotelAsync(fixture, CommercialService.PaymentPolicyFull, channelReady: true);
+        var id = await ConfirmPaidAsync(fixture, hotel);
+        fixture.Clock.SetupGet(clock => clock.UtcNow).Returns(HotelStart.AddHours(-48));
+        var quote = (await View(fixture, id)).CancelRefundAmount;
+        fixture.Clock.SetupGet(clock => clock.UtcNow).Returns(HotelStart.AddHours(-47));
+        var result = await fixture.BookingHandler().Handle(new CancelTravelerServiceBooking(id, quote), default);
+        result.IsSuccess.Should().BeFalse();
+        (await View(fixture, id)).CanCancel.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(-48, 2_400_000)]
     [InlineData(-47, 1_200_000)]
@@ -58,6 +72,7 @@ public sealed partial class CommercialServiceBookingHandlerTests
         var booking = await fixture.Database.ServiceBookings.SingleAsync(item => item.Id == bookingId);
         booking.TryCancelByProvider("Phòng đang sửa chữa", Now.AddHours(2)).Should().BeTrue();
         booking.TryConfirmRefund("FT123", Now.AddHours(3)).Should().BeTrue();
+        booking.ReviewRefund("received", Now.AddHours(4)).Should().BeTrue();
         await fixture.Database.SaveChangesAsync();
 
         var view = await View(fixture, bookingId);

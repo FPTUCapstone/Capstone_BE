@@ -6,7 +6,7 @@ namespace TripMate.Domain.Entities;
 /// Read model for commercial.ServiceBookings. UC-63 uses the persisted commission amount as the
 /// platform-recognized amount for a fulfilled partner service booking.
 /// </summary>
-public sealed class ServiceBooking : BaseEntity
+public sealed partial class ServiceBooking : BaseEntity
 {
     public const string PendingConfirmation = "PendingConfirmation";
     public const string Confirmed = "Confirmed";
@@ -289,8 +289,7 @@ public sealed class ServiceBooking : BaseEntity
     {
         AmountPaid += amount;
         PaidAtUtc ??= paidAtUtc;
-        RefundAmount += amount;
-        RefundStatus = RefundStatusPending;
+        OpenRefund(amount);
     }
 
     private bool CanRespond(long actorUserId, DateTimeOffset nowUtc) =>
@@ -375,7 +374,7 @@ public sealed class ServiceBooking : BaseEntity
     public bool TryCancelByProvider(string? reason, DateTimeOffset nowUtc)
     {
         var text = reason?.Trim();
-        if (RequestSubmittedAtUtc is null || Status is not (AwaitingPayment or Confirmed)
+        if (ReadUse()?.Stage is not (null or "Ready" or "Delivery") || RequestSubmittedAtUtc is null || Status is not (AwaitingPayment or Confirmed)
             || string.IsNullOrEmpty(text) || text.Length > CancellationReasonMaxLength)
             return false;
 
@@ -393,12 +392,59 @@ public sealed class ServiceBooking : BaseEntity
     {
         var text = reference?.Trim();
         if (string.IsNullOrEmpty(text) || text.Length > RefundReferenceMaxLength) return false;
-        if (RefundStatus == RefundStatusCompleted) return RefundReference == text;
-        if (RefundStatus != RefundStatusPending) return false;
-
-        RefundStatus = RefundStatusCompleted;
+        if (RefundReference != null) return RefundReference == text;
+        if (RefundStatus != RefundStatusPending || RefundAmount <= RefundSettled) return false;
+        RefundReported = RefundAmount - RefundSettled;
         RefundReference = text;
-        RefundedAtUtc = nowUtc.ToUniversalTime();
+        RefundReportedAt = nowUtc.ToUniversalTime();
+        return true;
+    }
+
+    public decimal RefundSettled { get; private set; }
+    public decimal RefundReported { get; private set; }
+    public DateTimeOffset? RefundReportedAt { get; private set; }
+    public DateTimeOffset? RefundDisputedAt { get; private set; }
+
+    private void OpenRefund(decimal amount)
+    {
+        if (RefundStatus == RefundStatusCompleted)
+        {
+            RefundReference = null;
+            RefundedAtUtc = null;
+        }
+        RefundAmount += amount;
+        RefundStatus = RefundStatusPending;
+    }
+
+    // Keep new money separate from a transfer already being checked.
+    public bool ReviewRefund(string decision, DateTimeOffset now)
+    {
+        if (RefundStatus != RefundStatusPending) return false;
+        if (decision == "dispute" && RefundDisputedAt == null)
+        {
+            RefundDisputedAt = now.ToUniversalTime();
+            return true;
+        }
+        if (decision == "retry" && RefundDisputedAt != null && RefundReported > 0)
+        {
+            RefundReported = 0;
+            RefundReportedAt = null;
+            RefundReference = null;
+            RefundDisputedAt = null;
+            return true;
+        }
+        if (decision is not ("received" or "verified") || RefundReported <= 0
+            || (decision == "verified" && RefundDisputedAt == null)) return false;
+        RefundSettled += RefundReported;
+        RefundReported = 0;
+        RefundReportedAt = null;
+        RefundDisputedAt = null;
+        if (RefundSettled == RefundAmount)
+        {
+            RefundStatus = RefundStatusCompleted;
+            RefundedAtUtc = now.ToUniversalTime();
+        }
+        else RefundReference = null;
         return true;
     }
 
@@ -429,14 +475,7 @@ public sealed class ServiceBooking : BaseEntity
         var refund = RefundOfBookingPayment(percent);
         if (refund <= 0) return;
 
-        RefundAmount += refund;
-        if (RefundStatus == RefundStatusCompleted)
-        {
-            // A refund already paid out (a duplicate payment) is reopened for the new total owed.
-            RefundReference = null;
-            RefundedAtUtc = null;
-        }
-        RefundStatus = RefundStatusPending;
+        OpenRefund(refund);
     }
 
     private decimal RefundOfBookingPayment(int percent) =>
@@ -453,9 +492,10 @@ public sealed class ServiceBooking : BaseEntity
 
     public bool TryRecordOutcome(string outcome, decimal? actualAmount, long actorUserId, DateTimeOffset nowUtc)
     {
+        if (FulfilmentJson != null && (outcome != NoShow || ReadUse()?.Stage is not ("Ready" or "Delivery"))) return false;
         if (RequestSubmittedAtUtc is null || Status != Confirmed || actorUserId <= 0
             || CommissionStatementId is not null
-            || nowUtc < OutcomeAvailableAtUtc || nowUtc >= AutoCompleteAtUtc
+            || nowUtc < OutcomeAvailableAtUtc || (FulfilmentJson == null && nowUtc >= AutoCompleteAtUtc)
             || outcome is not (Completed or NoShow)) return false;
         if (outcome == NoShow && actualAmount is not (null or 0)) return false;
         if (outcome == Completed && RequiresOnlinePayment)
@@ -486,7 +526,7 @@ public sealed class ServiceBooking : BaseEntity
 
     public bool TryDefaultComplete(DateTimeOffset nowUtc)
     {
-        if (RequestSubmittedAtUtc is null || Status != Confirmed || nowUtc < AutoCompleteAtUtc) return false;
+        if (RequestSubmittedAtUtc is null || Status != Confirmed || FulfilmentJson != null || nowUtc < AutoCompleteAtUtc) return false;
         SetOutcome(Completed, TotalPrice, null, nowUtc, true);
         return true;
     }

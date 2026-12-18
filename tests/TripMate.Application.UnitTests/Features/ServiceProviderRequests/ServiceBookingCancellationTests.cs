@@ -201,6 +201,8 @@ public sealed class ServiceBookingCancellationTests
         var booking = CancelledWithPendingRefund();
 
         booking.TryConfirmRefund("  FT2612090001 ", Start).Should().BeTrue();
+        booking.RefundedAtUtc.Should().BeNull();
+        booking.ReviewRefund("received", Start).Should().BeTrue();
 
         booking.RefundStatus.Should().Be(ServiceBooking.RefundStatusCompleted);
         booking.RefundReference.Should().Be("FT2612090001");
@@ -254,6 +256,7 @@ public sealed class ServiceBookingCancellationTests
         var booking = Confirmed(CommercialService.PaymentPolicyFull, null, 1_000_000m);
         booking.ApplyVerifiedPayment(1_000_000m, Accepted.AddHours(3), false, Accepted.AddHours(3));
         booking.TryConfirmRefund("FT-DUP", Accepted.AddHours(4)).Should().BeTrue();
+        booking.ReviewRefund("received", Accepted.AddHours(4)).Should().BeTrue();
 
         booking.TryCancelByTraveler(Start.AddDays(-5)).Should().BeTrue();
 
@@ -261,6 +264,29 @@ public sealed class ServiceBookingCancellationTests
         booking.RefundAmount.Should().Be(2_000_000m);
         booking.RefundReference.Should().BeNull();
         booking.RefundedAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public void Failed_transfer_is_rechecked_and_only_new_money_is_paid_again()
+    {
+        var b = CancelledWithPendingRefund();
+        var first = b.RefundAmount;
+        b.ReviewRefund("received", Start).Should().BeFalse();
+        b.TryConfirmRefund("FT-A", Start).Should().BeTrue();
+        b.ReviewRefund("verified", Start).Should().BeFalse();
+        b.ReviewRefund("dispute", Start).Should().BeTrue();
+        b.ReviewRefund("retry", Start).Should().BeTrue();
+        b.TryConfirmRefund("FT-B", Start).Should().BeTrue();
+        b.ApplyVerifiedPayment(100_000, Start, false, Start);
+        b.ReviewRefund("received", Start).Should().BeTrue();
+        b.RefundSettled.Should().Be(first);
+        b.ReviewRefund("received", Start).Should().BeFalse();
+        b.TryConfirmRefund("FT-C", Start).Should().BeTrue();
+        b.RefundReported.Should().Be(100_000);
+        b.ReviewRefund("dispute", Start).Should().BeTrue();
+        b.ReviewRefund("verified", Start).Should().BeTrue();
+        b.RefundSettled.Should().Be(first + 100_000);
+        b.RefundStatus.Should().Be(ServiceBooking.RefundStatusCompleted);
     }
 
     private static ServiceBooking CancelledWithPendingRefund()

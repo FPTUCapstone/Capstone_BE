@@ -11,6 +11,8 @@ public sealed class ServiceBookingConfiguration : IEntityTypeConfiguration<Servi
     public void Configure(EntityTypeBuilder<ServiceBooking> builder)
     {
         // SQL Server rejects non-INTO OUTPUT for inserts on tables with an enabled trigger.
+        builder.Property(b => b.FulfilmentJson).HasColumnName("fulfilment_json");
+        builder.Property(b => b.NeedsReview).HasColumnName("needs_review");
         builder.ToTable("ServiceBookings", "commercial", table => table.UseSqlOutputClause(false));
         builder.HasKey(booking => booking.Id);
         builder.Property(booking => booking.Id).HasColumnName("service_booking_id").ValueGeneratedOnAdd();
@@ -54,6 +56,10 @@ public sealed class ServiceBookingConfiguration : IEntityTypeConfiguration<Servi
         builder.Property(booking => booking.CancelledBy).HasColumnName("cancelled_by").HasMaxLength(20);
         builder.Property(booking => booking.CancellationReason).HasColumnName("cancellation_reason").HasMaxLength(1000);
         builder.Property(booking => booking.CancelledAtUtc).HasColumnName("cancelled_at").AsUtcDateTime2();
+        builder.Property(b => b.RefundSettled).HasColumnName("refund_settled").HasPrecision(12, 2);
+        builder.Property(b => b.RefundReported).HasColumnName("refund_reported").HasPrecision(12, 2);
+        builder.Property(b => b.RefundReportedAt).HasColumnName("refund_reported_at").AsUtcDateTime2();
+        builder.Property(b => b.RefundDisputedAt).HasColumnName("refund_disputed_at").AsUtcDateTime2();
         builder.Property(booking => booking.RefundStatus).HasColumnName("refund_status").HasMaxLength(20).IsRequired();
         builder.Property(booking => booking.RefundAmount).HasColumnName("refund_amount").HasPrecision(12, 2).IsRequired();
         builder.Property(booking => booking.RefundReference).HasColumnName("refund_reference").HasMaxLength(100);
