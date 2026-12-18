@@ -9,7 +9,6 @@ using TripMate.Application.Common.Models;
 using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.TripReviews.Common;
 using TripMate.Domain.Common;
-using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.PointsOfInterest.Explore;
 
@@ -64,7 +63,7 @@ public sealed class ExplorePoisQueryHandler(
             return Result.Success(cachedPage);
         }
 
-        // Phase 1: Filter, rank, and slice using cached lightweight catalog & 1-query review aggregates.
+        // Phase 1: Filter, rank, and slice using cached catalog (with photos & hours) and review snapshot.
         var catalog = await PoiCatalogCache.GetActiveCatalogAsync(dbContext, cache, cancellationToken);
         var reviews = await PoiCatalogCache.GetReviewStatsAsync(dbContext, cache, cancellationToken);
 
@@ -82,14 +81,10 @@ public sealed class ExplorePoisQueryHandler(
             filtered = filtered.Where(p => string.Equals(p.City, city, StringComparison.OrdinalIgnoreCase));
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Search))
-        {
-            var term = PoiCatalogCache.NormalizeSearch(request.Search.Trim());
-            filtered = filtered.Where(p =>
-                p.NormalizedName.Contains(term, StringComparison.Ordinal)
-                || p.NormalizedAddress.Contains(term, StringComparison.Ordinal)
-                || p.NormalizedCategory.Contains(term, StringComparison.Ordinal));
-        }
+        var hasSearch = !string.IsNullOrWhiteSpace(request.Search);
+        PreparedSearchQuery? searchQuery = hasSearch
+            ? PoiSearchMatcher.PrepareQuery(request.Search!)
+            : null;
 
         if (discovery?.Feed == DiscoverPoisQuery.FeedFavorites)
         {
@@ -105,27 +100,26 @@ public sealed class ExplorePoisQueryHandler(
 
         if (request.OpenNow)
         {
-            var openIds = await dbContext.PointsOfInterest
-                .AsNoTracking()
-                .Where(p => p.Status == PointOfInterestStatus.Active
-                    && p.OpeningHours.Any(h =>
-                        h.DayOfWeek == vietnamDay
-                        && !h.IsClosed
-                        && h.OpenTime <= vietnamTime
-                        && vietnamTime < h.CloseTime))
-                .Select(p => p.Id)
-                .ToListAsync(cancellationToken);
-            var openSet = openIds.ToHashSet();
-            filtered = filtered.Where(p => openSet.Contains(p.Id));
+            filtered = filtered.Where(p => p.IsOpenAt(vietnamDay, vietnamTime));
         }
 
         var lat1Rad = hasOrigin ? (double)originLat!.Value * DegreesToRadians : 0.0;
         var lon1Rad = hasOrigin ? (double)originLon!.Value * DegreesToRadians : 0.0;
         var maxDistance = hasOrigin && request.MaxDistanceKm.HasValue ? (double?)request.MaxDistanceKm.Value : null;
 
-        var candidatesWithDistance = new List<(CachedPoiEntry Poi, double? Distance)>();
+        var candidatesWithDistance = new List<(CachedPoiEntry Poi, double? Distance, int SearchScore)>();
         foreach (var poi in filtered)
         {
+            var searchScore = 0;
+            if (searchQuery is not null)
+            {
+                searchScore = PoiSearchMatcher.Score(poi, searchQuery);
+                if (searchScore <= 0)
+                {
+                    continue;
+                }
+            }
+
             double? distance = null;
             if (hasOrigin)
             {
@@ -142,7 +136,7 @@ public sealed class ExplorePoisQueryHandler(
                 }
             }
 
-            candidatesWithDistance.Add((poi, distance));
+            candidatesWithDistance.Add((poi, distance, searchScore));
         }
 
         var promotion = discovery is { Feed: DiscoverPoisQuery.FeedPersonalized }
@@ -192,80 +186,78 @@ public sealed class ExplorePoisQueryHandler(
                 ? ((double)reviewCount / (reviewCount + priorCount)) * (double)averageRating!.Value
                     + (priorCount / (reviewCount + priorCount)) * globalMeanRating
                 : 0.0;
-            return (c.Poi, c.Distance, AverageRating: averageRating, ReviewCount: reviewCount, Weighted: weighted);
+            return (c.Poi, c.Distance, c.SearchScore, AverageRating: averageRating, ReviewCount: reviewCount, Weighted: weighted);
         });
 
-        IEnumerable<(CachedPoiEntry Poi, double? Distance, decimal? AverageRating, int ReviewCount, double Weighted)> sorted =
-            promotion.Matches.Count > 0
-                ? enriched
-                    .OrderByDescending(x => promotion.Matches.ContainsKey(x.Poi.Id))
-                    .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) && m.StyleMatch)
-                    .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) ? m.Score : 0m)
-                    .ThenByDescending(x => x.ReviewCount > 0)
-                    .ThenByDescending(x => x.Weighted)
-                    .ThenByDescending(x => x.ReviewCount)
-                    .ThenBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(x => x.Poi.Id)
-                : request.Sort switch
+        IEnumerable<(CachedPoiEntry Poi, double? Distance, int SearchScore, decimal? AverageRating, int ReviewCount, double Weighted)> sorted =
+            hasSearch
+                ? request.Sort switch
                 {
                     ExplorePoisQuery.SortDistance => enriched
                         .OrderBy(x => x.Distance)
+                        .ThenByDescending(x => x.SearchScore)
                         .ThenBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
                         .ThenBy(x => x.Poi.Id),
                     ExplorePoisQuery.SortRating => enriched
                         .OrderByDescending(x => x.AverageRating.HasValue)
                         .ThenByDescending(x => x.AverageRating)
+                        .ThenByDescending(x => x.SearchScore)
                         .ThenByDescending(x => x.ReviewCount)
                         .ThenBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
                         .ThenBy(x => x.Poi.Id),
-                    ExplorePoisQuery.SortPopular => enriched
-                        .OrderByDescending(x => x.ReviewCount > 0)
+                    ExplorePoisQuery.SortName when promotion.Matches.Count == 0 => enriched
+                        .OrderByDescending(x => x.SearchScore)
+                        .ThenBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(x => x.Poi.Id),
+                    _ => enriched
+                        .OrderByDescending(x => x.SearchScore)
+                        .ThenByDescending(x => promotion.Matches.ContainsKey(x.Poi.Id))
+                        .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) && m.StyleMatch)
+                        .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) ? m.Score : 0m)
+                        .ThenByDescending(x => x.ReviewCount > 0)
                         .ThenByDescending(x => x.Weighted)
                         .ThenByDescending(x => x.ReviewCount)
                         .ThenBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
                         .ThenBy(x => x.Poi.Id),
-                    _ => enriched
-                        .OrderBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
-                        .ThenBy(x => x.Poi.Id),
-                };
+                }
+                : promotion.Matches.Count > 0
+                    ? enriched
+                        .OrderByDescending(x => promotion.Matches.ContainsKey(x.Poi.Id))
+                        .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) && m.StyleMatch)
+                        .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) ? m.Score : 0m)
+                        .ThenByDescending(x => x.ReviewCount > 0)
+                        .ThenByDescending(x => x.Weighted)
+                        .ThenByDescending(x => x.ReviewCount)
+                        .ThenBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(x => x.Poi.Id)
+                    : request.Sort switch
+                    {
+                        ExplorePoisQuery.SortDistance => enriched
+                            .OrderBy(x => x.Distance)
+                            .ThenBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(x => x.Poi.Id),
+                        ExplorePoisQuery.SortRating => enriched
+                            .OrderByDescending(x => x.AverageRating.HasValue)
+                            .ThenByDescending(x => x.AverageRating)
+                            .ThenByDescending(x => x.ReviewCount)
+                            .ThenBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(x => x.Poi.Id),
+                        ExplorePoisQuery.SortPopular => enriched
+                            .OrderByDescending(x => x.ReviewCount > 0)
+                            .ThenByDescending(x => x.Weighted)
+                            .ThenByDescending(x => x.ReviewCount)
+                            .ThenBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(x => x.Poi.Id),
+                        _ => enriched
+                            .OrderBy(x => x.Poi.Name, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(x => x.Poi.Id),
+                    };
 
         var offset = checked((page - 1) * pageSize);
         var pageSlice = sorted.Skip(offset).Take(pageSize).ToArray();
-        var pageIds = pageSlice.Select(x => x.Poi.Id).ToArray();
 
-        // Phase 2: Hydrate photos, opening hours, and legacy conflict ONLY for the 20 page IDs.
-        var photoRows = await dbContext.PoiPhotos
-            .AsNoTracking()
-            .Where(ph => pageIds.Contains(ph.PointOfInterestId))
-            .Select(ph => new { ph.PointOfInterestId, ph.SortOrder, ph.Id, ph.Url })
-            .ToListAsync(cancellationToken);
-
-        var thumbnailByPoi = photoRows
-            .GroupBy(ph => ph.PointOfInterestId)
-            .ToDictionary(
-                g => g.Key,
-                g => g.OrderBy(ph => ph.SortOrder).ThenBy(ph => ph.Id).Select(ph => ph.Url).FirstOrDefault());
-
-        var hoursRows = await dbContext.PointsOfInterest
-            .AsNoTracking()
-            .Where(p => pageIds.Contains(p.Id))
-            .Select(p => new
-            {
-                p.Id,
-                HasHours = p.OpeningHours.Any(),
-                Today = p.OpeningHours
-                    .Where(h => h.DayOfWeek == vietnamDay)
-                    .Select(h => new { h.IsClosed, h.OpenTime, h.CloseTime })
-                    .FirstOrDefault(),
-            })
-            .ToListAsync(cancellationToken);
-
-        var hoursByPoi = hoursRows.ToDictionary(x => x.Id);
-
-        var hasLegacyConflict = await TripReviewAggregateReader
-            .QueryConflictingLegacyPoiTargetIds(dbContext)
-            .Where(targetId => pageIds.Contains(targetId))
-            .AnyAsync(cancellationToken);
+        // Phase 2: Hydrate photos, opening hours, and legacy conflict directly from cached snapshots (0 SQL).
+        var hasLegacyConflict = pageSlice.Any(x => reviews.ConflictingLegacyPoiIds.Contains(x.Poi.Id));
 
         if (hasLegacyConflict)
         {
@@ -275,8 +267,7 @@ public sealed class ExplorePoisQueryHandler(
 
         var items = pageSlice.Select(x =>
         {
-            hoursByPoi.TryGetValue(x.Poi.Id, out var hourInfo);
-            var today = hourInfo?.Today;
+            var today = x.Poi.GetOpeningHour(vietnamDay);
             var isOpenNow = today is not null
                 && !today.IsClosed
                 && today.OpenTime <= vietnamTime
@@ -295,7 +286,7 @@ public sealed class ExplorePoisQueryHandler(
                 x.Poi.HasShelter,
                 TripReviewAggregateDto.Round(x.AverageRating),
                 x.ReviewCount,
-                thumbnailByPoi.GetValueOrDefault(x.Poi.Id),
+                x.Poi.ThumbnailUrl,
                 x.Distance.HasValue
                     ? Math.Round((decimal)x.Distance.Value, 2, MidpointRounding.AwayFromZero)
                     : null,
@@ -308,7 +299,7 @@ public sealed class ExplorePoisQueryHandler(
                 !string.IsNullOrWhiteSpace(x.Poi.City) && x.ReviewCount >= 10 && x.AverageRating >= 4.5m,
                 x.Poi.EstimatedVisitCost,
                 CostKindPolicy.FromCategory(x.Poi.CategoryName),
-                hourInfo?.HasHours == true ? "scheduled" : "unknown",
+                x.Poi.HasOpeningHours ? "scheduled" : "unknown",
                 x.Poi.VerifiedAtUtc.HasValue);
         }).ToList();
 
