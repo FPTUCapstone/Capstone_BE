@@ -20,6 +20,7 @@ public static class PoiCategoryNames
     public const string Shopping = "Shopping";
     public const string ThemePark = "Theme park";
     public const string WaterPark = "Water park";
+    public const string Accommodation = "Accommodation";
 
     public const string AdventureGroup = "Adventure";
     public const string CulturalGroup = "Culture & Museum";
@@ -109,10 +110,13 @@ public static class PoiCategoryNames
     public static bool IsFoodAndDrink(string? categoryName) =>
         MatchesAnyAlias(categoryName, FoodAndDrinkAliases);
 
+    public static bool IsAccommodation(string? categoryName) =>
+        MatchesAnyAlias(categoryName, AccommodationAliases);
+
     /// <summary>Recognizes commercial POI categories (food &amp; drink, accommodation, vehicle rental).</summary>
     public static bool IsCommercialCategory(string? categoryName) =>
         IsFoodAndDrink(categoryName)
-        || MatchesAnyAlias(categoryName, AccommodationAliases)
+        || IsAccommodation(categoryName)
         || MatchesAnyAlias(categoryName, VehicleRentalAliases);
 
     private static bool MatchesAnyAlias(string? categoryName, string[] aliases)
@@ -159,6 +163,11 @@ public static class PoiCategoryNames
             return FoodAndDrink;
         }
 
+        if (IsAccommodation(trimmed))
+        {
+            return Accommodation;
+        }
+
         if (string.Equals(trimmed, "NaturalAttraction", StringComparison.OrdinalIgnoreCase))
         {
             return NaturalAttraction;
@@ -177,6 +186,7 @@ public static class PoiCategoryNames
     {
         var canonical = NormalizeToCanonical(categoryName);
         if (canonical == FoodAndDrink) return FoodAndDrinkAliases.ToArray();
+        if (canonical == Accommodation) return AccommodationAliases.ToArray();
         return VietnameseDisplayAliases.Where(alias => alias.Value == canonical)
             .Select(alias => alias.Key)
             .Prepend(canonical)

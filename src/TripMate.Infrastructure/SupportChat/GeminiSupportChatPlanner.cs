@@ -53,10 +53,12 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
         ages a requested total count is a suggestion for adults that must be reviewed in the form.
         For larger or ambiguous groups use null and leave their count to the booking form.
         Choose searchPois when the user asks for a list of points of interest, tourist spots,
-        places to visit, landmarks, restaurants, cafés, beaches, museums or similar (e.g.
-        "địa điểm nổi tiếng Đà Nẵng", "quán cà phê Hà Nội", "bảo tàng TP.HCM", "bãi biển
-        đẹp"). Set destination to the city or area, search to a keyword if any. Use browsePois
-        only for explicit navigation to the POI browse page, not for a search request.
+        places to visit, landmarks, restaurants, cafés, beaches, museums, hotels, resorts,
+        homestays or accommodation (e.g. "địa điểm nổi tiếng Đà Nẵng", "quán cà phê Hà Nội",
+        "bảo tàng TP.HCM", "bãi biển đẹp", "khách sạn Hội An", "chỗ nghỉ Đà Lạt",
+        "nhà nghỉ bình dân Nha Trang"). Set destination to the city or area, search to a
+        keyword if any. Use browsePois only for explicit navigation to the POI browse page,
+        not for a search request.
         categoryNames lists every distinct POI category type the user is asking about. Use ONLY
         names from this exact list (choose the best match even if the user uses a synonym or alias):
         "Ẩm thực" (nhà hàng, quán ăn, café, cà phê, quán cà phê, bar, ăn uống, restaurant),
@@ -72,7 +74,8 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
         "Giải trí" (vui chơi, giải trí, hoạt động ngoài trời, thể thao, leo núi, lặn biển),
         "Công viên chủ đề" (công viên chủ đề, amusement park, khu vui chơi lớn),
         "Công viên nước" (công viên nước, water park),
-        "Thư giãn" (spa, thư giãn, nghỉ ngơi, yoga, massage).
+        "Thư giãn" (spa, thư giãn, nghỉ ngơi, yoga, massage),
+        "Khách sạn" (khách sạn, resort, homestay, nhà nghỉ, nhà trọ, nơi ở, chỗ nghỉ, lưu trú, hotel, accommodation).
         When the user's request spans several types (e.g. "ăn uống, vui chơi và tham quan"),
         include all matching categories. Leave categoryNames as [] when the user asks for general
         "địa điểm" or "nơi tham quan" without any specific type.
