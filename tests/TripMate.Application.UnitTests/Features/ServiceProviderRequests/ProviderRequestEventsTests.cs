@@ -29,7 +29,7 @@ public sealed class ProviderRequestEventsTests
         notification.Title.Should().Be("Yêu cầu đã được chấp nhận - chờ thanh toán");
         // Deadline = accept + 24h = 11:00 on 04/12/2026 in Vietnam.
         notification.Body.Should().Be(
-            "Đối tác đã chấp nhận yêu cầu. Vui lòng đặt cọc 99.999 VND trước 11:00 04/12/2026 (giờ Việt Nam).");
+            "SR-77: Đối tác đã chấp nhận yêu cầu. Vui lòng đặt cọc 99.999 VND trước 11:00 04/12/2026 (giờ Việt Nam).");
         AssertNoPii(notification.Body!);
     }
 
@@ -43,7 +43,7 @@ public sealed class ProviderRequestEventsTests
         await db.SaveChangesAsync();
 
         (await db.Notifications.SingleAsync()).Body.Should().Be(
-            "Đối tác đã chấp nhận yêu cầu. Vui lòng thanh toán 1.250.000 VND trước 11:00 04/12/2026 (giờ Việt Nam).");
+            "SR-77: Đối tác đã chấp nhận yêu cầu. Vui lòng thanh toán 1.250.000 VND trước 11:00 04/12/2026 (giờ Việt Nam).");
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class ProviderRequestEventsTests
         var notification = await db.Notifications.SingleAsync();
         notification.Title.Should().Be("Yêu cầu đã hết hạn thanh toán");
         notification.Body.Should().Be(
-            "Yêu cầu đặt dịch vụ của bạn đã hết hạn vì chưa được thanh toán trước hạn. Bạn có thể gửi yêu cầu mới.");
+            "SR-77: Yêu cầu đặt dịch vụ của bạn đã hết hạn vì chưa được thanh toán trước hạn. Bạn có thể gửi yêu cầu mới.");
         AssertNoPii(notification.Body!);
     }
 
@@ -81,6 +81,7 @@ public sealed class ProviderRequestEventsTests
     }
 
     [Fact]
+    // Every booking notice starts with its code, so a traveler with several bookings knows which one changed (UAT R27).
     public async Task Completed_keeps_its_text_and_an_unknown_status_never_claims_completion()
     {
         await using var db = NewDatabase();
@@ -93,8 +94,8 @@ public sealed class ProviderRequestEventsTests
         await db.SaveChangesAsync();
 
         var bodies = await db.Notifications.OrderBy(item => item.Id).Select(item => item.Body).ToListAsync();
-        bodies[0].Should().Be("Dịch vụ bạn đặt được ghi nhận là đã hoàn thành.");
-        bodies[1].Should().Be("Yêu cầu đặt dịch vụ của bạn đã được cập nhật.");
+        bodies[0].Should().Be("SR-77: Dịch vụ bạn đặt được ghi nhận là đã hoàn thành.");
+        bodies[1].Should().Be("SR-77: Yêu cầu đặt dịch vụ của bạn đã được cập nhật.");
     }
 
     private static ServiceBooking Accepted(string policy, int? percent, decimal total)

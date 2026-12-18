@@ -19,9 +19,9 @@ public sealed class ProviderRequestMutationService(IApplicationDbContext db,
 {
     public async Task<Result<ProviderRequestDetail>> ExecuteAsync(long actorId, long bookingId,
         Guid key, string operationType, string targetStatus, string? reason, decimal? actualAmount,
-        string rowVersion, CancellationToken token)
+        string rowVersion, CancellationToken token, DateTimeOffset? suggestedStartAt = null)
     {
-        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             bookingId,
             operationType,
@@ -29,7 +29,12 @@ public sealed class ProviderRequestMutationService(IApplicationDbContext db,
             reason,
             actualAmount = actualAmount?.ToString("G29", System.Globalization.CultureInfo.InvariantCulture),
             rowVersion = Convert.ToBase64String(Convert.FromBase64String(rowVersion))
-        })));
+        });
+        // A suggestion extends the hashed request only when present, so operations stored before it existed still replay.
+        if (suggestedStartAt is DateTimeOffset suggested)
+            payload = [.. payload, .. System.Text.Encoding.UTF8.GetBytes(
+                "|" + suggested.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture))];
+        var hash = Convert.ToHexString(SHA256.HashData(payload));
         try
         {
             return await db.ExecuteInTransactionAsync(async transactionToken =>
@@ -74,22 +79,11 @@ public sealed class ProviderRequestMutationService(IApplicationDbContext db,
                 {
                     if (booking.StartAtUtc <= now)
                         return Failure(ProviderRequestErrors.InvalidState, "MSG71: This time has insufficient availability.");
-                    // TM-231 P8: hotel rooms are not slots. TM-231 §12.2 B7: every other request re-checks
-                    // Confirmed + AwaitingPayment on every day it occupies, locking days in ascending order.
-                    if (booking.Service.ServiceCategory != CommercialService.CategoryHotel)
-                    {
-                        foreach (var day in CommercialServiceBookingHandler.OccupiedDays(
-                                     booking.Service, booking.StartAtUtc, booking.EndAtUtc))
-                        {
-                            await mutationLock.AcquireAvailabilityAsync(booking.ServiceId, day, transactionToken);
-                            var slot = await db.ServiceAvailability.AsNoTracking().SingleOrDefaultAsync(
-                                item => item.ServiceId == booking.ServiceId && item.StartsAtUtc == day, transactionToken);
-                            var held = await CommercialServiceBookingHandler.CountHeldAsync(
-                                db, booking.ServiceId, day, transactionToken);
-                            if (slot is null || booking.Quantity > slot.Quantity - held)
-                                return Failure(ProviderRequestErrors.InvalidState, "MSG71: This time has insufficient availability.");
-                        }
-                    }
+                    // TM-231 §12.2 B7: Confirmed + AwaitingPayment are re-checked over the whole window; a hotel
+                    // room type with a room count is checked night by night (H06).
+                    if (await ServiceCapacity.CheckAnyAsync(db, mutationLock, booking.Service, booking.StartAtUtc,
+                            booking.EndAtUtc, booking.Quantity, transactionToken) != ServiceCapacityResult.Fits)
+                        return Failure(ProviderRequestErrors.InvalidState, "MSG71: This time has insufficient availability.");
 
                     // TM-231 SB-05, §12.2 B8: a prepaid request needs a Ready channel and time to pay.
                     if (booking.RequiresOnlinePayment)
@@ -130,6 +124,18 @@ public sealed class ProviderRequestMutationService(IApplicationDbContext db,
                         _ => booking.TryRecordOutcome(targetStatus, actualAmount, actorId, now),
                     };
                     if (!changed) return Failure(ProviderRequestErrors.InvalidState, "The request is no longer eligible for this action.");
+                    if (suggestedStartAt is DateTimeOffset suggestion)
+                    {
+                        // The suggested time must be bookable now for the same party and duration, or it is refused
+                        // together with the rejection (nothing is saved).
+                        var end = booking.EndAtUtc is DateTimeOffset requestedEnd ? suggestion.ToUniversalTime() + (requestedEnd - booking.StartAtUtc) : (DateTimeOffset?)null;
+                        if (!booking.TrySuggest(suggestion, now)
+                            || (booking.Service.ServiceCategory != CommercialService.CategoryHotel
+                                && await ServiceCapacity.CheckAsync(db, mutationLock, booking.Service, suggestion.ToUniversalTime(), end,
+                                    booking.Quantity, transactionToken) != ServiceCapacityResult.Fits)
+                            || booking.Service.ServiceCategory == CommercialService.CategoryHotel)
+                            return Failure(ProviderRequestErrors.InvalidInput, "MSG71: The suggested time is not available.");
+                    }
 
                     if (operationType == ServiceProviderRequestOperation.Cancel)
                     {
@@ -196,6 +202,8 @@ public static class ProviderRequestEvents
         var body = booking.Status switch
         {
             ServiceBooking.Confirmed => "Yêu cầu đặt dịch vụ của bạn đã được xác nhận.",
+            ServiceBooking.Rejected when booking.SuggestedStartAtUtc is DateTimeOffset suggested =>
+                $"{booking.RejectionReason} Đối tác đề xuất {VietnamTime(suggested)}. Mở yêu cầu để đồng ý trước {VietnamTime(booking.SuggestionValidUntilUtc!.Value)}.",
             ServiceBooking.Rejected => booking.RejectionReason!,
             ServiceBooking.Expired => "Yêu cầu đặt dịch vụ của bạn đã hết hạn vì đối tác không phản hồi trong 24 giờ.",
             ServiceBooking.Cancelled => "Bạn đã hủy yêu cầu đặt dịch vụ.",
@@ -219,7 +227,8 @@ public static class ProviderRequestEvents
             Channel = NotificationChannel.InApp,
             Type = NotificationType,
             Title = title,
-            Body = body,
+            // The booking code first, so a traveler with several bookings knows which one changed.
+            Body = $"SR-{booking.Id}: {body}",
             RelatedEntityType = EntityType,
             RelatedEntityId = booking.Id,
             Status = NotificationStatus.Pending,
@@ -299,6 +308,9 @@ public static class ProviderRequestEvents
             Status = NotificationStatus.Pending,
             CreatedAtUtc = now
         });
+
+    internal static string VietnamTime(DateTimeOffset instant) =>
+        instant.ToOffset(ServiceBooking.VietnamOffset).ToString("HH:mm dd/MM/yyyy", CultureInfo.InvariantCulture);
 
     /// <summary>Vietnamese amount with dot thousands, independent of the server culture.</summary>
     internal static string Vnd(decimal amount) =>

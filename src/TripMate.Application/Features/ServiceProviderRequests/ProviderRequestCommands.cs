@@ -14,10 +14,12 @@ public sealed class DecideServiceProviderRequestHandler(IApplicationDbContext db
         var actor = await ProviderRequestAccess.ActorAsync(db, current, token);
         if (actor is null) return Result.Failure<ProviderRequestDetail>(ProviderRequestErrors.Forbidden,
             "An active Service Provider account is required.");
-        if (!(await new DecideServiceProviderRequestValidator().ValidateAsync(request, token)).IsValid)
+        if (!(await new DecideServiceProviderRequestValidator().ValidateAsync(request, token)).IsValid
+            || (request.SuggestedStartsAt is not null && request.Decision != ServiceBooking.Rejected))
             return Result.Failure<ProviderRequestDetail>(ProviderRequestErrors.InvalidInput, "The decision is invalid. A rejection requires a reason.");
         return await mutations.ExecuteAsync(actor.Value, request.Id, request.IdempotencyKey,
-            ServiceProviderRequestOperation.Decision, request.Decision, request.Reason?.Trim(), null, request.RowVersion, token);
+            ServiceProviderRequestOperation.Decision, request.Decision, request.Reason?.Trim(), null, request.RowVersion, token,
+            request.SuggestedStartsAt);
     }
 }
 
