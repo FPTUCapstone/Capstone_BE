@@ -460,14 +460,14 @@ public sealed class ExplorePoisSqlServerTests
         var interceptor = new TestCommandCounterInterceptor();
         await using var context = database.CreateDbContext(interceptor);
 
-        // 1. Explore list query: fixed 6 bounded queries on cold/uncached execution (catalog, tags, review aggregates, page photos, page hours, conflict check)
+        // 1. Explore list query: fixed 6 bounded queries on cold/uncached execution (POIs, tags, photos, opening hours, review aggregates, legacy conflicts)
         interceptor.Reset();
         var exploreHandler = CreateExploreHandler(context);
         var listResult = await exploreHandler.Handle(new ExplorePoisQuery { Page = 1, PageSize = 20 }, default);
 
         listResult.IsSuccess.Should().BeTrue();
         interceptor.CommandCount.Should().Be(6,
-            "explore list must execute exactly 6 bounded queries (catalog, tags, review aggregates, page photos, page hours, conflict check) with no N+1 subqueries");
+            "explore list must execute exactly 6 bounded queries on cold/uncached execution (POIs, tags, photos, opening hours, review aggregates, legacy conflicts) with no N+1 subqueries");
 
         // 2. Detail query: fixed query count (5 bounded projection queries: POI scalar, opening hours, photos, tags, reviews)
         interceptor.Reset();
