@@ -1,6 +1,9 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+
+using Google.Apis.Auth.OAuth2;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -12,10 +15,12 @@ namespace TripMate.Infrastructure.SupportChat;
 internal sealed class GeminiSupportChatClient : IDisposable
 {
     internal const string HttpClientName = "SupportChat.Gemini";
+    private const string GeminiScope = "https://www.googleapis.com/auth/cloud-platform";
     private const int MaximumResponseBytes = 1024 * 1024;
     private readonly IHttpClientFactory clientFactory;
     private readonly SemaphoreSlim concurrency;
     private readonly ILogger<GeminiSupportChatClient> logger;
+    private readonly GoogleCredential? credential;
     internal SupportChatOptions Options { get; }
 
     public GeminiSupportChatClient(IHttpClientFactory clientFactory, IOptions<SupportChatOptions> options,
@@ -25,6 +30,11 @@ internal sealed class GeminiSupportChatClient : IDisposable
         this.logger = logger;
         Options = options.Value;
         concurrency = new SemaphoreSlim(Options.MaxConcurrency);
+        if (!string.IsNullOrWhiteSpace(Options.ServiceAccountJson))
+        {
+            credential = GoogleCredential.FromJson(Options.ServiceAccountJson)
+                .CreateScoped(GeminiScope);
+        }
     }
 
     internal void EnsureEnabled()
@@ -49,7 +59,8 @@ internal sealed class GeminiSupportChatClient : IDisposable
             using var response = await SendRequestAsync(client, model, action, payload, deadline.Token);
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("Support chat provider {Action} returned HTTP {StatusCode}.", action, (int)response.StatusCode);
+                var body = await response.Content.ReadAsStringAsync(deadline.Token);
+                logger.LogError("Support chat provider {Action} returned HTTP {StatusCode}. Body: {Body}", action, (int)response.StatusCode, body);
                 throw new SupportChatUnavailableException();
             }
             if (response.Content.Headers.ContentLength > MaximumResponseBytes)
@@ -97,13 +108,31 @@ internal sealed class GeminiSupportChatClient : IDisposable
         }
     }
 
+    private async Task<string?> GetBearerTokenAsync(CancellationToken cancellationToken)
+    {
+        if (credential is null) return null;
+        try
+        {
+            return await ((ITokenAccess)credential).GetAccessTokenForRequestAsync(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Support chat bearer token request failed.");
+            throw new SupportChatUnavailableException();
+        }
+    }
+
     private async Task<HttpResponseMessage> SendRequestAsync(HttpClient client, string model, string action,
         object payload, CancellationToken cancellationToken)
     {
+        var bearerToken = await GetBearerTokenAsync(cancellationToken);
         for (var attempt = 0; attempt < 2; attempt++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(Options.Endpoint), $"models/{model}:{action}"));
-            request.Headers.Add("x-goog-api-key", Options.ApiKey);
+            if (bearerToken is not null)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+            else
+                request.Headers.Add("x-goog-api-key", Options.ApiKey);
             request.Content = JsonContent.Create(payload);
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (response.StatusCode != HttpStatusCode.ServiceUnavailable || attempt == 1)

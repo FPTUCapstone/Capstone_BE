@@ -29,6 +29,11 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
         resource facts support the answer or when information is insufficient.
         Live facts may contain a bounded result list, available departures and server-created actions.
         Describe only those results and ask for missing preferences or record selection when necessary.
+        When resource data contains a list of items (POIs, tours, itineraries, bookings) and navigate
+        actions are provided for each, do not reproduce each item's name and address individually in the
+        answer text. Briefly introduce the results (e.g. the count or a one-line summary) and let the
+        user select via the action buttons below. Expand per-item details only when a single item is
+        shown or the user explicitly asks for more information about a specific item.
         Always distinguish price per adult from a final total. A snapshot of remaining slots does not
         reserve capacity. For a booking handoff explain that the user reviews the selected departure,
         adult/child counts, participant details, current quote and cancellation terms in the normal form.
@@ -128,6 +133,10 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
             throw new SupportChatUnavailableException();
         var answer = result.GetProperty("answer").GetString();
         var sourceIds = result.GetProperty("sourceIds").EnumerateArray().Select(id => id.GetString()).ToArray();
+        // When no knowledge passages exist (e.g. tour search path), the model should return empty
+        // sourceIds per system instructions. Discard any it returns to avoid vacuous validation failure.
+        if (grounding.Knowledge.Count == 0)
+            sourceIds = [];
         if (string.IsNullOrWhiteSpace(answer) || answer.Length > 6000 || sourceIds.Length > 3
             || sourceIds.Any(id => id is null || grounding.Knowledge.All(passage => passage.Source.Id != id))
             || sourceIds.Distinct(StringComparer.Ordinal).Count() != sourceIds.Length)

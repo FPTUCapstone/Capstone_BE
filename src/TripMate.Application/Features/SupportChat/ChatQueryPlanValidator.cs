@@ -16,6 +16,7 @@ public sealed class ChatQueryPlanValidator : AbstractValidator<ChatQueryPlan>
         RuleFor(plan => plan.Intent).Must(intent => ChatIntents.All.Contains(intent));
         RuleFor(plan => plan.Search).MaximumLength(TourSearchCriteria.DestinationMaxLength);
         RuleFor(plan => plan.Destination).MaximumLength(TourSearchCriteria.DestinationMaxLength);
+        RuleFor(plan => plan.CategoryName).MaximumLength(100);
         RuleFor(plan => plan.ResourceId).Must(id => id is null ||
             long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed > 0);
         RuleFor(plan => plan.DepartureDate).Must(date => date is null ||

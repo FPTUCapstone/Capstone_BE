@@ -33,6 +33,12 @@ public sealed record ExplorePoisQuery : IRequest<Result<PagedPoiResponseDto>>
 
     public string? Search { get; init; }
 
+    public string? AddressSearch { get; init; }
+
+    public string? CategorySearch { get; init; }
+
+    public IReadOnlyList<string>? InterestTagNames { get; init; }
+
     public int? CategoryId { get; init; }
 
     public string? City { get; init; }

@@ -18,7 +18,8 @@ public sealed record ChatAction(string Type, string Label,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChatResourceContext? Context = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Prompt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImageUrl = null);
 public sealed record SupportChatResponse(string Answer, IReadOnlyList<ChatSource> Sources, ChatResourceContext? Context,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ChatAction>? Actions = null);
 public sealed record SendSupportChatMessage(string Message, IReadOnlyList<ChatHistoryMessage>? History = null,
@@ -49,15 +50,20 @@ public static class ChatIntents
     public const string MyItineraries = "myItineraries";
     public const string Refund = "refund";
     public const string Itinerary = "itinerary";
+    public const string SearchPois = "searchPois";
+    public const string PoiDetail = "poiDetail";
+    public const string RecommendedPois = "recommendedPois";
+    public const string FavoritePois = "favoritePois";
     public static readonly string[] Navigation = [OpenPlanner, BrowsePois, AccountProfile,
         TravelPreferences, AccountSecurity];
     public static readonly string[] All = [General, SearchTours, TourDetail, PrepareBooking,
-        MyBookings, MyItineraries, Refund, Itinerary, .. Navigation];
+        MyBookings, MyItineraries, Refund, Itinerary, SearchPois, PoiDetail, RecommendedPois,
+        FavoritePois, .. Navigation];
 }
 
 public sealed record ChatQueryPlan(string Intent, string? Search = null, string? Destination = null,
     string? ResourceId = null, string? DepartureDate = null, long? MaxPrice = null, int? PartySize = null,
-    int? ChildCount = null, int? InfantCount = null)
+    int? ChildCount = null, int? InfantCount = null, string? CategoryName = null)
 {
     // PartySize retains the adult count for compatibility with existing plans.
     public long? RequestedParticipants => PartySize.HasValue

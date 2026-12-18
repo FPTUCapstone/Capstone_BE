@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.PointsOfInterest.Common;
+using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.TripReviews.Common;
 using TripMate.Domain.Common;
 
@@ -51,6 +52,7 @@ public sealed class ExplorePoisQueryHandler(
             "ExplorePois.PublicPage.v1",
             request.City?.Trim(),
             request.CategoryId,
+            request.CategorySearch,
             request.OpenNow,
             request.Sort,
             page,
@@ -85,6 +87,27 @@ public sealed class ExplorePoisQueryHandler(
         PreparedSearchQuery? searchQuery = hasSearch
             ? PoiSearchMatcher.PrepareQuery(request.Search!)
             : null;
+
+        if (!string.IsNullOrWhiteSpace(request.AddressSearch))
+        {
+            var addressTerm = PoiCatalogCache.NormalizeSearch(request.AddressSearch.Trim());
+            filtered = filtered.Where(p => p.NormalizedAddress.Contains(addressTerm, StringComparison.Ordinal));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.CategorySearch))
+        {
+            var categoryTerm = PoiCatalogCache.NormalizeSearch(request.CategorySearch.Trim());
+            filtered = filtered.Where(p => p.NormalizedCategory.Contains(categoryTerm, StringComparison.Ordinal));
+        }
+
+        if (request.InterestTagNames?.Count > 0)
+        {
+            var normalizedInterests = request.InterestTagNames
+                .Select(TravelerPreferenceScoring.NormalizePoiPreferenceToken)
+                .ToHashSet(StringComparer.Ordinal);
+            filtered = filtered.Where(p => p.Tags.Any(t =>
+                normalizedInterests.Contains(TravelerPreferenceScoring.NormalizePoiPreferenceToken(t))));
+        }
 
         if (discovery?.Feed == DiscoverPoisQuery.FeedFavorites)
         {

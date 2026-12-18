@@ -9,9 +9,14 @@ using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Bookings.Refunds;
 using TripMate.Application.Features.Itineraries.GetDetail;
 using TripMate.Application.Features.Itineraries.List;
+using TripMate.Application.Features.PointsOfInterest.Common;
+using TripMate.Application.Features.PointsOfInterest.Detail;
+using TripMate.Application.Features.PointsOfInterest.Explore;
+using TripMate.Application.Features.RecommendationFeedback.Favorites;
 using TripMate.Application.Features.Tours.GetDetail;
 using TripMate.Application.Features.Tours.Search;
 using TripMate.Application.Features.Tours.Shared;
+using TripMate.Application.Features.Traveler.Preferences.Get;
 using TripMate.Application.Features.TripHistory.Common;
 using TripMate.Application.Features.TripHistory.List;
 using TripMate.Domain.Entities;
@@ -26,6 +31,9 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
     private const int TextLimit = 2000;
     private const string TourContext = "tour";
     private const string RefundContext = "refund";
+    private const string PoiContext = "poi";
+    private static readonly string[] VietnamDayNames =
+        ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
     private const string Navigate = "navigate";
     private const string SelectContext = "selectContext";
     private const string VietnamTimeZoneId = "Asia/Ho_Chi_Minh";
@@ -45,7 +53,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         if (plan is null || !new ChatQueryPlanValidator().Validate(plan).IsValid)
             return InvalidRequest();
         if (context is not null &&
-            (context.Kind is not (TourContext or RefundContext or TripRecordKinds.Itinerary) || !IsPositiveId(context.Id)))
+            (context.Kind is not (TourContext or RefundContext or TripRecordKinds.Itinerary or PoiContext) || !IsPositiveId(context.Id)))
             return InvalidRequest();
 
         DateOnly? departureDate = plan.DepartureDate is null ? null :
@@ -103,6 +111,19 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
                 return plan.Intent == ChatIntents.Itinerary && itineraryId.HasValue
                     ? await ItineraryAsync(itineraryId.Value, userId, cancellationToken)
                     : await ItinerariesAsync(userId, cancellationToken);
+            case ChatIntents.SearchPois:
+                return await SearchPoisAsync(plan, cancellationToken);
+            case ChatIntents.RecommendedPois:
+                if (role != nameof(UserRole.Traveler)) return Forbidden();
+                return await RecommendedPoisAsync(plan, userId, cancellationToken);
+            case ChatIntents.FavoritePois:
+                if (role != nameof(UserRole.Traveler)) return Forbidden();
+                return await FavoritePoisAsync(userId, cancellationToken);
+            case ChatIntents.PoiDetail:
+                var poiId = ResourceId(plan, context, PoiContext);
+                return poiId.HasValue
+                    ? await PoiDetailAsync(poiId.Value, cancellationToken)
+                    : await SearchPoisAsync(plan, cancellationToken);
             default:
                 return InvalidRequest();
         }
@@ -429,6 +450,195 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
                 item.IsUnavailable,
             }),
         }, [new(Navigate, "Mở lịch trình", $"/itinerary/{itineraryId}")]);
+    }
+
+    private async Task<Result<ChatLiveData>> SearchPoisAsync(ChatQueryPlan plan, CancellationToken token)
+    {
+        var nameKeyword = plan.Search;
+        if (nameKeyword is not null && nameKeyword.Length > ExplorePoisQuery.SearchMaxLength)
+            nameKeyword = nameKeyword[..ExplorePoisQuery.SearchMaxLength];
+        var addressKeyword = plan.Destination;
+        if (addressKeyword is not null && addressKeyword.Length > ExplorePoisQuery.SearchMaxLength)
+            addressKeyword = addressKeyword[..ExplorePoisQuery.SearchMaxLength];
+        var categorySearch = plan.CategoryName;
+        if (categorySearch is not null && categorySearch.Length > ExplorePoisQuery.SearchMaxLength)
+            categorySearch = categorySearch[..ExplorePoisQuery.SearchMaxLength];
+        var query = new ExplorePoisQuery { Search = nameKeyword, AddressSearch = addressKeyword, CategorySearch = categorySearch, Sort = ExplorePoisQuery.SortRating, PageSize = RowLimit };
+        var result = await sender.Send(query, token);
+        if (result.IsFailure) return Failure(result);
+        var page = result.Value;
+        var items = page.Items.Where(item => item.Id > 0).Take(RowLimit).ToArray();
+        var actions = new List<ChatAction>();
+        foreach (var item in items)
+            actions.Add(new(
+                Navigate,
+                item.Name,
+                $"/pois/{item.Id}",
+                Description: FormatPoiActionDescription(item.CategoryName, item.IsOpenNow, item.AverageRating),
+                ImageUrl: item.ThumbnailUrl));
+        actions.Add(new(Navigate, "Khám phá địa điểm", "/pois"));
+        return Live(new
+        {
+            plan.Intent,
+            search = plan.Search,
+            categorySearch = plan.CategoryName,
+            destination = plan.Destination,
+            page.TotalCount,
+            limit = RowLimit,
+            hasMore = page.TotalCount > items.Length,
+            items = items.Select(item => new
+            {
+                id = item.Id.ToString(CultureInfo.InvariantCulture),
+                item.Name,
+                item.CategoryName,
+                item.Address,
+                item.AverageRating,
+                item.ReviewCount,
+                item.IsOpenNow,
+                item.AverageVisitDurationMinutes,
+            }),
+        }, actions);
+    }
+
+    private async Task<Result<ChatLiveData>> RecommendedPoisAsync(ChatQueryPlan plan, long userId, CancellationToken token)
+    {
+        var prefResult = await sender.Send(new GetTravelerPreferencesQuery(userId), token);
+        var interests = prefResult.IsSuccess && prefResult.Value.Interests.Count > 0
+            ? prefResult.Value.Interests
+            : null;
+
+        var addressKeyword = plan.Destination;
+        if (addressKeyword is not null && addressKeyword.Length > ExplorePoisQuery.SearchMaxLength)
+            addressKeyword = addressKeyword[..ExplorePoisQuery.SearchMaxLength];
+
+        var recCategorySearch = plan.CategoryName;
+        if (recCategorySearch is not null && recCategorySearch.Length > ExplorePoisQuery.SearchMaxLength)
+            recCategorySearch = recCategorySearch[..ExplorePoisQuery.SearchMaxLength];
+        var query = new ExplorePoisQuery
+        {
+            Search = plan.Search,
+            AddressSearch = addressKeyword,
+            CategorySearch = recCategorySearch,
+            InterestTagNames = interests,
+            Sort = ExplorePoisQuery.SortRating,
+            PageSize = RowLimit,
+        };
+        var result = await sender.Send(query, token);
+        if (result.IsFailure) return Failure(result);
+        var page = result.Value;
+        var items = page.Items.Where(item => item.Id > 0).Take(RowLimit).ToArray();
+        var actions = new List<ChatAction>();
+        foreach (var item in items)
+            actions.Add(new(
+                Navigate,
+                item.Name,
+                $"/pois/{item.Id}",
+                Description: FormatPoiActionDescription(item.CategoryName, item.IsOpenNow, item.AverageRating),
+                ImageUrl: item.ThumbnailUrl));
+        actions.Add(new(Navigate, "Khám phá địa điểm", "/pois"));
+        return Live(new
+        {
+            plan.Intent,
+            search = plan.Search,
+            categorySearch = plan.CategoryName,
+            destination = plan.Destination,
+            hasPersonalization = interests is not null,
+            interestCount = interests?.Count ?? 0,
+            page.TotalCount,
+            limit = RowLimit,
+            hasMore = page.TotalCount > items.Length,
+            items = items.Select(item => new
+            {
+                id = item.Id.ToString(CultureInfo.InvariantCulture),
+                item.Name,
+                item.CategoryName,
+                item.Address,
+                item.AverageRating,
+                item.ReviewCount,
+                item.IsOpenNow,
+                item.AverageVisitDurationMinutes,
+            }),
+        }, actions);
+    }
+
+    private async Task<Result<ChatLiveData>> PoiDetailAsync(long poiId, CancellationToken token)
+    {
+        var result = await sender.Send(new GetPoiDetailQuery(poiId), token);
+        if (result.IsFailure) return Failure(result);
+        var poi = result.Value;
+        return Live(new
+        {
+            intent = ChatIntents.PoiDetail,
+            id = poiId.ToString(CultureInfo.InvariantCulture),
+            poi.Name,
+            poi.CategoryName,
+            poi.Address,
+            description = LimitText(poi.Description),
+            poi.AverageRating,
+            poi.ReviewCount,
+            poi.IsOpenNow,
+            poi.AverageVisitDurationMinutes,
+            poi.EstimatedVisitCost,
+            indoorOutdoor = poi.IndoorOutdoor.ToString(),
+            openingHours = poi.OpeningHours.OrderBy(h => h.DayOfWeek)
+                .Select(h => new
+                {
+                    day = VietnamDayNames[h.DayOfWeek],
+                    hours = h.IsClosed ? "Nghỉ" : $"{h.OpenTime:HH\\:mm} - {h.CloseTime:HH\\:mm}",
+                }),
+            tags = poi.Tags.Select(t => t.Name),
+        }, [new(
+            Navigate,
+            $"Xem {poi.Name}",
+            $"/pois/{poiId}",
+            Description: FormatPoiActionDescription(poi.CategoryName, poi.IsOpenNow, poi.AverageRating),
+            ImageUrl: poi.Photos.OrderBy(p => p.SortOrder).Select(p => p.Url).FirstOrDefault())]);
+    }
+
+    private async Task<Result<ChatLiveData>> FavoritePoisAsync(long userId, CancellationToken token)
+    {
+        var result = await sender.Send(new ListFavoritePoisQuery(userId, 1, RowLimit), token);
+        if (result.IsFailure) return Failure(result);
+        var page = result.Value;
+        var items = page.Items.Where(item => item.Id > 0).Take(RowLimit).ToArray();
+        var actions = new List<ChatAction>();
+        foreach (var item in items)
+            actions.Add(new(
+                Navigate,
+                item.Name,
+                $"/pois/{item.Id}",
+                Description: FormatPoiActionDescription(item.CategoryName, item.IsOpenNow, item.AverageRating),
+                ImageUrl: item.ThumbnailUrl));
+        actions.Add(new(Navigate, "Khám phá địa điểm", "/pois"));
+        return Live(new
+        {
+            intent = ChatIntents.FavoritePois,
+            page.TotalCount,
+            limit = RowLimit,
+            hasMore = page.TotalCount > items.Length,
+            items = items.Select(item => new
+            {
+                id = item.Id.ToString(CultureInfo.InvariantCulture),
+                item.Name,
+                item.CategoryName,
+                item.Address,
+                item.AverageRating,
+                item.ReviewCount,
+                item.IsOpenNow,
+                favoritedAt = item.FavoritedAtUtc,
+            }),
+        }, actions);
+    }
+
+    private static string? FormatPoiActionDescription(string? categoryName, bool isOpenNow, decimal? averageRating)
+    {
+        var parts = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(categoryName))
+            parts.Add(categoryName.Trim());
+        parts.Add(isOpenNow ? "Đang mở" : "Đã đóng");
+        if (averageRating is > 0)
+            parts.Add(FormattableString.Invariant($"{averageRating.Value:0.0}★"));
+        return parts.Count > 0 ? string.Join(" · ", parts) : null;
     }
 
     private static string BookingPrompt(ChatQueryPlan plan)
