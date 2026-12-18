@@ -5,4 +5,6 @@ public sealed record PagedPoiResponseDto(
     int PageSize,
     int TotalCount,
     int TotalPages,
-    IReadOnlyCollection<PoiListItemDto> Items);
+    IReadOnlyCollection<PoiListItemDto> Items,
+    bool HasPreferences = false,
+    int PersonalizedCount = 0);
