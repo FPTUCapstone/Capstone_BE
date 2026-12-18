@@ -52,6 +52,24 @@ public sealed class ServiceProviderRequestsController(ISender sender) : ApiContr
         return result.IsSuccess ? Ok(result.Value) : RequestFailure(result);
     }
 
+    /// <summary>TM-231 spec §7 / §12.4 D3: cancel an accepted or confirmed booking with a reason; paid money is refunded in full.</summary>
+    [HttpPost("{id:long}/cancel")]
+    public async Task<IActionResult> Cancel(long id, [FromBody] ProviderCancelBody body,
+        [FromHeader(Name = "Idempotency-Key")] Guid idempotencyKey, CancellationToken token)
+    {
+        var result = await Sender.Send(new CancelServiceProviderRequest(id, body.Reason, body.RowVersion, idempotencyKey), token);
+        return result.IsSuccess ? Ok(result.Value) : RequestFailure(result);
+    }
+
+    /// <summary>TM-231 spec §7 / §12.4 D4: the provider confirms it transferred the pending refund.</summary>
+    [HttpPost("{id:long}/refund-confirmation")]
+    public async Task<IActionResult> RefundConfirmation(long id, [FromBody] ProviderRefundBody body,
+        [FromHeader(Name = "Idempotency-Key")] Guid idempotencyKey, CancellationToken token)
+    {
+        var result = await Sender.Send(new ConfirmServiceRefund(id, body.Reference, body.RowVersion, idempotencyKey), token);
+        return result.IsSuccess ? Ok(result.Value) : RequestFailure(result);
+    }
+
     private ActionResult RequestFailure(Result result)
     {
         var status = result.ErrorCode switch
@@ -60,7 +78,8 @@ public sealed class ServiceProviderRequestsController(ISender sender) : ApiContr
             ProviderRequestErrors.NotFound => StatusCodes.Status404NotFound,
             ProviderRequestErrors.InvalidState or ProviderRequestErrors.VersionConflict
                 or ProviderRequestErrors.IdempotencyMismatch
-                or CommercialServiceErrorCodes.ChannelNotReady => StatusCodes.Status409Conflict,
+                or CommercialServiceErrorCodes.ChannelNotReady
+                or CommercialServiceErrorCodes.RefundNotPending => StatusCodes.Status409Conflict,
             CommercialServiceErrorCodes.PaymentWindowTooShort => StatusCodes.Status422UnprocessableEntity,
             _ => StatusCodes.Status400BadRequest
         };
@@ -71,6 +90,8 @@ public sealed class ServiceProviderRequestsController(ISender sender) : ApiContr
 
 public sealed record ProviderDecisionBody(string Decision, string? Reason, string RowVersion);
 public sealed record ProviderOutcomeBody(string Outcome, decimal? ActualAmount, string RowVersion);
+public sealed record ProviderCancelBody(string? Reason, string RowVersion);
+public sealed record ProviderRefundBody(string? Reference, string RowVersion);
 
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class ProviderRequestValidationExceptionFilterAttribute : ExceptionFilterAttribute

@@ -46,48 +46,16 @@ public sealed class DailyPayoutDebtAndAutoLockTests
     }
 
     [Fact]
-    public async Task RunIfDueAsync_OperatorDebtUnrecoveredForFifteenDays_LocksRevokesTokensAndNotifies()
-    {
-        await using var db = TestDbContext.Create();
-        var operatorUser = await DailyPayoutTestFixture.SeedOperatorAsync(db, 7);
-        var staff = new User { Id = 50, Email = "staff@test.local", FullName = "Staff", Role = UserRole.Staff, Status = AccountStatus.Active };
-        db.Users.Add(staff);
-        db.RefreshTokens.Add(new RefreshToken
-        {
-            UserId = 7,
-            TokenHash = "hash-1",
-            ExpiresAtUtc = AtRunTime.AddDays(30),
-            CreatedAtUtc = AtRunTime.AddDays(-20),
-        });
-        await db.SaveChangesAsync();
-        await SeedDebtAsync(db, 7, amount: 500_000m, incurredAtUtc: AtRunTime.AddDays(-15).AddMinutes(-1));
-
-        var processor = CreateProcessor(db, new SimulatedPayoutTransferGateway(new FixedOutcomeScenario(PayoutTransferOutcome.Succeeded)), AtRunTime);
-        await processor.RunIfDueAsync(CancellationToken.None);
-
-        var reloadedOperator = await db.Users.FindAsync(7L);
-        reloadedOperator!.Status.Should().Be(AccountStatus.Locked);
-        reloadedOperator.LockReason.Should().Be(DailyPayoutAutoLock.UnrecoveredDebtLockReason);
-        reloadedOperator.LockedAtUtc.Should().Be(AtRunTime);
-
-        var token = db.RefreshTokens.Should().ContainSingle(t => t.UserId == 7).Subject;
-        token.RevokedAtUtc.Should().Be(AtRunTime);
-
-        db.AuditLogs.Should().ContainSingle(a => a.ActionType == AuditActionTypes.TourOperatorAutoLocked && a.AffectedEntityId == 7);
-        db.Notifications.Should().Contain(n => n.UserId == 7).And.Contain(n => n.UserId == 50);
-    }
-
-    [Fact]
-    public async Task RunIfDueAsync_OperatorDebtLessThanFifteenDaysOld_DoesNotLock()
+    public async Task RunIfDueAsync_OperatorDebtUnrecoveredForFifteenDays_NoLongerLocksTheAccount()
     {
         await using var db = TestDbContext.Create();
         await DailyPayoutTestFixture.SeedOperatorAsync(db, 7);
-        await SeedDebtAsync(db, 7, amount: 500_000m, incurredAtUtc: AtRunTime.AddDays(-14));
+        await SeedDebtAsync(db, 7, amount: 500_000m, incurredAtUtc: AtRunTime.AddDays(-16));
 
         var processor = CreateProcessor(db, new SimulatedPayoutTransferGateway(new FixedOutcomeScenario(PayoutTransferOutcome.Succeeded)), AtRunTime);
         await processor.RunIfDueAsync(CancellationToken.None);
 
-        var reloadedOperator = await db.Users.FindAsync(7L);
-        reloadedOperator!.Status.Should().Be(AccountStatus.Active);
+        (await db.Users.FindAsync(7L))!.Status.Should().Be(AccountStatus.Active, "BR-189 was replaced by BR-216 and BR-217 (TM-246)");
+        db.AuditLogs.Should().NotContain(audit => audit.ActionType == AuditActionTypes.TourOperatorAutoLocked);
     }
 }

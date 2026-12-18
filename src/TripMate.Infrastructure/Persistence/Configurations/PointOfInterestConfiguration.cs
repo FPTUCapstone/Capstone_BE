@@ -27,6 +27,9 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
         builder.Property(poi => poi.Address)
             .HasColumnName("address")
             .HasMaxLength(PointOfInterest.AddressMaxLength);
+        builder.Property(poi => poi.City)
+            .HasColumnName("city")
+            .HasMaxLength(PointOfInterest.CityMaxLength);
         builder.Property(poi => poi.IndoorOutdoor)
             .HasColumnName("indoor_outdoor")
             .HasConversion<string>()
@@ -52,6 +55,17 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
             .HasMaxLength(PointOfInterest.SourceUrlMaxLength);
         builder.Property(poi => poi.TripadvisorLocationId)
             .HasColumnName("tripadvisor_location_id");
+        builder.Property(poi => poi.PhoneNumber)
+            .HasColumnName("phone_number")
+            .HasMaxLength(PointOfInterest.PhoneNumberMaxLength);
+        builder.Property(poi => poi.GoogleMapsUrl).HasColumnName("google_maps_url").HasMaxLength(2048);
+        builder.Property(poi => poi.GooglePlaceId).HasColumnName("google_place_id").HasMaxLength(255).IsUnicode(false);
+        builder.Property(poi => poi.WebsiteUrl)
+            .HasColumnName("website_url")
+            .HasMaxLength(PointOfInterest.WebsiteUrlMaxLength);
+        builder.Property(poi => poi.VisitTips)
+            .HasColumnName("visit_tips")
+            .HasMaxLength(PointOfInterest.VisitTipsMaxLength);
         builder.Property(poi => poi.VerifiedAtUtc)
             .HasColumnName("verified_at")
             .AsUtcDateTime2();
@@ -85,6 +99,7 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
         builder.Navigation(poi => poi.PoiTags).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasIndex(poi => poi.CategoryId).HasDatabaseName("IX_POIs_Category");
+        builder.HasIndex(poi => new { poi.City, poi.Status }).HasDatabaseName("IX_POIs_City_Status");
         builder.HasIndex(poi => new { poi.Latitude, poi.Longitude })
             .HasDatabaseName("IX_POIs_LatLng");
     }

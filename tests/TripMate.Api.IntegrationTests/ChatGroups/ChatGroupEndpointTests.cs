@@ -35,7 +35,7 @@ public sealed class ChatGroupEndpointTests
         var response = await host.PostAsJsonAsync(root, request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(new[] { "groupId", "groupName", "hostUserId", "isClosed", "lastMessage", "lastMessageAtUtc", "memberCount", "unreadCount" }, json.EnumerateObject().Select(p => p.Name).Order().ToArray());
+        Assert.Equal(new[] { "avatarUrl", "createdAtUtc", "groupId", "groupName", "hostUserId", "isClosed", "lastMessage", "lastMessageAtUtc", "memberCount", "unreadCount" }, json.EnumerateObject().Select(p => p.Name).Order().ToArray());
         Assert.False(json.GetProperty("isClosed").GetBoolean());
         Assert.DoesNotContain("private-", json.ToString());
         var id = json.GetProperty("groupId").GetInt64();
@@ -71,5 +71,14 @@ public sealed class ChatGroupEndpointTests
         var wrongGroup = await host.PostAsJsonAsync($"{root}/{second.GroupId}/read", new { throughMessageId = messageId });
         Assert.Equal(HttpStatusCode.BadRequest, wrongGroup.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await locked.PostAsJsonAsync($"{root}/{id}/messages", new { content = "No", clientMessageId = Guid.NewGuid() })).StatusCode);
+
+        var pngBase64 = Convert.ToBase64String([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D]);
+        var putAvatar = await member.PutAsJsonAsync($"{root}/{id}/avatar", new { base64 = pngBase64 });
+        Assert.Equal(HttpStatusCode.OK, putAvatar.StatusCode);
+        var avatarUrl = (await putAvatar.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("avatarUrl").GetString();
+        Assert.StartsWith($"/api/v1/chat-groups/{id}/avatar/", avatarUrl);
+        Assert.Equal(HttpStatusCode.OK, (await member.GetAsync(avatarUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync(avatarUrl)).StatusCode);
+        Assert.Equal(avatarUrl, (await member.GetFromJsonAsync<ChatGroupPage>(root))!.Items.Single(g => g.GroupId == id).AvatarUrl);
     }
 }

@@ -12,5 +12,6 @@ public sealed record SearchSelectablePoisQuery(
     int Page,
     int PageSize,
     bool ExcludeFoodAndDrink = false,
-    bool ExcludeAccommodation = false)
+    bool ExcludeAccommodation = false,
+    bool FavoritesOnly = false)
     : IRequest<Result<SelectablePoiSearchResult>>;

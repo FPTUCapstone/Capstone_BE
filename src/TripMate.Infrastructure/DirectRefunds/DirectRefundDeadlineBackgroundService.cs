@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 using TripMate.Application.Features.Bookings.DirectRefunds.Deadline;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 
 namespace TripMate.Infrastructure.DirectRefunds;
 
@@ -23,6 +24,11 @@ internal sealed class DirectRefundDeadlineBackgroundService(
                 int completed = await processor.ProcessOverdueAsync(stoppingToken);
                 if (completed > 0)
                     logger.LogInformation("Auto-completed {Count} direct refund case(s) after 72-hour window.", completed);
+
+                var lockProcessor = scope.ServiceProvider.GetRequiredService<OverdueRefundTransferLockProcessor>();
+                int locked = await lockProcessor.LockOverdueOperatorsAsync(stoppingToken);
+                if (locked > 0)
+                    logger.LogWarning("Locked {Count} Tour Operator account(s) for overdue refund transfers (BR-217).", locked);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception)

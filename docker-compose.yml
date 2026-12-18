@@ -163,9 +163,11 @@ services:
       # Firebase Admin initialization is unavailable and Firebase ID-token authentication
       # fails closed (tokens are rejected) — the API still boots.
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/tripmate-firebase-admin.json
+      ChatImages__Root: /var/tripmate/chat-images
     volumes:
       - ./secrets:/run/secrets:ro
       - tripmate-complaint-evidence:/var/tripmate/complaint-evidence
+      - tripmate-chat-images:/var/tripmate/chat-images
     ports:
       - "5000:8080"
 
@@ -232,6 +234,7 @@ services:
         condition: service_completed_successfully
 
 volumes:
+  tripmate-chat-images:
   tripmate-sqlserver-data:
   tripmate-complaint-evidence:
   tripmate-ollama-data:

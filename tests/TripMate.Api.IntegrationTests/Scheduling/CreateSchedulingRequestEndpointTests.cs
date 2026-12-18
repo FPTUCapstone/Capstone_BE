@@ -197,6 +197,33 @@ public sealed class CreateSchedulingRequestEndpointTests
     }
 
     [Fact]
+    public async Task Post_WithFlexibilityChoices_PersistsThemAndRejectsTheSameKeyWithoutThem()
+    {
+        using var factory = CreateFactory();
+        await SeedSelectablePoiAsync(factory);
+        using var client = factory.CreateAuthenticatedClient(42, UserRole.Traveler);
+        var idempotencyKey = Guid.NewGuid();
+        var body = JsonSerializer.SerializeToNode(CreateRequestBody())!.AsObject();
+        body["allowShorterVisits"] = true;
+        body["lunchBreak"] = true;
+        using var firstRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling-requests")
+        {
+            Content = JsonContent.Create(body),
+        };
+        firstRequest.Headers.Add("Idempotency-Key", idempotencyKey.ToString());
+
+        using var first = await client.SendAsync(firstRequest);
+        // The same key without the two fields is a different request.
+        using var mismatch = await SendValidRequestAsync(client, idempotencyKey);
+
+        first.StatusCode.Should().Be(HttpStatusCode.Created);
+        mismatch.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var persisted = await factory.WithDbContextAsync(db => db.SchedulingRequests.SingleAsync());
+        persisted.AllowShorterVisits.Should().BeTrue();
+        persisted.LunchBreak.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Get_AfterCreateWithStartLocationName_ExposesBoundaryLegsAndLocationNames()
     {
         using var factory = CreateFactory();

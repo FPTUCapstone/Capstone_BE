@@ -15,7 +15,10 @@ public sealed record ItinerarySummaryResponse(
     long? OpenNavigationSessionId,
     DateTimeOffset? CreatedAt = null,
     TransportMode? TransportMode = null,
-    IReadOnlyList<string>? PreviewStopNames = null);
+    IReadOnlyList<string>? PreviewStopNames = null,
+    long? TripId = null,
+    int? DayNo = null,
+    int? DayCount = null);
 
 public sealed record ItinerarySummaryPage(
     IReadOnlyCollection<ItinerarySummaryResponse> Items,

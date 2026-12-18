@@ -8,6 +8,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.CommercialServices.Booking;
 using TripMate.Application.Features.CommercialServices.Common;
+using TripMate.Application.Features.CommercialServices.Payments;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -59,7 +60,9 @@ public sealed class ProviderRequestMutationService(IApplicationDbContext db,
 
                 var now = clock.UtcNow;
                 var before = booking.Status;
-                if (booking.TryExpire(now) || booking.TryDefaultComplete(now))
+                // A refund confirmation must stay possible after the booking would have been auto-completed.
+                if (operationType != ServiceProviderRequestOperation.Refund
+                    && (booking.TryExpire(now) || booking.TryDefaultComplete(now)))
                 {
                     ProviderRequestEvents.Record(db, booking, null, before, now);
                     await db.SaveChangesAsync(transactionToken);
@@ -100,12 +103,45 @@ public sealed class ProviderRequestMutationService(IApplicationDbContext db,
                     }
                 }
 
-                var changed = operationType == ServiceProviderRequestOperation.Decision
-                    ? accepting ? booking.TryAccept(actorId, now) : booking.TryDecide(targetStatus, reason, actorId, now)
-                    : booking.TryRecordOutcome(targetStatus, actualAmount, actorId, now);
-                if (!changed) return Failure(ProviderRequestErrors.InvalidState, "The request is no longer eligible for this action.");
+                if (operationType == ServiceProviderRequestOperation.Refund)
+                {
+                    // D4: repeating the recorded reference is a no-op; anything else needs a Pending refund.
+                    var replay = booking.RefundStatus == ServiceBooking.RefundStatusCompleted
+                        && booking.RefundReference == reason?.Trim();
+                    if (!replay)
+                    {
+                        if (!booking.TryConfirmRefund(reason, now))
+                            return Failure(CommercialServiceErrorCodes.RefundNotPending,
+                                "There is no pending refund to confirm, or the reference is invalid.");
+                        ProviderRequestEvents.RecordRefundConfirmed(db, booking, actorId, now);
+                    }
+                }
+                else
+                {
+                    if (operationType == ServiceProviderRequestOperation.Outcome
+                        && targetStatus == ServiceBooking.Completed && actualAmount is null && !booking.RequiresOnlinePayment)
+                        return Failure(ProviderRequestErrors.InvalidInput, "The outcome or actual amount is invalid.");
 
-                ProviderRequestEvents.Record(db, booking, actorId, before, now);
+                    var changed = operationType switch
+                    {
+                        ServiceProviderRequestOperation.Decision => accepting
+                            ? booking.TryAccept(actorId, now) : booking.TryDecide(targetStatus, reason, actorId, now),
+                        ServiceProviderRequestOperation.Cancel => booking.TryCancelByProvider(reason, now),
+                        _ => booking.TryRecordOutcome(targetStatus, actualAmount, actorId, now),
+                    };
+                    if (!changed) return Failure(ProviderRequestErrors.InvalidState, "The request is no longer eligible for this action.");
+
+                    if (operationType == ServiceProviderRequestOperation.Cancel)
+                    {
+                        // D3: the open payment link is closed; a payment arriving later ends in a refund (C10).
+                        await ServicePaymentAttemptCloser.CloseOpenAsync(db, booking.Id, now, transactionToken);
+                        ProviderRequestEvents.RecordCancellation(db, booking, actorId, before, actorId, now);
+                    }
+                    else
+                    {
+                        ProviderRequestEvents.Record(db, booking, actorId, before, now);
+                    }
+                }
                 await db.SaveChangesAsync(transactionToken);
                 var traveler = await db.Users.AsNoTracking().SingleAsync(user => user.Id == booking.TravelerUserId, transactionToken);
                 var response = ProviderRequestDetail.From(booking, traveler);
@@ -136,6 +172,9 @@ public static class ProviderRequestEvents
     public const string EntityType = "ServiceBooking";
     public const string ActionType = "ServiceBookingRequestTransition";
     public const string NotificationType = "ServiceBookingRequestUpdated";
+    // TM-231 SB-14 (D2–D4): cancellation and refund steps have their own audit actions.
+    public const string CancelActionType = "ServiceBookingCancelled";
+    public const string RefundActionType = "ServiceBookingRefundConfirmed";
 
     public static void Record(IApplicationDbContext db, ServiceBooking booking, long? actorId,
         string previousStatus, DateTimeOffset now)
@@ -187,6 +226,81 @@ public static class ProviderRequestEvents
             CreatedAtUtc = now
         });
     }
+
+    /// <summary>
+    /// TM-231 §12.4 D1–D3: audit row plus a notice to the other party for a cancellation of an accepted or confirmed
+    /// booking. A traveler cancel notifies the provider; a provider cancel notifies the traveler with the refund.
+    /// </summary>
+    public static void RecordCancellation(IApplicationDbContext db, ServiceBooking booking, long? actorId,
+        string previousStatus, long? providerUserId, DateTimeOffset now)
+    {
+        db.AuditLogs.Add(AuditLog.CreateRecordedOutcome(actorId, CancelActionType, EntityType, booking.Id,
+            now, AuditOutcome.Success, reason: booking.CancellationReason,
+            beforeData: JsonSerializer.Serialize(new { Status = previousStatus }),
+            afterData: JsonSerializer.Serialize(new
+            {
+                booking.Status,
+                booking.CancelledBy,
+                booking.AmountPaid,
+                booking.RefundStatus,
+                booking.RefundAmount,
+            })));
+
+        var code = $"SR-{booking.Id}";
+        var refund = booking.RefundAmount > 0
+            ? $" Khoản hoàn {Vnd(booking.RefundAmount)} VND sẽ do đối tác chuyển lại cho bạn."
+            : string.Empty;
+        if (booking.CancelledBy == ServiceBooking.CancelledByProvider)
+        {
+            Notify(db, booking.TravelerUserId, "Đối tác đã hủy đặt dịch vụ",
+                $"Đối tác đã hủy đặt dịch vụ {code}. Lý do: {booking.CancellationReason}.{refund}", booking.Id, now);
+        }
+        else if (providerUserId is long providerId)
+        {
+            var providerRefund = booking.RefundAmount > 0
+                ? $" Vui lòng hoàn {Vnd(booking.RefundAmount)} VND cho khách rồi xác nhận mã giao dịch."
+                : string.Empty;
+            Notify(db, providerId, "Khách đã hủy đặt dịch vụ", $"Khách đã hủy đặt dịch vụ {code}.{providerRefund}",
+                booking.Id, now);
+        }
+    }
+
+    /// <summary>TM-231 §12.4 D4: audit row and a notice to the traveler that the provider returned the money.</summary>
+    public static void RecordRefundConfirmed(IApplicationDbContext db, ServiceBooking booking, long actorId,
+        DateTimeOffset now)
+    {
+        db.AuditLogs.Add(AuditLog.CreateRecordedOutcome(actorId, RefundActionType, EntityType, booking.Id,
+            now, AuditOutcome.Success,
+            beforeData: JsonSerializer.Serialize(new { RefundStatus = ServiceBooking.RefundStatusPending }),
+            afterData: JsonSerializer.Serialize(new
+            {
+                booking.RefundStatus,
+                booking.RefundAmount,
+                booking.RefundReference,
+            })));
+        Notify(db, booking.TravelerUserId, "Đã hoàn tiền đặt dịch vụ",
+            $"Đối tác đã hoàn {Vnd(booking.RefundAmount)} VND cho đặt dịch vụ SR-{booking.Id}. Mã giao dịch: {booking.RefundReference}.",
+            booking.Id, now);
+    }
+
+    private static void Notify(IApplicationDbContext db, long userId, string title, string body, long bookingId,
+        DateTimeOffset now) =>
+        db.Notifications.Add(new Notification
+        {
+            UserId = userId,
+            Channel = NotificationChannel.InApp,
+            Type = NotificationType,
+            Title = title,
+            Body = body,
+            RelatedEntityType = EntityType,
+            RelatedEntityId = bookingId,
+            Status = NotificationStatus.Pending,
+            CreatedAtUtc = now
+        });
+
+    /// <summary>Vietnamese amount with dot thousands, independent of the server culture.</summary>
+    internal static string Vnd(decimal amount) =>
+        amount.ToString("#,0", CultureInfo.InvariantCulture).Replace(',', '.');
 
     /// <summary>Culture-independent Vietnamese amount (dot thousands) and deadline in Vietnam time.</summary>
     private static string AwaitingPaymentBody(ServiceBooking booking)

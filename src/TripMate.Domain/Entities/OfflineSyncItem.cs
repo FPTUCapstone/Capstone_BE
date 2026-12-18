@@ -14,7 +14,9 @@ public sealed record OfflineSyncItemData(
     DateTimeOffset CapturedAtUtc,
     int? LocalVersion,
     long? ItemId,
-    DateTimeOffset? EffectiveAtUtc);
+    DateTimeOffset? EffectiveAtUtc,
+    string? NoteText = null,
+    string? PhotoRef = null);
 
 /// <summary>
 /// A staged client record in trip.OfflineSyncItems (UC-70). Its outcome is stored so that a retried record is
@@ -27,6 +29,8 @@ public sealed class OfflineSyncItem : BaseEntity
     public const string ItemSkippedRecordType = "ItemSkipped";
     public const string DepartedRecordType = "Departed";
     public const string FinishedRecordType = "Finished";
+    public const string NoteRecordType = "Note";
+    public const string PhotoRecordType = "Photo";
 
     public const string GpsLogDataType = "GpsLog";
     public const string TripStateChangeDataType = "TripStateChange";
@@ -209,6 +213,16 @@ public sealed class OfflineSyncItem : BaseEntity
         if (data.EffectiveAtUtc is { } effectiveAtUtc)
         {
             fields["effectiveAtUtc"] = effectiveAtUtc.UtcDateTime.ToString("O");
+        }
+
+        if (!string.IsNullOrWhiteSpace(data.NoteText))
+        {
+            fields["noteText"] = data.NoteText.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(data.PhotoRef))
+        {
+            fields["photoRef"] = data.PhotoRef.Trim();
         }
 
         return JsonSerializer.Serialize(fields);

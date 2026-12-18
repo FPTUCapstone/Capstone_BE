@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.CommercialServices.Payments;
 using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.ServiceProviderRequests;
 
@@ -38,7 +40,7 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
                     var before = booking.Status;
                     var transactionNow = clock.UtcNow;
                     if (booking.TryExpirePayment(transactionNow))
-                        await CloseOpenPaymentAttemptsAsync(booking.Id, transactionNow, transactionToken);
+                        await ServicePaymentAttemptCloser.CloseOpenAsync(db, booking.Id, transactionNow, transactionToken);
                     else if (!booking.TryExpire(transactionNow) && !booking.TryDefaultComplete(transactionNow)) return false;
                     ProviderRequestEvents.Record(db, booking, null, before, transactionNow);
                     await db.SaveChangesAsync(transactionToken);
@@ -57,24 +59,60 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
                 throw;
             }
         }
-        return processed;
+        return processed + await ExpireOffersAsync(token);
     }
 
     /// <summary>
-    /// TM-231 C7: closes the booking's open link locally. No remote cancel is needed: every link is created with
-    /// <c>expiredAt = min(15 min, deadline)</c>, so payOS has already expired it. A payment that still arrives is
-    /// recorded by the completion as a reinstatement or a refund (C9).
+    /// TM-231 §12.5 E5: open offers past their 24-hour validity become Expired, idempotently. Each offer is handled under
+    /// its inquiry's lock, the one accept and withdraw take, so a racing accept either wins or finds the offer expired.
     /// </summary>
-    private async Task CloseOpenPaymentAttemptsAsync(long bookingId, DateTimeOffset now, CancellationToken token)
+    private async Task<int> ExpireOffersAsync(CancellationToken token)
     {
-        var open = await db.ServicePaymentAttempts
-            .Where(attempt => attempt.ServiceBookingId == bookingId
-                && (attempt.Status == ServicePaymentAttempt.Creating || attempt.Status == ServicePaymentAttempt.Pending))
-            .ToListAsync(token);
-        foreach (var attempt in open)
+        var candidates = await db.ServiceOffers.AsNoTracking()
+            .Where(offer => offer.Status == ServiceOffer.Open && offer.ExpiresAtUtc <= clock.UtcNow)
+            .OrderBy(offer => offer.Id).Select(offer => new { offer.Id, offer.StayInquiryId }).Take(100).ToListAsync(token);
+
+        var processed = 0;
+        foreach (var candidate in candidates)
         {
-            if (attempt.Status == ServicePaymentAttempt.Pending) attempt.Expire(now);
-            else attempt.Cancel(now);
+            try
+            {
+                var changed = await db.ExecuteInTransactionAsync(async transactionToken =>
+                {
+                    db.ClearTrackedEntities();
+                    await mutationLock.AcquireBookingAsync(candidate.StayInquiryId, transactionToken);
+                    var offer = await db.ServiceOffers.SingleOrDefaultAsync(item => item.Id == candidate.Id, transactionToken);
+                    var now = clock.UtcNow;
+                    if (offer is null || !offer.TryExpire(now)) return false;
+                    var travelerId = await db.StayInquiries.AsNoTracking().Where(item => item.Id == offer.StayInquiryId)
+                        .Select(item => item.TravelerId).SingleAsync(transactionToken);
+                    db.Notifications.Add(new Notification
+                    {
+                        UserId = travelerId,
+                        Channel = NotificationChannel.InApp,
+                        Type = "StayOfferExpired",
+                        RelatedEntityType = "StayInquiry",
+                        RelatedEntityId = offer.StayInquiryId,
+                        Title = "Báo giá đã hết hạn",
+                        Body = "Báo giá lưu trú đã hết hiệu lực sau 24 giờ. Bạn có thể liên hệ lại cơ sở để nhận báo giá mới.",
+                        CreatedAtUtc = now,
+                    });
+                    await db.SaveChangesAsync(transactionToken);
+                    return true;
+                }, token);
+                if (changed) processed++;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // An accept or withdraw committed first. The offer is no longer open, or is reconsidered next pass.
+                db.ClearTrackedEntities();
+            }
+            catch
+            {
+                db.ClearTrackedEntities();
+                throw;
+            }
         }
+        return processed;
     }
 }

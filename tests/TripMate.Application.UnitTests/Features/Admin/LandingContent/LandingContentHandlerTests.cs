@@ -122,6 +122,39 @@ public sealed class LandingContentHandlerTests
         publicResult.Value.Content.GetProperty("hero").GetProperty("headline").GetString().Should().Be("Discover Vietnam");
     }
 
+    [Fact]
+    public async Task PublishAndRestore_RecordImmutableAuditLogsWithBeforeAndAfterSnapshots()
+    {
+        var published = LandingContentVersion.CreateDraft(Content("v1-hero"), 1, 1, clock.UtcNow.AddDays(-2))
+            .PublishAsNextVersion(1, 1, clock.UtcNow.AddDays(-2));
+        db.LandingContentVersions.Add(published);
+        await db.SaveChangesAsync(CancellationToken.None);
+        var handler = CreateHandler();
+
+        var saved = await handler.Handle(new SaveLandingContentDraftCommand(1, Document("v2-hero").RootElement), CancellationToken.None);
+        var publishResult = await handler.Handle(new PublishLandingContentDraftCommand(1), CancellationToken.None);
+
+        saved.IsSuccess.Should().BeTrue();
+        publishResult.IsSuccess.Should().BeTrue();
+
+        var publishAudit = db.AuditLogs.SingleOrDefault(log => log.ActionType == "LandingContentPublish");
+        publishAudit.Should().NotBeNull();
+        publishAudit!.ActorUserId.Should().Be(user.UserId);
+        publishAudit.AffectedEntityId.Should().NotBeNull();
+        publishAudit.BeforeData.Should().Contain("\"version\":1").And.Contain("v1-hero");
+        publishAudit.AfterData.Should().Contain("\"version\":2").And.Contain("v2-hero");
+
+        var restoreResult = await handler.Handle(new RestoreLandingContentVersionCommand(published.Id.ToString()), CancellationToken.None);
+        restoreResult.IsSuccess.Should().BeTrue();
+
+        var restoreAudit = db.AuditLogs.SingleOrDefault(log => log.ActionType == "LandingContentRestore");
+        restoreAudit.Should().NotBeNull();
+        restoreAudit!.ActorUserId.Should().Be(user.UserId);
+        restoreAudit.AffectedEntityId.Should().NotBeNull();
+        restoreAudit.BeforeData.Should().Contain("\"baseVersion\":2");
+        restoreAudit.AfterData.Should().Contain("\"restoredFromVersion\":1").And.Contain("v1-hero");
+    }
+
     private LandingContentHandler CreateHandler() => new(db, user, clock,
         new Mock<ITourMediaImageInspector>(MockBehavior.Strict).Object,
         new Mock<ILandingContentMediaStorage>(MockBehavior.Strict).Object);

@@ -33,4 +33,12 @@ public sealed record PoiDetailDto(
     IReadOnlyCollection<PoiPhotoDto> Photos,
     IReadOnlyCollection<PoiTagDto> Tags,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    bool IsVerified = false,
+    string? PhoneNumber = null,
+    string? WebsiteUrl = null,
+    string? VisitTips = null,
+    string? City = null,
+    Guide.PoiGuideDto? Guide = null,
+    string? GoogleMapsUrl = null,
+    string? GooglePlaceId = null);

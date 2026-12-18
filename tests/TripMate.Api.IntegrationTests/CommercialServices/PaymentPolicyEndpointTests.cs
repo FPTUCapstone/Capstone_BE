@@ -32,19 +32,19 @@ public sealed class PaymentPolicyEndpointTests
         withoutChannel.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await withoutChannel.Content.ReadAsStringAsync()).Should().Contain("ServiceBooking.ChannelNotReady");
 
-        (await provider.PutAsJsonAsync(path, new { paymentPolicy = "Deposit", depositPercent = 9 }))
-            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await provider.PutAsJsonAsync(path, new { paymentPolicy = "Deposit", depositPercent = 30 }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "the percentage deposit is retired");
 
         await database.ExecuteNonQueryAsync(
             $"INSERT INTO payment.OperatorPaymentChannels (tour_operator_user_id, status) VALUES ({seed.ActorId}, 'Ready');");
-        var ready = await provider.PutAsJsonAsync(path, new { paymentPolicy = "Deposit", depositPercent = 30 });
+        var ready = await provider.PutAsJsonAsync(path, new { paymentPolicy = "Full" });
 
         ready.StatusCode.Should().Be(HttpStatusCode.OK);
         (await ready.Content.ReadFromJsonAsync<ServicePaymentPolicyDto>()).Should().Be(new ServicePaymentPolicyDto(
-            seed.ServiceId, CommercialService.PaymentPolicyDeposit, 30, OperatorPaymentChannel.StatusReady, true));
+            seed.ServiceId, CommercialService.PaymentPolicyFull, null, OperatorPaymentChannel.StatusReady, true));
         (await database.ExecuteScalarAsync<int>($"""
             SELECT COUNT(*) FROM commercial.Services
-            WHERE service_id = {seed.ServiceId} AND payment_policy = N'Deposit' AND deposit_percent = 30;
+            WHERE service_id = {seed.ServiceId} AND payment_policy = N'Full' AND deposit_percent IS NULL;
             """)).Should().Be(1);
     }
 

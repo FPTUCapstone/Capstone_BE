@@ -17,4 +17,6 @@ public sealed record CreateSchedulingRequest(
     decimal? BudgetVnd,
     IReadOnlyCollection<long>? MandatoryPoiIds,
     RestPreference RestPreference,
-    string? StartLocationName = null);
+    string? StartLocationName = null,
+    bool AllowShorterVisits = false,
+    bool LunchBreak = false);

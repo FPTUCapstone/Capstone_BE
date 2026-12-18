@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 using MediatR;
 
@@ -11,6 +12,7 @@ using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.RecommendationFeedback.Derived;
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Application.Features.Trips.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -43,7 +45,7 @@ public sealed class AdjustItineraryItemsCommandHandler(
         return await dbContext.ExecuteInSerializableTransactionAsync(
             async transactionCancellationToken =>
             {
-                await itineraryMutationLock.AcquireAsync(
+                await itineraryMutationLock.AcquireForAsync(
                     lockResource.Value,
                     transactionCancellationToken);
 
@@ -131,6 +133,39 @@ public sealed class AdjustItineraryItemsCommandHandler(
                 var schedulingRequest = await dbContext.SchedulingRequests
                     .SingleAsync(item => item.Id == access.CurrentItinerary.SchedulingRequestId.Value, transactionCancellationToken);
 
+                // UC-10 multi-day (5.3): a day cannot take a place another day holds. Places the day already has stay
+                // editable, and the check runs under the trip lock, so two days cannot take the same one.
+                long[] currentVisitIds = [];
+                IReadOnlyDictionary<long, int> usedOnOtherDays = new Dictionary<long, int>();
+                if (schedulingRequest.TripId is not null)
+                {
+                    currentVisitIds = await dbContext.ItineraryItems
+                        .AsNoTracking()
+                        .Where(item => item.ItineraryId == access.CurrentItinerary.Id
+                            && item.Kind == ItineraryItemKind.Visit
+                            && item.PointOfInterestId != null)
+                        .Select(item => item.PointOfInterestId!.Value)
+                        .ToArrayAsync(transactionCancellationToken);
+                    usedOnOtherDays = await TripDayPlaces.UsedOnOtherDaysAsync(
+                        dbContext, schedulingRequest, transactionCancellationToken);
+                    foreach (var stop in command.EffectiveStops)
+                    {
+                        if (!currentVisitIds.Contains(stop.PoiId)
+                            && usedOnOtherDays.TryGetValue(stop.PoiId, out var dayNo))
+                        {
+                            return Result.Failure<ItineraryDetailResponse>(
+                                TripErrorCodes.PlaceUsedOnAnotherDay,
+                                string.Create(
+                                    System.Globalization.CultureInfo.InvariantCulture,
+                                    $"This place is already on Day {dayNo} of this trip."),
+                                new Dictionary<string, object?> { ["poiId"] = stop.PoiId, ["dayNo"] = dayNo });
+                        }
+                    }
+                }
+
+                var dayMandatoryIds =
+                    JsonSerializer.Deserialize<long[]>(schedulingRequest.MandatoryPoiIdsJson) ?? [];
+
                 // A mandatory place the traveler removed or replaced stops being mandatory, so a later
                 // regeneration does not bring it back.
                 schedulingRequest.KeepOnlyMandatoryPois(command.OrderedVisitPoiIds);
@@ -146,6 +181,24 @@ public sealed class AdjustItineraryItemsCommandHandler(
                         successorResult.ErrorCode!,
                         successorResult.ErrorMessage!,
                         successorResult.ErrorMetadata);
+                }
+
+                // A place the traveler removed from a day is no longer chosen for the trip either, or the trip
+                // would report it as one that could not be placed.
+                if (schedulingRequest.TripId is { } tripId)
+                {
+                    var keptIds = command.EffectiveStops.Select(stop => stop.PoiId).ToHashSet();
+                    var removedIds = currentVisitIds
+                        .Concat(dayMandatoryIds)
+                        .Where(id => !keptIds.Contains(id) && !usedOnOtherDays.ContainsKey(id))
+                        .Distinct()
+                        .ToArray();
+                    if (removedIds.Length > 0)
+                    {
+                        var trip = await dbContext.Trips
+                            .SingleAsync(item => item.Id == tripId, transactionCancellationToken);
+                        trip.ForgetChosenPlaces(removedIds);
+                    }
                 }
 
                 var operationRecord = ItineraryVersionOperation.Create(
@@ -187,11 +240,17 @@ public sealed class AdjustItineraryItemsCommandHandler(
             .ThenInclude(poi => poi!.Category)
             .SingleAsync(item => item.Id == itineraryId, cancellationToken);
         var context = await ItineraryDetailContext.LoadAsync(dbContext, itinerary.SchedulingRequestId, cancellationToken);
+        var thumbnails = await GetDetail.GetItineraryDetailQueryHandler.LoadThumbnailsAsync(
+            dbContext,
+            itinerary,
+            cancellationToken);
         return Result.Success(GetDetail.GetItineraryDetailQueryHandler.ToResponse(
             itinerary,
             true,
             context.Request,
-            context.EndPoi));
+            context.EndPoi,
+            thumbnails: thumbnails,
+            tripReturn: context.TripReturn));
     }
 
     private static Result<ItineraryDetailResponse> Failure(Result<ItineraryAccess> result) =>
@@ -200,10 +259,16 @@ public sealed class AdjustItineraryItemsCommandHandler(
     private static string ComputeHash(long itineraryId, IReadOnlyList<ItineraryStop> stops, bool requireCurrentVersion)
     {
         // Ids-only payloads hash as before, so a retried legacy request still replays. The last stop has no
-        // next leg, so its mode is ignored here as it is everywhere else.
-        var stopsText = string.Join(',', stops.Select((stop, index) => index < stops.Count - 1 && stop.TransportModeToNext is { } mode
-            ? $"{stop.PoiId}:{mode}"
-            : stop.PoiId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        // next leg, so its mode is ignored here as it is everywhere else. A typed stay is added only when sent.
+        var stopsText = string.Join(',', stops.Select((stop, index) =>
+        {
+            var text = index < stops.Count - 1 && stop.TransportModeToNext is { } mode
+                ? $"{stop.PoiId}:{mode}"
+                : stop.PoiId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return stop.StayMinutes is { } stay
+                ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{text}@{stay}")
+                : text;
+        }));
         var operation = requireCurrentVersion ? "adjust-current" : "adjust";
         var payload = $"{operation}|{itineraryId}|{stopsText}";
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();

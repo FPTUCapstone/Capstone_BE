@@ -9,6 +9,10 @@ public class PointOfInterest : BaseEntity
     public const int AddressMaxLength = 400;
     public const int DescriptionMaxLength = 2_000;
     public const int SourceUrlMaxLength = 500;
+    public const int CityMaxLength = 100;
+    public const int PhoneNumberMaxLength = 30;
+    public const int WebsiteUrlMaxLength = 500;
+    public const int VisitTipsMaxLength = 1_000;
     public const int DefaultAverageVisitDurationMinutes = 60;
 
     private readonly List<PoiOpeningHour> _openingHours = [];
@@ -32,6 +36,9 @@ public class PointOfInterest : BaseEntity
 
     public string? Address { get; private set; }
 
+    /// <summary>Explore filter area (TM-248); null when the POI has not been assigned to a supported city.</summary>
+    public string? City { get; private set; }
+
     public IndoorOutdoorType IndoorOutdoor { get; private set; }
     public DateTimeOffset? IndoorOutdoorReviewedAtUtc { get; private set; }
 
@@ -51,6 +58,31 @@ public class PointOfInterest : BaseEntity
 
     /// <summary>Tripadvisor (Terra) location id used to show its rating and reviews; null when not linked.</summary>
     public long? TripadvisorLocationId { get; private set; }
+
+    /// <summary>Public phone number shown on the detail page; null when unknown.</summary>
+    public string? PhoneNumber { get; private set; }
+
+    /// <summary>Official website (absolute HTTP(S) URL) shown on the detail page; null when unknown.</summary>
+    public string? WebsiteUrl { get; private set; }
+    public string? GoogleMapsUrl { get; private set; }
+    public string? GooglePlaceId { get; private set; }
+
+    public bool UpdateGoogleMaps(string? link, string? placeId, DateTimeOffset updatedAtUtc)
+    {
+        if (Status != PointOfInterestStatus.Active) throw new InvalidOperationException("Inactive POI.");
+        if (!PoiGoogleMaps.ValidLink(link)) throw new ArgumentException("Invalid Google Maps URL.", nameof(link));
+        if (!PoiGoogleMaps.ValidPlaceId(placeId)) throw new ArgumentException("Invalid Google Place ID.", nameof(placeId));
+        link = string.IsNullOrWhiteSpace(link) ? null : link.Trim();
+        placeId = string.IsNullOrWhiteSpace(placeId) ? null : placeId.Trim();
+        if (GoogleMapsUrl == link && GooglePlaceId == placeId) return false;
+        GoogleMapsUrl = link;
+        GooglePlaceId = placeId;
+        UpdatedAtUtc = updatedAtUtc.ToUniversalTime();
+        return true;
+    }
+
+    /// <summary>Practical visiting tips (best time, parking, tickets) shown on the detail page; null when none.</summary>
+    public string? VisitTips { get; private set; }
 
     public PointOfInterestStatus Status { get; private set; }
 
@@ -164,6 +196,132 @@ public class PointOfInterest : BaseEntity
         IndoorOutdoor = classification;
         IndoorOutdoorReviewedAtUtc = reviewedAtUtc.ToUniversalTime();
         UpdatedAtUtc = reviewedAtUtc.ToUniversalTime();
+    }
+
+    public void SetCity(string? city)
+    {
+        City = NormalizeOptional(city, CityMaxLength, nameof(city));
+    }
+
+    /// <summary>
+    /// Replaces the public contact details. Blank values clear a field. The phone keeps the digits and the
+    /// usual separators (+, space, dot, dash, parentheses) and needs 6 to 15 digits; the website must be an
+    /// absolute HTTP(S) URL. Returns false when nothing changed, so callers can skip the audit row.
+    /// </summary>
+    public bool UpdateContact(string? phoneNumber, string? websiteUrl, DateTimeOffset updatedAtUtc)
+    {
+        if (Status != PointOfInterestStatus.Active)
+        {
+            throw new InvalidOperationException("An inactive point of interest cannot be updated.");
+        }
+
+        var phone = NormalizePhoneNumber(phoneNumber);
+        var website = NormalizeWebsiteUrl(websiteUrl);
+        if (phone == PhoneNumber && website == WebsiteUrl)
+        {
+            return false;
+        }
+
+        PhoneNumber = phone;
+        WebsiteUrl = website;
+        UpdatedAtUtc = updatedAtUtc.ToUniversalTime();
+        return true;
+    }
+
+    public static string? NormalizePhoneNumber(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var normalized = string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var digits = normalized.Count(char.IsAsciiDigit);
+        if (normalized.Length > PhoneNumberMaxLength
+            || digits is < 6 or > 15
+            || normalized.Any(character => !char.IsAsciiDigit(character) && !"+ .-()".Contains(character))
+            || normalized.IndexOf('+', 1) >= 0)
+        {
+            throw new ArgumentException("Phone number is invalid.", nameof(value));
+        }
+
+        return normalized;
+    }
+
+    public static string? NormalizeWebsiteUrl(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var normalized = value.Trim();
+        if (normalized.Length > WebsiteUrlMaxLength
+            || !Uri.TryCreate(normalized, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || string.IsNullOrEmpty(uri.Host)
+            || !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw new ArgumentException("Website must be an absolute HTTP(S) URL.", nameof(value));
+        }
+
+        return normalized;
+    }
+
+    /// <summary>
+    /// Replaces the practical visiting tips. Blank text clears them. Line breaks are kept (normalised to LF,
+    /// at most one blank line in a row); other control characters are rejected. Returns false when nothing
+    /// changed, so callers can skip the audit row.
+    /// </summary>
+    public bool UpdateVisitTips(string? visitTips, DateTimeOffset updatedAtUtc)
+    {
+        if (Status != PointOfInterestStatus.Active)
+        {
+            throw new InvalidOperationException("An inactive point of interest cannot be updated.");
+        }
+
+        var tips = NormalizeVisitTips(visitTips);
+        if (tips == VisitTips)
+        {
+            return false;
+        }
+
+        VisitTips = tips;
+        UpdatedAtUtc = updatedAtUtc.ToUniversalTime();
+        return true;
+    }
+
+    public static string? NormalizeVisitTips(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var lines = value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
+            .Split('\n')
+            .Select(line => line.Trim());
+        var kept = new List<string>();
+        foreach (var line in lines)
+        {
+            if (line.Length == 0 && (kept.Count == 0 || kept[^1].Length == 0))
+            {
+                continue;
+            }
+
+            kept.Add(line);
+        }
+
+        var normalized = string.Join('\n', kept).TrimEnd();
+        if (normalized.Length > VisitTipsMaxLength
+            || normalized.Any(character => char.IsControl(character) && character != '\n'))
+        {
+            throw new ArgumentException(
+                $"Visit tips must be {VisitTipsMaxLength} characters or fewer without control characters.",
+                nameof(value));
+        }
+
+        return normalized;
     }
 
     public void LinkTripadvisorLocation(long? locationId)

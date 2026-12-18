@@ -6,17 +6,21 @@ namespace TripMate.Application.Features.Itineraries.Common;
 /// Explains why an ordered itinerary does not fit by re-running the same fixed-order scheduler on growing
 /// prefixes and relaxed copies of the input. Reusing the scheduler keeps the explanation consistent with the
 /// result the traveler gets. The route provider should be memoizing: every run uses the same matrix.
+/// With <paramref name="allowShorterVisits"/> off, a stop that only fits with a shorter visit is reported too.
 /// </summary>
 public sealed class FixedOrderDiagnosis(
     IRouteDurationProvider routeDurationProvider,
-    SchedulingGenerationOptions? options = null)
+    SchedulingGenerationOptions? options = null,
+    bool allowShorterVisits = true)
 {
     private const int RelaxedExtraMinutes = 24 * 60;
 
+    /// <param name="fixedStayPoiIds">Stops whose stay the traveler typed: never shortened.</param>
     public async Task<StopInfeasibility?> ExplainAsync(
         GenerationInput input,
         IReadOnlyList<long> orderedVisitPoiIds,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<long>? fixedStayPoiIds = null)
     {
         // Mandatory stops are checked by the caller; prefixes must not fail because one is still missing.
         var unconstrained = input with { MandatoryPoiIds = [] };
@@ -37,13 +41,19 @@ public sealed class FixedOrderDiagnosis(
                 continue;
             }
 
-            var compressedPrefixInput = ElasticVisitCompression.ApplyCompression(unconstrained, prefix);
-            if ((await GenerateAsync(compressedPrefixInput, prefix, cancellationToken)).IsSuccess)
+            var explained = unconstrained;
+            if (allowShorterVisits)
             {
-                continue;
+                explained = ElasticVisitCompression.ApplyCompression(
+                    unconstrained,
+                    fixedStayPoiIds is null ? prefix : prefix.Where(id => !fixedStayPoiIds.Contains(id)).ToArray());
+                if ((await GenerateAsync(explained, prefix, cancellationToken)).IsSuccess)
+                {
+                    continue;
+                }
             }
 
-            return await ExplainStopAsync(compressedPrefixInput, prefix, candidates[poiId], cancellationToken);
+            return await ExplainStopAsync(explained, prefix, candidates[poiId], cancellationToken);
         }
 
         return null;

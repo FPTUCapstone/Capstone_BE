@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Scheduling.Common;
 
@@ -13,6 +15,37 @@ public static class PlanningPoiEligibility
         && poi.VerifiedAtUtc.HasValue
         && poi.OpeningHours.Any(hours =>
             !hours.IsClosed && hours.OpenTime.HasValue && hours.CloseTime.HasValue);
+
+    /// <summary>
+    /// Why a place the traveler chose cannot be planned, as a <see cref="StopInfeasibilityReasons"/> value, or null when
+    /// it can. Creation refuses the request for any of them and the preview reports them, so both ask here.
+    /// <paramref name="poi"/> is null for an id with no place. A place that is not verified or has no source is
+    /// reported as <see cref="StopInfeasibilityReasons.Inactive"/>: it is not a place the planner may use.
+    /// </summary>
+    public static string? ChosenPlaceBlockReason(
+        PointOfInterest? poi,
+        IReadOnlySet<long> accommodationPoiIds,
+        long poiId)
+    {
+        if (accommodationPoiIds.Contains(poiId))
+        {
+            return StopInfeasibilityReasons.Accommodation;
+        }
+
+        if (poi is null || poi.Status != PointOfInterestStatus.Active)
+        {
+            return StopInfeasibilityReasons.Inactive;
+        }
+
+        if (IsPlanningReady(poi))
+        {
+            return null;
+        }
+
+        return poi.OpeningHours.Any(hours => !hours.IsClosed && hours.OpenTime.HasValue && hours.CloseTime.HasValue)
+            ? StopInfeasibilityReasons.Inactive
+            : StopInfeasibilityReasons.NoOpeningHours;
+    }
 
     /// <summary>
     /// Restaurants and cafés are added by travelers, not auto-scheduled by generation.

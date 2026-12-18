@@ -124,6 +124,52 @@ Slice C execution notes (09/12/2026):
 | E4 | Offer expiry in lifecycle job; inquiry detail shows offer | `ServiceRequestLifecycleProcessor.cs`, `StayInquiryHandler.cs` | UT | E5 |
 | E5 | End-to-end IT: Contact → Offer → Accept → Mock pay → Confirmed → Outcome → statement base = offer price | IT `ServiceProviderRequests/Tm231AcceptanceTests.cs` | — | spec §9 #4 |
 
+Slice D + E execution notes (09/12/2026). Developer decision: D and E are delivered together in one branch/PR
+(`feature/tm231-cancel-refund-offer`, base `develop` `9c48661c`), no further slicing. Slice C (#303) merged as `9c48661c`.
+- D1: `TryCancelByTraveler(now)`, `TryCancelByProvider(reason, now)`, `TryConfirmRefund(reference, now)`,
+  `RefundPercentFor(now)`. The refund is `floor((AmountPaid − RefundAmount) · pct / 100)`: a duplicate payment already
+  scheduled for refund (C11) is kept apart and not refunded twice; a refund already paid out (`Completed`) is reopened as
+  `Pending` for the new total and the old transfer reference is cleared (the audit log keeps it).
+- D2: a cancel of `AwaitingPayment`/`Confirmed` closes the open payment attempt locally (shared `ServicePaymentAttemptCloser`,
+  also used by the expiry job) and notifies the provider. The remote payOS link is not cancelled: it expires by itself
+  (≤ 15 min) and a payment that still arrives is recorded as a full refund (C10). The receipt carries `refundAmount` and
+  `refundStatus`. A concurrent writer → `ServiceProviderRequest.VersionConflict` (409), never a 500 (B10).
+- D3/D4: provider `POST …/{id}/cancel` and `POST …/{id}/refund-confirmation` reuse `ProviderRequestMutationService`
+  (RowVersion + `Idempotency-Key`, like decision/outcome). **Schema:** the idempotency journal has a CHECK on
+  `operation_type`, so `Cancel` and `Refund` need migration `20261209_tm231_service_operation_types.sql` (+ guarded
+  rollback, 51233). The TM-225 migration declares the same four values so a `REAPPLY_CHANGED` of it keeps them.
+  Confirming the same reference again (new key) is a silent success; another reference, or no pending refund → 409
+  `ServiceBooking.RefundNotPending`. The pre-step that auto-completes an old booking is skipped for refund confirmation.
+- D4 (Staff list): `GET /api/v1/admin/service-bookings/refunds?olderThanDays&pageNumber&pageSize`, Staff only, no traveler
+  contact data. "Pending since" = the later of `CancelledAt` and the last successful payment attempt (a duplicate or a late
+  payment opens a refund when the money arrives); fallback `PaidAt`, then `CreatedAt`. The provider list can now filter
+  `AwaitingPayment`/`PaymentExpired`; the provider detail carries payment, cancellation and refund fields.
+- D5: regression test only (`Status == Completed` guard of the statement is unchanged).
+- **SB-11 / P7 gap found while writing the D5 test and fixed here:** a prepaid booking's `Completed` outcome used to demand
+  an amount from the provider. `TryRecordOutcome` now bills a prepaid booking on `TotalPrice` (amount omitted, or equal to
+  `TotalPrice`); pay-at-venue still needs the actual amount (the handler answers 400 when it is missing).
+- E1: `ServiceOffer.Create/TryAccept/TryWithdraw/TryExpire/TryExpireNow`; `StayInquiry.TryMarkOffered()` (Sent → Replied).
+  `ServiceBooking.CreateFromOffer` builds the booking already accepted by the offer's provider.
+- E2: `POST /api/v1/provider/stay-inquiries/{id}/offers` body `{serviceId, quantity, totalPrice, note}`; dates come from the
+  inquiry (check-in 14:00, check-out 12:00, Vietnam time). `POST /api/v1/provider/service-offers/{offerId}/withdraw`.
+  Create, withdraw, accept and the expiry job all take `AcquireBookingAsync(inquiryId)`.
+- E3: `POST /api/v1/traveler/service-offers/{offerId}/accept` (no `Idempotency-Key`: idempotent per offer, SB-13). An offer
+  already accepted by the same traveler returns the booking it created (reading §12.5 E3 "replaying → same booking" with
+  SB-13); a withdrawn/expired one → 409 `ServiceOffer.NotOpen` / `ServiceOffer.Expired`. An arrival that is no longer in the
+  future, or a prepaid payment window under 30 minutes, expires the offer and answers 409 `ServiceOffer.Expired`.
+- **Deviation (E1 vs B3):** `commercial.ServiceOffers` has no policy columns (spec §6), so the payment policy is snapshotted
+  into the booking **when the offer is accepted**, not when it is created. Create validates the policy of that moment
+  (Ready channel, amount ≥ 2,000 VND); accept re-validates it, so a policy change in between is honoured, never silent.
+- E4: `StayInquiryView.Offer` (latest offer, effective status: an overdue open offer reads `Expired` before the job runs) on
+  the traveler and provider detail and list; the job moves overdue `Open` offers to `Expired` (batch 100) and notifies the
+  traveler.
+- E5: `Tm231OfferAcceptanceSqlServerTests` runs Contact → Offer → Accept → Mock pay → Confirmed → Outcome → statement
+  (`TotalActualAmount` 2,500,000, commission 250,000) on SQL Server through HTTP.
+
+Retiring the deposit (10/12/2026, developer decision, added to the slice D + E branch): `UpdateServicePaymentPolicy` accepts only
+`PayAtVenue` and `Full`; migration `20261210_tm231_retire_deposit_policy.sql` (forward-only, idempotent) moves services on `Deposit`
+to `PayAtVenue`. Domain, CHECK constraints and snapshots are kept on purpose, so existing Deposit bookings still work.
+
 ## 3. Verification per slice (Definition of Done)
 
 ```powershell

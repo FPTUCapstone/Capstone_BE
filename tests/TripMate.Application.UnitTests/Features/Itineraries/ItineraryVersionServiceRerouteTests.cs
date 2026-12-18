@@ -60,7 +60,7 @@ public sealed class ItineraryVersionServiceRerouteTests
     }
 
     [Fact]
-    public async Task Evaluate_WithAnchor_KeepsAVariantPoiOutsideTheTripRadius()
+    public async Task Evaluate_KeepsAVariantPoiOutsideTheTripRadius_WithAndWithoutAnchor()
     {
         await using var fixture = await Fixture.CreateAsync();
         var far = await fixture.AddPoiAsync("Far gallery", FarLatitude);
@@ -76,9 +76,8 @@ public sealed class ItineraryVersionServiceRerouteTests
                 5m,
                 new RoutePoint(FarLatitude, CenterLongitude)));
 
-        withoutAnchor.Infeasibility.Should().NotBeNull();
-        withoutAnchor.Infeasibility!.Reason.Should().Be(StopInfeasibilityReasons.OutsideRadius);
-        withAnchor.Plan.Should().NotBeNull("the anchor radius, not the trip radius, bounds the candidates");
+        withoutAnchor.Plan.Should().NotBeNull("the trip radius never rules out a chosen stop");
+        withAnchor.Plan.Should().NotBeNull("the anchor radius never rules out a chosen stop either");
     }
 
     [Fact]

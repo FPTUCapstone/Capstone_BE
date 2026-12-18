@@ -20,29 +20,7 @@ public sealed class CommissionStatementLifecycleHostedService(
         {
             try
             {
-                using var scope = scopes.CreateScope();
-                var service = scope.ServiceProvider.GetRequiredService<ICommissionStatementService>();
-
-                var nowUtc = DateTimeOffset.UtcNow;
-                var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
-
-                // On the 1st day of the month, generate statements for previous month (BR-199, §3.10.7)
-                var currentPeriod = $"{nowVn.Year:D4}-{nowVn.Month:D2}";
-                if (nowVn.Day == 1 && _lastPeriodGenerated != currentPeriod)
-                {
-                    logger.LogInformation("Triggering monthly commission statement generation on 1st of month.");
-                    var summary = await service.GenerateStatementsAsync(null, stoppingToken);
-                    _lastPeriodGenerated = currentPeriod;
-                    logger.LogInformation("Generated {Count} commission statements for period {Period}.", summary.GeneratedCount, summary.Period);
-                }
-
-                // Daily overdue checks and 15-day account locks (BR-200, §3.10.7)
-                var overdueSummary = await service.ProcessOverdueStatementsAsync(nowUtc, stoppingToken);
-                if (overdueSummary.MarkedOverdueCount > 0 || overdueSummary.AccountsLockedCount > 0)
-                {
-                    logger.LogInformation("Commission overdue processing: {Overdue} marked overdue, {Locked} accounts locked.",
-                        overdueSummary.MarkedOverdueCount, overdueSummary.AccountsLockedCount);
-                }
+                await RunCycleAsync(DateTimeOffset.UtcNow, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -53,5 +31,36 @@ public sealed class CommissionStatementLifecycleHostedService(
                 logger.LogError(exception, "Commission statement lifecycle processing failed. Retrying on next interval.");
             }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    internal async Task RunCycleAsync(DateTimeOffset nowUtc, CancellationToken stoppingToken)
+    {
+        using var scope = scopes.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<ICommissionStatementService>();
+
+        var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
+
+        // Ensure previous-month statements are generated (BR-199, §3.10.7), including catch-up after day-1 downtime.
+        var previousMonth = nowVn.DateTime.AddMonths(-1);
+        var targetPeriod = $"{previousMonth.Year:D4}-{previousMonth.Month:D2}";
+        if (_lastPeriodGenerated != targetPeriod)
+        {
+            logger.LogInformation("Ensuring monthly commission statements are generated for period {Period}.", targetPeriod);
+            var summary = await service.GenerateStatementsAsync(targetPeriod, stoppingToken);
+            _lastPeriodGenerated = targetPeriod;
+            logger.LogInformation(
+                "Commission statement generation for period {Period}: {Count} generated, {Skipped} skipped.",
+                summary.Period,
+                summary.GeneratedCount,
+                summary.SkippedCount);
+        }
+
+        // Daily overdue checks and 15-day account locks (BR-200, §3.10.7)
+        var overdueSummary = await service.ProcessOverdueStatementsAsync(nowUtc, stoppingToken);
+        if (overdueSummary.MarkedOverdueCount > 0 || overdueSummary.AccountsLockedCount > 0)
+        {
+            logger.LogInformation("Commission overdue processing: {Overdue} marked overdue, {Locked} accounts locked.",
+                overdueSummary.MarkedOverdueCount, overdueSummary.AccountsLockedCount);
+        }
     }
 }

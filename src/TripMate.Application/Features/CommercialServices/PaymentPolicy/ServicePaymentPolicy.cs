@@ -12,7 +12,8 @@ namespace TripMate.Application.Features.CommercialServices.PaymentPolicy;
 
 /// <summary>
 /// TM-231 spec §7: <c>GET/PUT /api/v1/provider/commercial-services/{id}/payment-policy</c>.
-/// <paramref name="OnlinePaymentAvailable"/> tells the provider whether Full/Deposit can be chosen now.
+/// <paramref name="OnlinePaymentAvailable"/> tells the provider whether Full can be chosen now.
+/// <paramref name="DepositPercent"/> is kept for compatibility and is null for every service that can still be edited.
 /// </summary>
 public sealed record ServicePaymentPolicyDto(
     long ServiceId,
@@ -46,13 +47,14 @@ public sealed class ServicePaymentPolicyHandler(IApplicationDbContext db, ICurre
     {
         var actor = await ProviderRequestAccess.ActorAsync(db, current, token);
         if (actor is not long actorId) return Forbidden();
-        // Spec P3 / B2: shape first, so an invalid request never reaches the channel check.
+        // Spec B2: shape first, so an invalid request never reaches the channel check. Developer decision 10/12/2026:
+        // the percentage deposit is retired, so only PayAtVenue and Full can be chosen (Deposit stays in the domain and
+        // schema only to read bookings that were already made with it).
         if (string.IsNullOrEmpty(request.PaymentPolicy)
+            || request.PaymentPolicy is not (CommercialService.PaymentPolicyPayAtVenue or CommercialService.PaymentPolicyFull)
             || !CommercialService.IsValidPaymentPolicy(request.PaymentPolicy, request.DepositPercent))
             return Result.Failure<ServicePaymentPolicyDto>(ProviderRequestErrors.InvalidInput,
-                $"Choose {CommercialService.PaymentPolicyPayAtVenue}, {CommercialService.PaymentPolicyFull} or " +
-                $"{CommercialService.PaymentPolicyDeposit} with a whole percent from {CommercialService.MinDepositPercent} " +
-                $"to {CommercialService.MaxDepositPercent}.");
+                $"Choose {CommercialService.PaymentPolicyPayAtVenue} or {CommercialService.PaymentPolicyFull}.");
 
         var service = await ProviderRequestAccess.OwnedServices(db, actorId).AsTracking()
             .SingleOrDefaultAsync(item => item.Id == request.ServiceId, token);

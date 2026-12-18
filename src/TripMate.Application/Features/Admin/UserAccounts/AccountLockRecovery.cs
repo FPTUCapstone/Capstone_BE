@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 using TripMate.Application.Features.Payouts.DailySettlement;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
@@ -18,6 +19,15 @@ internal static class AccountLockRecovery
     public static async Task<decimal?> GetOutstandingAmountAsync(
         IApplicationDbContext db, User target, DateTimeOffset now, CancellationToken ct)
     {
+        if (OverdueRefundTransfers.IsLockedByOverdueTransfers(target))
+        {
+            // BR-217: every overdue refund transfer must be settled first.
+            var unsettled = await OverdueRefundTransfers.Unsettled(db, now)
+                .Where(transfer => transfer.OperatorUserId == target.Id)
+                .SumAsync(transfer => transfer.RefundAmountVnd, ct);
+            return unsettled > 0 ? unsettled : null;
+        }
+
         if (target.Role == UserRole.TourOperator)
         {
             var debts = db.TourOperatorDebts

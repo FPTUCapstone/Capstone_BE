@@ -80,6 +80,45 @@ if (arguments.TryGetValue("load", out var load))
     return 0;
 }
 
+// --notable-corpus 0.05: UC-10 phase 2 (B1, AC-B1.3). The simulated city with a few places tagged "Nổi bật", planned with NotableWeight 0 and with
+// the given weight for every persona and pace; writes docs/benchmarks/UC-10-notable-ranking-<date>[-label].md and exits 1 when AC-B1.3 fails.
+if (arguments.TryGetValue("notable-corpus", out var notableWeightText))
+{
+    var notableDate = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    var notableReport = await NotableRankingBenchmark.RunAsync(root, decimal.Parse(notableWeightText, CultureInfo.InvariantCulture));
+    var notableOutput = Path.Combine(root, "docs", "benchmarks", $"UC-10-notable-ranking-{notableDate}{(label is null ? string.Empty : "-" + label)}.md");
+    await File.WriteAllTextAsync(notableOutput, notableReport.Render(notableDate));
+    Console.WriteLine(notableOutput);
+    Console.WriteLine(notableReport.Passed ? "Notable ranking PASSED" : "Notable ranking FAILED");
+    return notableReport.Passed ? 0 : 1;
+}
+
+// --trip-pace 8 [--days 3] [--visit-minutes 60] [--corpus real]: UC-10 phase 2 (A1) pace check. Plans a multi-day trip with the real TripPlanner for every persona
+// and pace, hours per day = the value (--visit-minutes sets every place to that stay, a control run); writes docs/benchmarks/UC-10-pace-check-<date>[-label].md. Only 8 hours has D2 targets.
+if (arguments.TryGetValue("trip-pace", out var tripPaceHours))
+{
+    var hoursPerDay = int.Parse(tripPaceHours, CultureInfo.InvariantCulture);
+    var tripDays = int.Parse(arguments.GetValueOrDefault("days", "3"), CultureInfo.InvariantCulture);
+    var tripDate = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    var tripReport = await TripPaceEvidence.RunAsync(
+        WeightedGateConfiguration.LoadShipped(root, overrides),
+        hoursPerDay,
+        tripDays,
+        uniformVisitMinutes: arguments.TryGetValue("visit-minutes", out var uniformMinutes)
+            ? int.Parse(uniformMinutes, CultureInfo.InvariantCulture)
+            : null,
+        realDaNang: string.Equals(arguments.GetValueOrDefault("corpus"), "real", StringComparison.OrdinalIgnoreCase));
+    var tripOutput = Path.Combine(
+        root,
+        "docs",
+        "benchmarks",
+        $"UC-10-pace-check-{tripDate}-{hoursPerDay}h{(label is null ? string.Empty : "-" + label)}.md");
+    await File.WriteAllTextAsync(tripOutput, tripReport.Render(tripDate));
+    Console.WriteLine(tripOutput);
+    Console.WriteLine(tripReport.HasD2Verdict ? (tripReport.AllDaysWithinD2 ? "Pace check PASSED" : "Pace check OFF TARGET") : "Pace check reported (no D2 target)");
+    return 0;
+}
+
 var configuration = WeightedGateConfiguration.LoadShipped(root, overrides);
 var cityData = SchedulingBenchmarkScenarioFactory.CreateDaNangV3bData();
 var personas = cityData.Personas;

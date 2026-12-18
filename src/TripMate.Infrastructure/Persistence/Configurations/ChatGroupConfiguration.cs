@@ -14,6 +14,7 @@ public sealed class ChatGroupConfiguration : IEntityTypeConfiguration<ChatGroup>
         b.Property(g => g.Id).HasColumnName("group_id").ValueGeneratedOnAdd();
         b.Property(g => g.GroupName).HasColumnName("group_name").HasMaxLength(ChatGroup.MaxNameLength).IsRequired();
         b.Property(g => g.InitialGroupName).HasColumnName("initial_group_name").HasMaxLength(ChatGroup.MaxNameLength).IsRequired();
+        b.Property(g => g.AvatarUrl).HasColumnName("avatar_url").HasMaxLength(500).IsRequired(false);
         b.Property(g => g.IsClosed).HasColumnName("is_closed").HasDefaultValue(false);
         b.Property(g => g.HostUserId).HasColumnName("host_user_id");
         b.Property(g => g.CreatedByUserId).HasColumnName("created_by_user_id");

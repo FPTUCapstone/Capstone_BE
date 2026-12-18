@@ -53,6 +53,10 @@ public sealed class AllowAnonymousOperationFilter : IOperationFilter
             {
                 schema.Minimum = ExplorePoisQuery.MinCategoryId.ToString();
             }
+            else if (string.Equals(mutableParam.Name, nameof(ExplorePoisQuery.City), StringComparison.OrdinalIgnoreCase))
+            {
+                schema.MaxLength = ExplorePoisQuery.CityMaxLength;
+            }
             else if (string.Equals(mutableParam.Name, nameof(ExplorePoisQuery.OriginLatitude), StringComparison.OrdinalIgnoreCase))
             {
                 schema.Minimum = ExplorePoisQuery.MinLatitude.ToString();

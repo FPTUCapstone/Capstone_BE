@@ -69,6 +69,28 @@ public class SchedulingRequest : BaseEntity
 
     public RestPreference RestPreference { get; private set; }
 
+    /// <summary>The Traveler accepts shorter visits so that the chosen places fit.</summary>
+    public bool AllowShorterVisits { get; private set; }
+
+    /// <summary>The Traveler wants a lunch break in the plan.</summary>
+    public bool LunchBreak { get; private set; }
+
+    /// <summary>Places the system added to fill spare time and the Traveler removed; never added again.</summary>
+    public string? FillDismissedPoiIdsJson { get; private set; }
+
+    /// <summary>
+    /// The Traveler answered the spare-time prompt (added places or said no), so it is not shown again on any device
+    /// until an edit frees time or the draft is regenerated.
+    /// </summary>
+    public bool FillPromptClosed { get; private set; }
+
+    /// <summary>The trip this request plans a day of; null for a single-day itinerary.</summary>
+    public long? TripId { get; private set; }
+
+    public int? DayNo { get; private set; }
+
+    public Trip? Trip { get; private set; }
+
     public SchedulingRequestStatus Status { get; private set; }
 
     public DateTimeOffset RequestedAtUtc { get; private set; }
@@ -104,7 +126,9 @@ public class SchedulingRequest : BaseEntity
         string mandatoryPoiIdsJson,
         RestPreference restPreference,
         DateTimeOffset requestedAtUtc,
-        string? startLocationName = null)
+        string? startLocationName = null,
+        bool allowShorterVisits = false,
+        bool lunchBreak = false)
     {
         if (travelerUserId <= 0)
         {
@@ -182,9 +206,29 @@ public class SchedulingRequest : BaseEntity
             BudgetVnd = budgetVnd is decimal budget ? NormalizeDecimal(budget, 2) : null,
             MandatoryPoiIdsJson = mandatoryPoiIdsJson,
             RestPreference = restPreference,
+            AllowShorterVisits = allowShorterVisits,
+            LunchBreak = lunchBreak,
             Status = SchedulingRequestStatus.Pending,
             RequestedAtUtc = requestedAtUtc,
         };
+    }
+
+    public void AssignToTripDay(Trip trip, int dayNo)
+    {
+        ArgumentNullException.ThrowIfNull(trip);
+        if (trip.TravelerUserId != TravelerUserId)
+        {
+            throw new InvalidOperationException("A trip day belongs to the traveler of the trip.");
+        }
+
+        if (dayNo < 1 || dayNo > trip.DayCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(dayNo));
+        }
+
+        Trip = trip;
+        TripId = trip.Id > 0 ? trip.Id : null;
+        DayNo = dayNo;
     }
 
     private void MarkCompleted(DateTimeOffset completedAtUtc)
@@ -280,6 +324,27 @@ public class SchedulingRequest : BaseEntity
             MandatoryPoiIdsJson = System.Text.Json.JsonSerializer.Serialize(remaining);
         }
     }
+
+    public IReadOnlyCollection<long> FillDismissedPoiIds() =>
+        string.IsNullOrWhiteSpace(FillDismissedPoiIdsJson)
+            ? []
+            : System.Text.Json.JsonSerializer.Deserialize<long[]>(FillDismissedPoiIdsJson) ?? [];
+
+    /// <summary>Remembers added places the Traveler removed, so that filling spare time skips them.</summary>
+    public void DismissFillPois(IEnumerable<long> poiIds)
+    {
+        ArgumentNullException.ThrowIfNull(poiIds);
+        var current = FillDismissedPoiIds();
+        var merged = current.Concat(poiIds).Distinct().Order().ToArray();
+        if (merged.Length != current.Count)
+        {
+            FillDismissedPoiIdsJson = System.Text.Json.JsonSerializer.Serialize(merged);
+        }
+    }
+
+    public void CloseFillPrompt() => FillPromptClosed = true;
+
+    public void ReopenFillPrompt() => FillPromptClosed = false;
 
     public void CompleteGeneration(Guid ownerId, DateTimeOffset completedAtUtc)
     {

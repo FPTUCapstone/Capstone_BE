@@ -35,7 +35,8 @@ public sealed record GenerationInput(
     decimal? BudgetVnd,
     IReadOnlyCollection<GenerationCandidate> Candidates,
     IReadOnlyCollection<long> MandatoryPoiIds,
-    IReadOnlySet<string>? LovedCategories = null);
+    IReadOnlySet<string>? LovedCategories = null,
+    bool LunchBreak = false);
 
 public sealed record GeneratedItineraryItem(
     int SequenceNo,
@@ -49,7 +50,9 @@ public sealed record GeneratedItineraryItem(
     string RecommendationReason,
     int? TravelDurationToNextMinutes = null,
     int? TravelDistanceToNextMeters = null,
-    TransportMode? TransportModeToNext = null);
+    TransportMode? TransportModeToNext = null,
+    bool IsStayCustom = false,
+    bool AddedByFill = false);
 
 public sealed record GeneratedBoundaryLeg(
     int DurationMinutes,

@@ -19,4 +19,5 @@ public record CreateTravelGroupCommand(
     long ItineraryId,
     string GroupName,
     long HostUserId,
-    Guid IdempotencyKey) : IRequest<Result<CreateTravelGroupResponse>>;
+    Guid IdempotencyKey,
+    long[]? MemberUserIds = null) : IRequest<Result<CreateTravelGroupResponse>>;

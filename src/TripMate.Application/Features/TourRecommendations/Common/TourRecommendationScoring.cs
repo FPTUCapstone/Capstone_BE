@@ -167,7 +167,9 @@ internal static class TourRecommendationScoring
             return 0m;
         }
 
-        decimal coverage = Math.Min(1m, matchedWeight / travelerInterests.Count);
+        decimal tourCoverage = Math.Min(1m, matchedWeight / candidateInterests.Count);
+        decimal travelerCoverage = Math.Min(1m, matchedWeight / travelerInterests.Count);
+        decimal coverage = Math.Max(tourCoverage, travelerCoverage);
         return Math.Clamp((decimal)Math.Sqrt((double)coverage), 0m, 1m);
     }
 

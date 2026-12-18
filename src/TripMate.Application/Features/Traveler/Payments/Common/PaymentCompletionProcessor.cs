@@ -376,6 +376,25 @@ public sealed class PaymentCompletionProcessor(
                 break;
         }
 
+        if (outcome == PaymentTransactionStatus.Success
+            && booking.PaymentFlow == PaymentFlow.PlatformCollectedLegacy
+            && (booking.Status == BookingStatus.Expired || transaction.Status == PaymentTransactionStatus.Expired)
+            && (verifiedAmount ?? transaction.Amount) > 0m)
+        {
+            bool refundExists = await dbContext.Refunds.AnyAsync(
+                r => r.BookingId == booking.Id && r.TransactionId == transaction.Id,
+                cancellationToken);
+            if (!refundExists)
+            {
+                dbContext.Refunds.Add(Refund.CreateForLatePayment(
+                    booking.Id,
+                    transaction.Id,
+                    verifiedAmount ?? transaction.Amount,
+                    now));
+                statusChanged = true;
+            }
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success(new PaymentCompletionResult(transaction, booking, statusChanged));

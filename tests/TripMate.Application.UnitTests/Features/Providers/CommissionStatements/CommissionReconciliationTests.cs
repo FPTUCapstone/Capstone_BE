@@ -225,4 +225,59 @@ public sealed class CommissionReconciliationTests
 
         await act.Should().ThrowAsync<ArgumentException>();
     }
+
+    [Fact]
+    public async Task Replaying_report_payment_with_same_idempotency_key_returns_success_while_mismatched_key_conflicts()
+    {
+        var (context, _, provider, _) = SetupReconciliationEnvironment();
+        var issuedStatement = ServiceCommissionStatement.Create(
+            "STMT-202611-P0017", provider.Id, "2026-11", 2, 200000m, 20000m,
+            DateOnly.Parse("2026-12-01"), DateOnly.Parse("2026-12-08"));
+        context.ServiceCommissionStatements.Add(issuedStatement);
+        await context.SaveChangesAsync();
+
+        var reportHandler = new ReportCommissionPaymentCommandHandler(context);
+        var key = Guid.NewGuid().ToString();
+
+        var first = await reportHandler.HandleAsync(
+            new ReportCommissionPaymentCommand(issuedStatement.Id, 100, "FT2612020001", key));
+        first.IsSuccess.Should().BeTrue();
+        first.Value.Status.Should().Be(ServiceCommissionStatement.StatusPaymentReported);
+
+        var replay = await reportHandler.HandleAsync(
+            new ReportCommissionPaymentCommand(issuedStatement.Id, 100, "FT2612020001", key));
+        replay.IsSuccess.Should().BeTrue();
+        replay.Value.Status.Should().Be(ServiceCommissionStatement.StatusPaymentReported);
+        replay.Value.BankTransferReference.Should().Be("FT2612020001");
+
+        var differentKey = await reportHandler.HandleAsync(
+            new ReportCommissionPaymentCommand(issuedStatement.Id, 100, "FT2612020001", Guid.NewGuid().ToString()));
+        differentKey.IsSuccess.Should().BeFalse();
+        differentKey.ErrorCode.Should().Be(CommissionStatementErrorCodes.InvalidState);
+
+        var withoutKey = await reportHandler.HandleAsync(
+            new ReportCommissionPaymentCommand(issuedStatement.Id, 100, "FT2612020001"));
+        withoutKey.IsSuccess.Should().BeFalse();
+        withoutKey.ErrorCode.Should().Be(CommissionStatementErrorCodes.InvalidState);
+    }
+
+    [Fact]
+    public async Task Confirming_commission_receipt_queues_confirmation_notification_for_service_provider()
+    {
+        var (context, staff, _, statement) = SetupReconciliationEnvironment();
+        var commissionService = new CommissionStatementService(context);
+        var commandHandler = new AdminReconciliationCommandHandler(context, commissionService);
+
+        var result = await commandHandler.HandleAsync(
+            new ConfirmCommissionReceiptCommand(statement.Id, staff.Id, "Verified", "FT2611037777", 50_000m));
+
+        result.IsSuccess.Should().BeTrue();
+        var notices = await context.Notifications
+            .Where(n => n.Type == AdminReconciliationCommandHandler.ReceiptConfirmedNotificationType && n.RelatedEntityId == statement.Id)
+            .ToListAsync();
+
+        notices.Should().HaveCount(2);
+        notices.Should().OnlyContain(n => n.UserId == 100 && n.Body != null && n.Body.Contains(result.Value.ReceiptNumber!));
+        notices.Select(n => n.Channel).Should().BeEquivalentTo([NotificationChannel.InApp, NotificationChannel.Email]);
+    }
 }

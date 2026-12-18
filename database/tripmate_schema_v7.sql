@@ -471,6 +471,7 @@ CREATE TABLE catalog.POIs (
     latitude                    DECIMAL(9,6) NOT NULL,
     longitude                   DECIMAL(9,6) NOT NULL,
     address                     NVARCHAR(400) NULL,
+    city                        NVARCHAR(100) COLLATE Vietnamese_100_CI_AS NULL, -- TM-248: Explore filter area
     indoor_outdoor               VARCHAR(10) NOT NULL DEFAULT 'Outdoor'
         CHECK (indoor_outdoor IN ('Indoor','Outdoor','Mixed')),
     indoor_outdoor_reviewed_at_utc DATETIME2 NULL,
@@ -483,8 +484,17 @@ CREATE TABLE catalog.POIs (
     has_shelter                  BIT NOT NULL DEFAULT 0,
     estimated_visit_cost         DECIMAL(12,2) NULL,
     source_url                   NVARCHAR(500) NULL,
+    google_maps_url              NVARCHAR(2048) NULL,
+    google_place_id              VARCHAR(255) NULL,
     tripadvisor_location_id      BIGINT NULL
         CONSTRAINT CK_POIs_TripadvisorLocationId CHECK (tripadvisor_location_id > 0),
+    -- POI detail enrichment: public contact details, edited apart from the master data.
+    phone_number                 NVARCHAR(30) NULL,
+    website_url                  NVARCHAR(500) NULL
+        CONSTRAINT CK_POIs_WebsiteUrl
+        CHECK (website_url IS NULL OR website_url LIKE N'http://%' OR website_url LIKE N'https://%'),
+    -- POI visit tips: practical advice (best time, parking, tickets), edited apart from the master data.
+    visit_tips                   NVARCHAR(1000) NULL,
     verified_at                  DATETIME2 NULL,
     status                       VARCHAR(10) NOT NULL DEFAULT 'Active' CHECK (status IN ('Active','Inactive')),
     created_by                   BIGINT NULL REFERENCES dbo.Users(user_id),
@@ -496,6 +506,7 @@ CREATE TABLE catalog.POIs (
 GO
 CREATE INDEX IX_POIs_Category ON catalog.POIs(category_id);
 CREATE INDEX IX_POIs_LatLng ON catalog.POIs(latitude, longitude);
+CREATE INDEX IX_POIs_City_Status ON catalog.POIs(city, status);
 CREATE UNIQUE INDEX UX_POIs_TripadvisorLocationId
     ON catalog.POIs(tripadvisor_location_id)
     WHERE tripadvisor_location_id IS NOT NULL;
@@ -520,6 +531,53 @@ CREATE TABLE catalog.POIPhotos (
 );
 GO
 CREATE INDEX IX_POIPhotos_POI ON catalog.POIPhotos(poi_id);
+GO
+
+IF OBJECT_ID(N'catalog.PoiGuideRevisions', N'U') IS NULL
+BEGIN
+    CREATE TABLE catalog.PoiGuideRevisions (
+        revision_id BIGINT IDENTITY(1,1) PRIMARY KEY,
+        poi_id BIGINT NOT NULL REFERENCES catalog.POIs(poi_id),
+        version_no INT NOT NULL CHECK (version_no > 0),
+        schema_version INT NOT NULL CHECK (schema_version > 0),
+        payload_json NVARCHAR(MAX) NOT NULL CHECK (ISJSON(payload_json) = 1),
+        status VARCHAR(12) NOT NULL CHECK (status IN ('Draft','Published','Archived')),
+        editor_id BIGINT NOT NULL REFERENCES dbo.Users(user_id),
+        reviewer_id BIGINT NULL REFERENCES dbo.Users(user_id),
+        created_at DATETIME2 NOT NULL,
+        published_at DATETIME2 NULL,
+        row_version ROWVERSION NOT NULL,
+        CONSTRAINT CK_PoiGuideRevisions_Publication CHECK (
+            (status IN ('Draft','Archived') AND published_at IS NULL AND reviewer_id IS NULL)
+            OR (status IN ('Published','Archived') AND published_at IS NOT NULL
+                AND published_at >= created_at AND reviewer_id IS NOT NULL)
+        )
+    );
+    CREATE UNIQUE INDEX UX_PoiGuideRevisions_Version ON catalog.PoiGuideRevisions(poi_id, version_no);
+    CREATE UNIQUE INDEX UX_PoiGuideRevisions_Draft ON catalog.PoiGuideRevisions(poi_id) WHERE status = 'Draft';
+    CREATE UNIQUE INDEX UX_PoiGuideRevisions_Published ON catalog.PoiGuideRevisions(poi_id) WHERE status = 'Published';
+END;
+
+IF OBJECT_ID(N'catalog.PoiGuideEvidence', N'U') IS NULL
+BEGIN
+    CREATE TABLE catalog.PoiGuideEvidence (
+        evidence_id BIGINT IDENTITY(1,1) PRIMARY KEY,
+        revision_id BIGINT NOT NULL REFERENCES catalog.PoiGuideRevisions(revision_id),
+        field_path NVARCHAR(200) NOT NULL,
+        source_url NVARCHAR(2048) NOT NULL,
+        publisher NVARCHAR(300) NOT NULL,
+        checked_at DATETIME2 NOT NULL,
+        valid_until DATETIME2 NOT NULL,
+        decision VARCHAR(12) NOT NULL CHECK (decision IN ('Pending','Approved')),
+        -- Historical photo identifier. Keep the attribution after a master photo is removed.
+        photo_id BIGINT NULL CHECK (photo_id > 0),
+        rights NVARCHAR(500) NULL,
+        credit NVARCHAR(500) NULL,
+        CONSTRAINT CK_PoiGuideEvidence_Validity CHECK (valid_until > checked_at)
+    );
+    CREATE INDEX IX_PoiGuideEvidence_Field ON catalog.PoiGuideEvidence(revision_id, field_path);
+    CREATE INDEX IX_PoiGuideEvidence_Expiry ON catalog.PoiGuideEvidence(valid_until);
+END;
 GO
 
 CREATE TABLE catalog.Tags (
@@ -863,6 +921,36 @@ GO
    Covers UC-10, UC-11
    ===================================================================== */
 
+CREATE TABLE planning.Trips (
+    trip_id            BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Trips PRIMARY KEY,
+    traveler_user_id   BIGINT NOT NULL CONSTRAINT FK_Trips_Traveler REFERENCES dbo.Users(user_id),
+    title              NVARCHAR(200) NULL,
+    start_date         DATE NOT NULL,
+    day_count          INT NOT NULL CONSTRAINT CK_Trips_DayCount CHECK (day_count BETWEEN 2 AND 4),
+    time_zone_id       VARCHAR(100) NOT NULL CONSTRAINT DF_Trips_TimeZoneId DEFAULT 'Asia/Ho_Chi_Minh',
+    lodging_poi_id     BIGINT NULL CONSTRAINT FK_Trips_LodgingPoi REFERENCES catalog.POIs(poi_id),
+    budget             DECIMAL(12,2) NULL,
+    mandatory_poi_ids_json NVARCHAR(500) NOT NULL CONSTRAINT DF_Trips_MandatoryPoiIds DEFAULT (N'[]'),
+    idempotency_key    UNIQUEIDENTIFIER NOT NULL,
+    request_hash       CHAR(64) NOT NULL,
+    status             VARCHAR(12) NOT NULL
+        CONSTRAINT CK_Trips_Status CHECK (status IN ('Processing','Completed','Failed')),
+    generation_owner_id UNIQUEIDENTIFIER NULL,
+    generation_lease_expires_at DATETIME2 NULL,
+    generation_attempt INT NOT NULL CONSTRAINT DF_Trips_GenerationAttempt DEFAULT 0,
+    failure_code       VARCHAR(100) NULL,
+    failure_message    NVARCHAR(500) NULL,
+    created_at         DATETIME2 NOT NULL CONSTRAINT DF_Trips_CreatedAt DEFAULT SYSUTCDATETIME(),
+    completed_at       DATETIME2 NULL,
+    CONSTRAINT UQ_Trips_Traveler_Key UNIQUE (traveler_user_id, idempotency_key),
+    CONSTRAINT CK_Trips_GenerationReservation CHECK (
+        (status = 'Processing' AND generation_owner_id IS NOT NULL
+            AND generation_lease_expires_at IS NOT NULL AND generation_attempt > 0)
+        OR (status <> 'Processing' AND generation_owner_id IS NULL
+            AND generation_lease_expires_at IS NULL AND generation_attempt >= 0))
+);
+GO
+
 CREATE TABLE planning.SchedulingRequests (
     request_id                 BIGINT IDENTITY(1,1) PRIMARY KEY,
     traveler_user_id            BIGINT NOT NULL REFERENCES dbo.Users(user_id),
@@ -893,22 +981,38 @@ CREATE TABLE planning.SchedulingRequests (
         CONSTRAINT DF_SchedulingRequests_RestPreference DEFAULT 'Auto'
         CONSTRAINT CK_SchedulingRequests_RestPreference
         CHECK (rest_preference IN ('Auto','None','Frequent')),
+    allow_shorter_visits           BIT NOT NULL
+        CONSTRAINT DF_SchedulingRequests_AllowShorterVisits DEFAULT 0,
+    lunch_break                    BIT NOT NULL
+        CONSTRAINT DF_SchedulingRequests_LunchBreak DEFAULT 0,
+    fill_dismissed_poi_ids_json    NVARCHAR(MAX) NULL,
+    fill_prompt_closed             BIT NOT NULL
+        CONSTRAINT DF_SchedulingRequests_FillPromptClosed DEFAULT 0,
     status                            VARCHAR(12) NOT NULL DEFAULT 'Pending'
         CHECK (status IN ('Pending','Processing','Completed','Failed')),
     requested_at                       DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
     completed_at                        DATETIME2 NULL,
     failure_code                       VARCHAR(100) NULL,
     failure_message                    NVARCHAR(500) NULL,
+    trip_id                            BIGINT NULL,
+    day_no                             INT NULL,
     CONSTRAINT FK_SchedulingRequests_EndPoi
         FOREIGN KEY (end_poi_id) REFERENCES catalog.POIs(poi_id),
     CONSTRAINT CK_SchedulingRequests_EndChoice CHECK (
         (return_to_start = 1 AND end_poi_id IS NULL)
-        OR (return_to_start = 0 AND end_poi_id IS NOT NULL))
+        OR (return_to_start = 0 AND end_poi_id IS NOT NULL)),
+    CONSTRAINT FK_SchedulingRequests_Trip
+        FOREIGN KEY (trip_id) REFERENCES planning.Trips(trip_id),
+    CONSTRAINT CK_SchedulingRequests_TripDay CHECK (
+        (trip_id IS NULL AND day_no IS NULL)
+        OR (trip_id IS NOT NULL AND day_no IS NOT NULL AND day_no BETWEEN 1 AND 4))
 );
 GO
 CREATE INDEX IX_SchedulingRequests_Traveler ON planning.SchedulingRequests(traveler_user_id);
 CREATE UNIQUE INDEX UX_SchedulingRequests_Traveler_Key
     ON planning.SchedulingRequests(traveler_user_id, idempotency_key);
+CREATE UNIQUE INDEX UX_SchedulingRequests_Trip_Day
+    ON planning.SchedulingRequests(trip_id, day_no) WHERE trip_id IS NOT NULL;
 GO
 
 CREATE TABLE planning.Itineraries (
@@ -987,6 +1091,10 @@ CREATE TABLE planning.ItineraryItems (
         CONSTRAINT CK_ItineraryItems_TravelDistance CHECK (travel_distance_to_next_meters >= 0),
     status                                   VARCHAR(10) NOT NULL DEFAULT 'Planned'
         CHECK (status IN ('Planned','Visited','Skipped')),
+    is_stay_custom                           BIT NOT NULL
+        CONSTRAINT DF_ItineraryItems_IsStayCustom DEFAULT 0,
+    added_by_fill                            BIT NOT NULL
+        CONSTRAINT DF_ItineraryItems_AddedByFill DEFAULT 0,
     CONSTRAINT UQ_ItineraryItems UNIQUE (itinerary_id, sequence_no),
     CONSTRAINT CK_ItineraryItems_KindPoi CHECK (
         (item_kind = 'Visit' AND poi_id IS NOT NULL)
@@ -1954,7 +2062,11 @@ CREATE TABLE social.TravelGroups (
     itinerary_id        BIGINT NOT NULL REFERENCES planning.Itineraries(itinerary_id),
     host_user_id           BIGINT NOT NULL REFERENCES dbo.Users(user_id),
     name                      NVARCHAR(150) NULL,
-    created_at                  DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    avatar_url                NVARCHAR(500) NULL,
+    created_at                  DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    trip_id                     BIGINT NULL,
+    CONSTRAINT FK_TravelGroups_Trip
+        FOREIGN KEY (trip_id) REFERENCES planning.Trips(trip_id)
 );
 GO
 
@@ -2627,6 +2739,7 @@ BEGIN
     CREATE TABLE social.ChatGroups (
         group_id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_ChatGroups PRIMARY KEY,
         group_name nvarchar(100) NOT NULL,
+        avatar_url nvarchar(500) NULL,
         host_user_id bigint NOT NULL,
         client_request_id uniqueidentifier NOT NULL,
         created_at datetime2(7) NOT NULL,

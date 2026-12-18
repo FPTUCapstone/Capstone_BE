@@ -24,4 +24,16 @@ public static class CommercialServiceErrorCodes
 
     /// <summary>TM-231 §12.3 C3: payOS did not create the link; the attempt is reconciled on the next request (503).</summary>
     public const string PaymentGatewayUnavailable = "ServiceBooking.PaymentGatewayUnavailable";
+
+    /// <summary>TM-231 §12.4 D4: no refund is waiting for a transfer reference, or it was settled with another one (409).</summary>
+    public const string RefundNotPending = "ServiceBooking.RefundNotPending";
+
+    /// <summary>TM-231 §12.5 E3: the offer was withdrawn, replaced or already closed (409).</summary>
+    public const string OfferNotOpen = "ServiceOffer.NotOpen";
+
+    /// <summary>TM-231 §12.5 E3: the offer passed its expiry, or can no longer become a booking (409).</summary>
+    public const string OfferExpired = "ServiceOffer.Expired";
+
+    /// <summary>TM-231 §12.5 E1: the service is not an available hotel service of the inquiry's POI (409).</summary>
+    public const string OfferServiceMismatch = "ServiceOffer.ServiceMismatch";
 }

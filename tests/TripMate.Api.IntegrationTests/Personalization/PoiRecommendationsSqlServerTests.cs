@@ -26,7 +26,8 @@ public sealed class PoiRecommendationsSqlServerTests
         var handler = new GetPoiRecommendationsQueryHandler(
             context,
             new PersonalBehaviorFeatureAggregator(context),
-            Options.Create(new PersonalizationRankingOptions()));
+            Options.Create(new PersonalizationRankingOptions()),
+            new TripMate.Infrastructure.Services.DateTimeProvider());
 
         var result = await handler.Handle(
             new GetPoiRecommendationsQuery(

@@ -1,5 +1,7 @@
 namespace TripMate.Application.Features.CommercialServices.Detail;
 
+/// <param name="PaymentPolicy">TM-231 P1: how an accepted request is paid (PayAtVenue, or Full through payOS).</param>
+/// <param name="BookingMode">TM-231 N6: ContactOnly when online payment is needed but the provider's channel is not Ready.</param>
 public sealed record CommercialServiceDetailDto(
     long Id,
     long ProviderId,
@@ -21,4 +23,6 @@ public sealed record CommercialServiceDetailDto(
     string? FulfilmentLocationLabel,
     string? PickupOrArrivalInstructions,
     string? CancellationPolicySummary,
-    DateTimeOffset LastUpdatedAtUtc);
+    DateTimeOffset LastUpdatedAtUtc,
+    string PaymentPolicy,
+    string BookingMode);

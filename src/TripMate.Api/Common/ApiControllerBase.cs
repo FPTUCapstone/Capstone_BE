@@ -433,6 +433,7 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 StatusCodes.Status404NotFound,
             TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.ScheduleNotOpen or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.BookingCutoffReached or
+                TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.OperatorBookingsSuspended or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.InsufficientCapacity or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.VoucherUsageLimitReached or
                 TripMate.Application.Features.Traveler.Bookings.Common.TourBookingErrorCodes.TooManyUnpaidBookings or
@@ -500,6 +501,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             TripMate.Application.Features.Admin.Bookings.Common.PlatformBookingErrorCodes.Forbidden =>
                 StatusCodes.Status403Forbidden,
+            TripMate.Application.Features.Admin.Bookings.Common.PlatformBookingErrorCodes.NotFound =>
+                StatusCodes.Status404NotFound,
             TripMate.Application.Features.Admin.Bookings.Common.PlatformBookingErrorCodes.InvalidDateRange =>
                 StatusCodes.Status400BadRequest,
 
@@ -544,7 +547,8 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TripMate.Application.Features.TravelGroups.Common.TravelGroupErrorCodes.ActiveMembershipRequired =>
                 StatusCodes.Status403Forbidden,
 
-            TripMate.Application.Features.TravelGroups.Common.TravelGroupErrorCodes.IdempotencyKeyPayloadMismatch =>
+            TripMate.Application.Features.TravelGroups.Common.TravelGroupErrorCodes.IdempotencyKeyPayloadMismatch or
+                TripMate.Application.Features.TravelGroups.Common.TravelGroupErrorCodes.TripAlreadyGrouped =>
                 StatusCodes.Status409Conflict,
 
             TripMate.Application.Features.TravelGroups.Common.TravelGroupErrorCodes.AlreadyActiveMember =>
@@ -572,6 +576,16 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
 
             TripMate.Application.Features.Notifications.MarkRead.NotificationErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
+
+            TripMate.Application.Features.Trips.Common.TripErrorCodes.NotFound =>
+                StatusCodes.Status404NotFound,
+
+            TripMate.Application.Features.Trips.Common.TripErrorCodes.AccessDenied =>
+                StatusCodes.Status403Forbidden,
+
+            TripMate.Application.Features.Trips.Common.TripErrorCodes.LodgingUnavailable
+                or TripMate.Application.Features.Trips.Common.TripErrorCodes.PlaceUsedOnAnotherDay =>
+                StatusCodes.Status422UnprocessableEntity,
 
             SchedulingErrorCodes.IdempotencyKeyPayloadMismatch =>
                 StatusCodes.Status409Conflict,

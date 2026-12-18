@@ -6,6 +6,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.CommercialServices.Common;
 using TripMate.Application.Features.CommercialServices.Explore;
+using TripMate.Application.Features.CommercialServices.Nearby;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -55,6 +56,14 @@ public sealed class GetCommercialServiceDetailQueryHandler(IApplicationDbContext
                 candidate.PickupOrArrivalInstructions,
                 candidate.CancellationPolicySummary,
                 candidate.LastUpdatedAtUtc,
+                candidate.PaymentPolicy,
+                // TM-231 P2/N6: the money goes to the POI-linked provider, or to the direct provider without a POI.
+                ChannelReady = dbContext.OperatorPaymentChannels.Any(channel =>
+                    channel.Status == OperatorPaymentChannel.StatusReady
+                    && (candidate.PoiId != null
+                        ? dbContext.ProviderPoiLinks.Any(link => link.PointOfInterestId == candidate.PoiId
+                            && link.Provider.UserId == channel.TourOperatorUserId)
+                        : candidate.Provider.UserId == channel.TourOperatorUserId)),
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -88,6 +97,8 @@ public sealed class GetCommercialServiceDetailQueryHandler(IApplicationDbContext
             service.FulfilmentLocationLabel,
             service.PickupOrArrivalInstructions,
             service.CancellationPolicySummary,
-            service.LastUpdatedAtUtc));
+            service.LastUpdatedAtUtc,
+            service.PaymentPolicy,
+            NearbyCommercialServiceDto.BookingModeFor(service.PaymentPolicy, service.ChannelReady)));
     }
 }

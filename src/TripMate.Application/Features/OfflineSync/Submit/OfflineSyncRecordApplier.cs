@@ -54,8 +54,10 @@ public static class OfflineSyncRecordApplier
             return OfflineSyncApplyResult.Rejected(OfflineSyncReasonCodes.CapturedAfterSessionEnd);
         }
 
-        // Check 7: a GPS point is history, valid on an open session and on a Completed one up to its end.
-        if (record.Type == OfflineSyncRecordTypes.GpsPoint)
+        // Check 7: historical captures (GPS, Note, Photo) are valid on open and Completed sessions up to session end.
+        if (record.Type is OfflineSyncRecordTypes.GpsPoint
+            or OfflineSyncRecordTypes.Note
+            or OfflineSyncRecordTypes.Photo)
         {
             return OfflineSyncApplyResult.Applied();
         }

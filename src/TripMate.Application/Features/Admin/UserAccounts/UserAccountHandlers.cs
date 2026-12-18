@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Admin.Users.Common;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -32,7 +33,10 @@ internal static class UserAccountAccess
         role == UserRole.Staff
             ? db.Users.Where(user => user.Role == UserRole.Traveler || user.Role == UserRole.TourOperator
                 || user.Role == UserRole.ServiceProvider)
-            : db.Users.Where(user => user.Role == UserRole.Staff);
+            // BR-217: an operator locked for overdue refund transfers is unlocked by an Administrator.
+            : db.Users.Where(user => user.Role == UserRole.Staff
+                || (user.Role == UserRole.TourOperator && user.Status == AccountStatus.Locked
+                    && user.LockReason == OverdueRefundTransfers.LockReason));
 
     public static readonly Expression<Func<User, UserAccountDto>> Projection = user => new UserAccountDto(
         user.Id.ToString(), user.FullName, user.Email, user.Role.ToString(), user.Status.ToString(),
@@ -209,6 +213,8 @@ public sealed class ModerateUserAccountCommandHandler(IApplicationDbContext db, 
                 if (user.Status == AccountStatus.Inactive || request.Lock == (user.Status == AccountStatus.Locked))
                     return Result.Failure<UserAccountDto>(UserAccountErrors.Conflict, "The account state has changed.");
                 var now = clock.UtcNow.ToUniversalTime();
+                if (!request.Lock && role == UserRole.Staff && OverdueRefundTransfers.IsLockedByOverdueTransfers(user))
+                    return Result.Failure<UserAccountDto>(UserAccountErrors.Forbidden, "Only an Administrator can unlock this account.");
                 if (!request.Lock && await AccountLockRecovery.GetOutstandingAmountAsync(db, user, now, transactionCt) is { } amount)
                 {
                     var errorCode = user.Role == UserRole.TourOperator

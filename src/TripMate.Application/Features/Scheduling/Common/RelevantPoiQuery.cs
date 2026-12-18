@@ -8,6 +8,15 @@ namespace TripMate.Application.Features.Scheduling.Common;
 
 internal static class RelevantPoiQuery
 {
+    /// <summary>What <c>CreateSchedulingRequestCommandHandler.ToCandidate</c> and the planning rules read from a place.</summary>
+    public static IQueryable<PointOfInterest> WithPlanningIncludes(this IQueryable<PointOfInterest> pois) => pois
+        .AsNoTracking()
+        .AsSplitQuery()
+        .Include(poi => poi.Category)
+        .Include(poi => poi.OpeningHours)
+        .Include(poi => poi.PoiTags)
+        .ThenInclude(mapping => mapping.Tag);
+
     public static IQueryable<PointOfInterest> WithPlanningDetails(
         this IQueryable<PointOfInterest> pois,
         decimal explorationLatitude,
@@ -23,12 +32,7 @@ internal static class RelevantPoiQuery
         long[] mandatoryIds = mandatoryPoiIds.Distinct().ToArray();
 
         return pois
-            .AsNoTracking()
-            .AsSplitQuery()
-            .Include(poi => poi.Category)
-            .Include(poi => poi.OpeningHours)
-            .Include(poi => poi.PoiTags)
-            .ThenInclude(mapping => mapping.Tag)
+            .WithPlanningIncludes()
             .Where(poi => poi.Status == PointOfInterestStatus.Active
                 && ((poi.Latitude >= bounds.MinimumLatitude
                     && poi.Latitude <= bounds.MaximumLatitude

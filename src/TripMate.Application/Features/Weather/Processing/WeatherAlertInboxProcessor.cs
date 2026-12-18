@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.Admin.SystemConfigs.Common;
 using TripMate.Application.Features.TripAlerts.Common;
 using TripMate.Application.Features.Weather.Emergency;
 using TripMate.Application.Features.Weather.Matching;
@@ -243,6 +244,15 @@ public sealed class WeatherAlertInboxProcessor(
         var createdReviews = new List<(WeatherSafetyReview Review, long OperatorUserId)>();
         var reopenedReviews = new List<(WeatherSafetyReview Review, long OperatorUserId)>();
 
+        var configuredThresholdValue = await context.SystemConfigs
+            .AsNoTracking()
+            .Where(c => c.ConfigKey == AlgorithmParameterDefinitions.WeatherAlertThresholdSeverityKey)
+            .Select(c => c.ConfigValue)
+            .FirstOrDefaultAsync(cancellationToken);
+        int? minSeverityRank = configuredThresholdValue is not null
+            ? SeverityRank(AlgorithmParameterDefinitions.ParseSeverity(configuredThresholdValue))
+            : null;
+
         await context.ExecuteInTransactionAsync(async token =>
         {
             createdReviews.Clear();
@@ -252,6 +262,13 @@ public sealed class WeatherAlertInboxProcessor(
             foreach (var signal in signals.Where(candidate => !candidate.Normalized.IsWithdrawn))
             {
                 var evt = signal.Normalized;
+                // Custom Insights may omit severity and still require an operator review.
+                if (minSeverityRank.HasValue
+                    && evt.ProviderSeverity is not null
+                    && SeverityRank(evt.ProviderSeverity) < minSeverityRank.Value)
+                {
+                    continue;
+                }
                 foreach (var matched in await departureFinder!.FindAffectedDeparturesAsync(evt, token))
                 {
                     var eval = WeatherEmergencyDecision.Evaluate(evt, matched.Impact, nowUtc);

@@ -61,6 +61,32 @@ Indoor/Outdoor are imported; no photos, ratings, reviews or place ids. The scrip
 `indoor_outdoor_reviewed_at_utc` for these rows only and refuses to run before
 `20261028_uc14_tomorrow_weather.sql`. Apply it after the 2026-10-15 seed; rerunning updates the same rows.
 
+## POI detail enrichment
+
+`20261212_seed_poi_detail_enrichment.sql` fills the public POI detail page for the 41 curated POIs of the
+2026-09-14, 2026-10-15, 2026-10-16 and 2026-11-08 seeds, which were imported without text or photos.
+It only fills gaps: a Vietnamese description when the POI has none (or only UAT placeholder text),
+Wikimedia Commons photos when the POI has no photo, and existing tags when the POI has no tag. Admin
+edits are never overwritten and no tag is created. Descriptions are written for TripMate; nothing is
+copied from Tripadvisor, Google or Wikipedia. Each photo is a free-licence Commons thumbnail checked
+to show the place, with author and licence in the caption (the web shows it under the gallery).
+It also fills empty `phone_number` / `website_url` of 14 POIs from OpenStreetMap (ODbL), the
+existing restaurant source and the official website of the place; that part needs `migrations/20261212_add_poi_contact.sql` and is skipped
+with a message without it.
+`@DryRun = 1` (the default) prints the counts and rolls back; set it to `0` to apply. Apply it after
+the four POI seeds above (`sqlcmd -I -f 65001`); a second run changes nothing.
+
+`20261212_seed_poi_visit_tips.sql` fills empty `visit_tips` of the 41 curated POIs with short,
+practical advice written for TripMate (best time, what to bring, getting around, how to order). No price
+or opening time is stated there. It needs `migrations/20261212_add_poi_visit_tips.sql`
+and changes nothing without it. Same `@DryRun` and fill-only rules as above; a second run changes nothing.
+
+`20261213_seed_poi_tripadvisor_links.sql` links 24 more of those POIs to their Tripadvisor listing
+(`tripadvisor_location_id` only), so the public review block shows for 35 of the 41 POIs. Ids come from
+the public listing URL (`-d<number>-`), checked by name and address; the header lists the POIs left
+unlinked and why. Fill-only: a POI that already has an id keeps it, and an id already used by another
+POI is skipped with a message. `@DryRun = 1` by default; a second run changes nothing.
+
 ## UC-26 tour detail fixtures
 
 `20261017_seed_uc26_view_tour_details_development.sql` is a manual, **development/UAT-only**

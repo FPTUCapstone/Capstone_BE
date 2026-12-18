@@ -29,6 +29,21 @@ public sealed class FixedOrderDiagnosisTests
         result.PlannedArrival.Should().NotBeNull();
     }
 
+    /// <summary>Itinerary endpoints never see ClosedThatDay: it belongs to the scheduling preview.</summary>
+    [Fact]
+    public async Task ExplainAsync_StopWithNoHoursThatDay_StaysClosedAtArrivalWithoutClosingTime()
+    {
+        var museum = Candidate(1, 60, 0m, AllTuesday);
+        var wednesdayOnly = Candidate(2, 60, 0m, [new GenerationOpeningHours(3, new TimeOnly(7, 0), new TimeOnly(20, 0))]);
+
+        var result = await Diagnose(Input(480, null, museum, wednesdayOnly), [1, 2]);
+
+        result.Should().NotBeNull();
+        result!.PoiId.Should().Be(2);
+        result.Reason.Should().Be(StopInfeasibilityReasons.ClosedAtArrival);
+        result.ClosesAt.Should().BeNull();
+    }
+
     [Fact]
     public async Task ExplainAsync_StopPastTheEndOfTheTrip_ReportsExceedsEndTimeWithOverflow()
     {

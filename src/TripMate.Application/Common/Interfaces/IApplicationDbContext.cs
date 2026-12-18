@@ -81,6 +81,8 @@ public interface IApplicationDbContext
     DbSet<UserUnlockOperation> UserUnlockOperations { get; }
 
     DbSet<PoiCategory> PoiCategories { get; }
+    DbSet<PoiGuideRevision> PoiGuideRevisions { get; }
+    DbSet<PoiGuideEvidence> PoiGuideEvidence { get; }
 
     DbSet<PointOfInterest> PointsOfInterest { get; }
     DbSet<StayListing> StayListings => throw new NotSupportedException();
@@ -257,6 +259,8 @@ public interface IApplicationDbContext
     DbSet<ItineraryItem> ItineraryItems { get; }
 
     DbSet<SchedulingRequest> SchedulingRequests { get; }
+
+    DbSet<Trip> Trips => throw new NotSupportedException("Trips are unavailable in this context.");
 
     DbSet<RecommendationBehaviorEvent> RecommendationBehaviorEvents =>
         throw new NotSupportedException("Recommendation behavior events are unavailable in this context.");

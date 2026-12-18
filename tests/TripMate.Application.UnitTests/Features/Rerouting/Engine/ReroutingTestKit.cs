@@ -31,6 +31,9 @@ internal sealed class ReroutingTestKit : IAsyncDisposable
 
     public Itinerary Itinerary { get; private set; } = null!;
 
+    /// <summary>Who navigates the next session. Someone other than <see cref="TravelerId"/> is a group companion.</summary>
+    public long SessionTravelerId { get; set; } = TravelerId;
+
     public ItineraryVersionService Service => new(Db, Routing);
 
     public static Task<ReroutingTestKit> CreateAsync() => Task.FromResult(new ReroutingTestKit(TestDbContext.Create()));
@@ -157,7 +160,7 @@ internal sealed class ReroutingTestKit : IAsyncDisposable
         var session = TripSession.Start(
             Itinerary.Id,
             Itinerary.Id,
-            TravelerId,
+            SessionTravelerId,
             Guid.NewGuid(),
             RequestStart,
             RequestStart.AddHours(12),
@@ -165,6 +168,43 @@ internal sealed class ReroutingTestKit : IAsyncDisposable
         Db.TripSessions.Add(session);
         await Db.SaveChangesAsync();
         return session;
+    }
+
+    /// <summary>Makes the request day 1 of a two-day trip whose day 2 visits <paramref name="otherDayPlaces"/>.</summary>
+    public async Task JoinTripAsync(params PointOfInterest[] otherDayPlaces)
+    {
+        var first = Request;
+        var trip = Trip.Reserve(
+            TravelerId,
+            Guid.NewGuid(),
+            new string('b', SchedulingRequest.RequestHashLength),
+            title: null,
+            DateOnly.FromDateTime(RequestStart.UtcDateTime),
+            dayCount: 2,
+            "Asia/Ho_Chi_Minh",
+            lodgingPoiId: null,
+            budgetVnd: null,
+            mandatoryPoiIds: [],
+            Guid.NewGuid(),
+            Now.AddMinutes(1),
+            Now);
+        Db.Trips.Add(trip);
+        await Db.SaveChangesAsync();
+        first.AssignToTripDay(trip, 1);
+
+        var second = await AddRequestAsync();
+        second.AssignToTripDay(trip, 2);
+        var itinerary = Itinerary.CreateCspGenerated(second, "Day 2", RequestStart, RequestStart.AddHours(8), 1);
+        for (var index = 0; index < otherDayPlaces.Length; index++)
+        {
+            var arrival = RequestStart.AddDays(1).AddMinutes(10 + index * 70);
+            itinerary.AddItem(ItineraryItem.CreateVisit(
+                index + 1, otherDayPlaces[index].Id, arrival, arrival.AddMinutes(60), false, 60_000m, "Day 2"));
+        }
+
+        Db.Itineraries.Add(itinerary);
+        await Db.SaveChangesAsync();
+        Request = first;
     }
 
     public async Task<Incident> AddIncidentAsync(

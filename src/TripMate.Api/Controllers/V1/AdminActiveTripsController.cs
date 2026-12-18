@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 using TripMate.Api.Common;
+using TripMate.Application.Features.Admin.ActiveTrips.Export;
 using TripMate.Application.Features.Admin.ActiveTrips.GetDetails;
 using TripMate.Application.Features.Admin.ActiveTrips.GetList;
 
@@ -40,5 +41,22 @@ public sealed class AdminActiveTripsController(ISender sender) : ApiControllerBa
     {
         var result = await Sender.Send(new GetActiveTripDetailsQuery(tripId), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    [HttpGet("{tripId:long}/export")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> ExportSummary(
+        long tripId,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new ExportActiveTripSummaryQuery(tripId), cancellationToken);
+        return result.IsSuccess
+            ? File(result.Value.Content, result.Value.ContentType, result.Value.FileName)
+            : HandleFailure(result);
     }
 }

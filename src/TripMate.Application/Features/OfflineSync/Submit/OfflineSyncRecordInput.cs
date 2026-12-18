@@ -11,4 +11,6 @@ public sealed record OfflineSyncRecordInput(
     int? LocalVersion,
     long? ItemId,
     decimal? Latitude,
-    decimal? Longitude);
+    decimal? Longitude,
+    string? NoteText = null,
+    string? PhotoRef = null);

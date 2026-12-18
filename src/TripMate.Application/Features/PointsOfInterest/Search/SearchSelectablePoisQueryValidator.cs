@@ -11,15 +11,18 @@ public sealed class SearchSelectablePoisQueryValidator
     {
         RuleFor(query => query)
             .Must(HasCompleteLocationOrNone)
-            .WithMessage("Latitude, longitude, and radiusKm must be supplied together.");
+            .WithMessage("Latitude and longitude must be supplied together, and radiusKm needs both.");
         When(
-            query => query.Latitude.HasValue
-                && query.Longitude.HasValue
-                && query.RadiusKm.HasValue,
+            query => query.Latitude.HasValue && query.Longitude.HasValue,
             () =>
         {
             RuleFor(query => query.Latitude!.Value).InclusiveBetween(-90m, 90m);
             RuleFor(query => query.Longitude!.Value).InclusiveBetween(-180m, 180m);
+        });
+        When(
+            query => query.RadiusKm.HasValue,
+            () =>
+        {
             // Same bound as the planner, which narrows its POI pickers to this radius.
             RuleFor(query => query.RadiusKm!.Value)
                 .InclusiveBetween(SchedulingRequest.MinSearchRadiusKm, SchedulingRequest.MaxSearchRadiusKm);
@@ -29,7 +32,9 @@ public sealed class SearchSelectablePoisQueryValidator
         RuleFor(query => query.Query).MaximumLength(200);
     }
 
+    // A point without a radius ranks the nearest places first with no distance limit (the favorites tab and the
+    // mandatory-places search, UC-10 draft overflow 5.7); a radius needs a point.
     private static bool HasCompleteLocationOrNone(SearchSelectablePoisQuery query) =>
         query.Latitude.HasValue == query.Longitude.HasValue
-        && query.Latitude.HasValue == query.RadiusKm.HasValue;
+        && (query.Latitude.HasValue || !query.RadiusKm.HasValue);
 }

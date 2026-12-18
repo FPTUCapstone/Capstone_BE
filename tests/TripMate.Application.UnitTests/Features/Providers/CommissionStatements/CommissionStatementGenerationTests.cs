@@ -182,4 +182,37 @@ public sealed class CommissionStatementGenerationTests
         var statements = await context.ServiceCommissionStatements.ToListAsync();
         statements.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Generates_statement_and_queues_issued_notification_for_service_provider()
+    {
+        var (context, _, service) = SetupTestEnvironment();
+
+        var b1 = ServiceBooking.CreatePendingRequest(
+            travelerUserId: 501,
+            serviceId: service.Id,
+            startAtUtc: DateTimeOffset.Parse("2026-10-10T03:00:00Z"),
+            endAtUtc: null,
+            quantity: 2,
+            estimatedAmount: 100000m,
+            submittedAtUtc: DateTimeOffset.Parse("2026-10-09T03:00:00Z"));
+        b1.TryDecide(ServiceBooking.Confirmed, null, 100, DateTimeOffset.Parse("2026-10-09T04:00:00Z"));
+        b1.TryRecordOutcome(ServiceBooking.Completed, 100000m, 100, DateTimeOffset.Parse("2026-10-10T17:00:00Z"));
+
+        context.ServiceBookings.Add(b1);
+        await context.SaveChangesAsync();
+
+        var serviceHandler = new CommissionStatementService(context);
+        var summary = await serviceHandler.GenerateStatementsAsync("2026-10");
+
+        summary.GeneratedCount.Should().Be(1);
+        var statement = await context.ServiceCommissionStatements.SingleAsync(s => s.Period == "2026-10");
+        var notices = await context.Notifications
+            .Where(n => n.Type == CommissionStatementService.StatementIssuedNotificationType && n.RelatedEntityId == statement.Id)
+            .ToListAsync();
+
+        notices.Should().HaveCount(2);
+        notices.Should().OnlyContain(n => n.UserId == 100 && n.RelatedEntityType == nameof(ServiceCommissionStatement));
+        notices.Select(n => n.Channel).Should().BeEquivalentTo([NotificationChannel.InApp, NotificationChannel.Email]);
+    }
 }

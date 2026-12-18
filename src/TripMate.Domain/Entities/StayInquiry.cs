@@ -53,4 +53,15 @@ public sealed class StayInquiry : BaseEntity
         Reply = reply.Trim();
         return true;
     }
+
+    /// <summary>
+    /// TM-231 §12.5 E2: sending an offer answers the inquiry (<see cref="Sent"/> → <see cref="Replied"/>). A declined
+    /// inquiry cannot be offered on; a replied one stays replied.
+    /// </summary>
+    public bool TryMarkOffered()
+    {
+        if (Status == Declined) return false;
+        Status = Replied;
+        return true;
+    }
 }

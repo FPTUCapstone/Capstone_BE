@@ -383,7 +383,9 @@ public sealed class NavigationSessionsController(
                         record.LocalVersion,
                         record.ItemId,
                         record.Latitude,
-                        record.Longitude))
+                        record.Longitude,
+                        record.NoteText,
+                        record.PhotoRef))
                     .ToArray()),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);

@@ -299,4 +299,28 @@ public class ExplorePoisQueryValidatorTests
 
         _validator.Validate(query).IsValid.Should().BeTrue();
     }
+
+    // --- City and popular sort (TM-248) ---
+
+    [Fact]
+    public void Validate_WithPopularSort_HasNoErrors()
+    {
+        _validator.Validate(new ExplorePoisQuery { Sort = "popular" }).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Validate_WithCityAtMaxLength_HasNoErrors()
+    {
+        var query = new ExplorePoisQuery { City = new string('a', ExplorePoisQuery.CityMaxLength) };
+
+        _validator.Validate(query).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Validate_WithCityOverMaxLength_HasError()
+    {
+        var query = new ExplorePoisQuery { City = new string('a', ExplorePoisQuery.CityMaxLength + 1) };
+
+        _validator.Validate(query).Errors.Should().ContainSingle(error => error.PropertyName == nameof(ExplorePoisQuery.City));
+    }
 }

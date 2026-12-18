@@ -20,6 +20,7 @@ using TripMate.Application.Features.Authentication.PasswordReset;
 using TripMate.Application.Features.Bookings.Common;
 using TripMate.Application.Features.Bookings.DirectRefunds.Common;
 using TripMate.Application.Features.Bookings.DirectRefunds.Deadline;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 using TripMate.Application.Features.Bookings.Refunds;
 using TripMate.Application.Features.Complaints.PartialRefundProposals;
 using TripMate.Application.Features.Itineraries.Common;
@@ -231,6 +232,9 @@ public static class DependencyInjection
         services.AddScoped<IGroupLeaveLock, SqlServerGroupLeaveLock>();
         services.AddSingleton<IGroupInvitationCodeGenerator, RandomGroupInvitationCodeGenerator>();
         services.AddScoped<ISchedulingRequestLock, SqlServerSchedulingRequestLock>();
+        services.AddScoped<TripMate.Application.Features.Trips.Planning.TripPlanner>();
+        services.AddOptions<TripMate.Application.Features.Trips.Common.TripOptions>()
+            .Bind(configuration.GetSection(TripMate.Application.Features.Trips.Common.TripOptions.SectionName));
         services.AddScoped<ITripReviewContextReader, SqlServerTripReviewContextReader>();
         services.AddScoped<ITripReviewWriteLock, SqlServerTripReviewWriteLock>();
         services.AddSingleton<ITripReviewPersistenceErrorClassifier, SqlServerTripReviewPersistenceErrorClassifier>();
@@ -469,6 +473,11 @@ public static class DependencyInjection
         services.AddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IOptions<DirectRefundDeadlineOptions>>().Value);
         services.AddScoped<DirectRefundDeadlineProcessor>();
+        services.AddOptions<OverdueTransferLockOptions>()
+            .Bind(configuration.GetSection(OverdueTransferLockOptions.SectionName));
+        services.AddSingleton(serviceProvider =>
+            serviceProvider.GetRequiredService<IOptions<OverdueTransferLockOptions>>().Value);
+        services.AddScoped<OverdueRefundTransferLockProcessor>();
         services.AddHostedService<DirectRefundDeadlineBackgroundService>();
 
         // DAILY-PAYOUT-TRANSFER (SRS v11 UC-71 to UC-74): the simulated transfer gateway is the

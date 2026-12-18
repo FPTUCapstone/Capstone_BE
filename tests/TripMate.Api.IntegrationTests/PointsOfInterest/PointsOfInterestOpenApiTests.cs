@@ -58,7 +58,7 @@ public sealed class PointsOfInterestOpenApiTests
             .ToArray();
 
         parameterNames.Should().BeEquivalentTo(
-            ["query", "latitude", "longitude", "radiusKm", "page", "pageSize", "excludeFoodAndDrink", "excludeAccommodation"]);
+            ["query", "latitude", "longitude", "radiusKm", "page", "pageSize", "excludeFoodAndDrink", "excludeAccommodation", "favoritesOnly"]);
         operation.GetProperty("responses").TryGetProperty("200", out _).Should().BeTrue();
         operation.GetProperty("responses").TryGetProperty("401", out _).Should().BeTrue();
         operation.GetProperty("responses").TryGetProperty("403", out _).Should().BeTrue();
@@ -379,12 +379,15 @@ public sealed class PointsOfInterestOpenApiTests
         paramDict["pageSize"].GetProperty("default").GetInt32().Should().Be(20);
         AssertRange(paramDict["pageSize"], 1, 100);
 
-        // sort: default "name", enum: name, distance, rating
+        // sort: default "name", enum: name, distance, rating, popular
         paramDict["sort"].GetProperty("default").GetString().Should().Be("name");
         paramDict["sort"].GetProperty("enum")
             .EnumerateArray()
             .Select(v => v.GetString())
-            .Should().Equal("name", "distance", "rating");
+            .Should().Equal("name", "distance", "rating", "popular");
+
+        // city (TM-248): optional Explore filter area, trimmed to at most 100 characters
+        paramDict["city"].GetProperty("maxLength").GetInt32().Should().Be(100);
 
         // openNow: default false
         paramDict["openNow"].GetProperty("default").GetBoolean().Should().BeFalse();
@@ -422,7 +425,7 @@ public sealed class PointsOfInterestOpenApiTests
         // PagedPoiResponseDto
         var pagedSchema = schemas.GetProperty("PagedPoiResponseDto");
         RequiredPropertyNames(pagedSchema).Should().BeEquivalentTo(
-            ["page", "pageSize", "totalCount", "totalPages", "items"]);
+            ["page", "pageSize", "totalCount", "totalPages", "items", "hasPreferences", "personalizedCount"]);
 
         // PoiListItemDto
         var itemSchema = schemas.GetProperty("PoiListItemDto");

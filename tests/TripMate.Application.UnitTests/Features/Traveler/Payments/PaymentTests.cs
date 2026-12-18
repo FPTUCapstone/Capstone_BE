@@ -1637,4 +1637,34 @@ public sealed class PaymentTests
         return Convert.ToHexStringLower(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(raw)));
     }
 
+    [Fact]
+    public async Task PlatformCollectedLegacy_LateSuccessWebhookAfterExpiry_KeepsBookingExpiredAndCreatesSinglePendingRefund()
+    {
+        await using var db = CreateDbContext();
+        var (_, booking) = await SeedBookingAsync(db, BookingStatus.Expired, PaymentStatus.Unpaid,
+            paymentExpiresAtUtc: Now.AddMinutes(-10));
+        var tx = PaymentTransaction.Create(booking.Id, PaymentGateway.PayOS, booking.TotalAmount, 88891,
+            Now.AddMinutes(-25));
+        tx.MarkExpired("Booking payment hold expired.", Now.AddMinutes(-10));
+        db.PaymentTransactions.Add(tx);
+        await db.SaveChangesAsync();
+
+        var processor = new PaymentCompletionProcessor(db, new FixedClock(Now));
+        var first = await CompleteAsync(processor, tx.Id, PaymentTransactionStatus.Success, booking.TotalAmount);
+        var replay = await CompleteAsync(processor, tx.Id, PaymentTransactionStatus.Success, booking.TotalAmount);
+
+        first.IsSuccess.Should().BeTrue();
+        replay.IsSuccess.Should().BeTrue();
+
+        db.ClearTrackedEntities();
+        var storedBooking = (await db.Bookings.FindAsync(booking.Id))!;
+        storedBooking.Status.Should().Be(BookingStatus.Expired);
+
+        var refunds = await db.Refunds.Where(r => r.BookingId == booking.Id && r.TransactionId == tx.Id).ToListAsync();
+        refunds.Should().ContainSingle();
+        refunds[0].Status.Should().Be(RefundStatus.Pending);
+        refunds[0].InitiatedBy.Should().Be(RefundInitiator.System);
+        refunds[0].Amount.Should().Be(booking.TotalAmount);
+    }
+
 }

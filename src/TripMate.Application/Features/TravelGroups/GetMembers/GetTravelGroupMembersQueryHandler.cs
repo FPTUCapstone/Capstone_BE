@@ -49,7 +49,9 @@ public sealed class GetTravelGroupMembersQueryHandler(
             {
                 travelGroup.Id,
                 travelGroup.Name,
+                travelGroup.AvatarUrl,
                 travelGroup.ItineraryId,
+                travelGroup.TripId,
                 travelGroup.Status,
                 Members = travelGroup.GroupMembers
                     .Where(member => member.Status == GroupMemberStatus.Active)
@@ -99,6 +101,8 @@ public sealed class GetTravelGroupMembersQueryHandler(
                 travelGroup.Name,
                 travelGroup.ItineraryId,
                 members.Count,
-                members));
+                members,
+                travelGroup.AvatarUrl,
+                travelGroup.TripId));
     }
 }

@@ -40,7 +40,7 @@ public sealed class GetItineraryDetailEndpointTests
         var items = json.RootElement.GetProperty("items");
         items.GetArrayLength().Should().Be(3);
         items[0].GetProperty("isMandatory").GetBoolean().Should().BeTrue();
-        items[0].GetProperty("recommendationReason").GetString().Should().Be("Mandatory location");
+        items[0].GetProperty("recommendationReason").GetString().Should().Be("Điểm bạn đã chọn");
         items[0].GetProperty("friendlyExplanation").GetString()
             .Should().Be("Giải thích cho điểm bắt buộc.");
         items[0].GetProperty("latitude").GetDecimal().Should().Be(16.003300m);

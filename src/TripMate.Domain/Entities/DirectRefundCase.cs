@@ -135,12 +135,15 @@ public sealed class DirectRefundCase : BaseEntity
         UpdatedAtUtc = nowUtc.ToUniversalTime();
     }
 
-    /// <summary>Marks that TO has reported a transfer; moves to awaiting Traveler confirmation.</summary>
+    /// <summary>Marks that TO has reported a transfer; moves to awaiting Traveler confirmation.
+    /// A report made after the deadline keeps the case overdue (BR-217) even when the hourly sweep
+    /// has not flagged it yet.</summary>
     public void MarkTransferReported(DateTimeOffset nowUtc)
     {
         if (Status != StatusAwaitingTransfer)
             throw new InvalidOperationException("Transfer can only be reported when status is AwaitingTransfer.");
 
+        if (TransferDeadlineAtUtc < nowUtc) IsOverdueFlag = true;
         Status = StatusAwaitingTravelerConfirmation;
         UpdatedAtUtc = nowUtc.ToUniversalTime();
     }

@@ -24,7 +24,8 @@ public sealed record GetItinerarySuggestionsQuery(
 {
     public const string KindFood = "Food";
     public const string KindReplace = "Replace";
-    public static readonly string[] AllowedKinds = [KindFood, KindReplace];
+    public const string KindFill = "Fill";
+    public static readonly string[] AllowedKinds = [KindFood, KindReplace, KindFill];
 
     /// <summary>Nearest places scheduled per request; the best are returned.</summary>
     public const int CandidatesToEvaluate = 10;
@@ -32,11 +33,20 @@ public sealed record GetItinerarySuggestionsQuery(
     public const int MaxSuggestions = 5;
 }
 
+/// <summary>
+/// For <c>Fill</c> only: <see cref="TravelPace"/> is the traveler's pace, <see cref="PaceStopLimit"/> the places per day
+/// it allows and <see cref="PaceStopCount"/> the sightseeing places already planned (food stops do not count), so the
+/// client can say the day is already full for that pace before it offers more places.
+/// </summary>
 public sealed record ItinerarySuggestionsDto(
     long ItineraryId,
     string Kind,
     decimal SearchRadiusKm,
-    IReadOnlyList<ItinerarySuggestionDto> Items);
+    IReadOnlyList<ItinerarySuggestionDto> Items,
+    int? SpareMinutes = null,
+    string? TravelPace = null,
+    int? PaceStopCount = null,
+    int? PaceStopLimit = null);
 
 /// <summary>
 /// <see cref="FitsItinerary"/> is null when routing was unavailable and only straight-line distance is known.
@@ -63,7 +73,9 @@ public sealed record ItinerarySuggestionDto(
     long? UnfitPoiId,
     int? OverflowMinutes,
     decimal? OverflowVnd,
-    TripadvisorRating? Tripadvisor);
+    TripadvisorRating? Tripadvisor,
+    int? InsertIndex = null,
+    int? StayDurationMinutes = null);
 
 public static class SuggestionDistanceSources
 {

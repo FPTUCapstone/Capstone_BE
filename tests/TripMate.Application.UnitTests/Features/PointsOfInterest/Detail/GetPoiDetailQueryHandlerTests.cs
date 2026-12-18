@@ -52,6 +52,24 @@ public class GetPoiDetailQueryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ReportsWhetherThePoiDataHasBeenVerified()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var category = await SeedCategory(dbContext, "Historic");
+        var unverified = await SeedPoi(dbContext, category, "Unverified Sight", PointOfInterestStatus.Active);
+        var verified = await SeedPoi(dbContext, category, "Verified Sight", PointOfInterestStatus.Active);
+        verified.ConfigurePlanningMetadata(null, "https://example.test/poi", Now);
+        await dbContext.SaveChangesAsync();
+
+        var handler = CreateHandler(dbContext);
+        var unverifiedResult = await handler.Handle(new GetPoiDetailQuery(unverified.Id), CancellationToken.None);
+        var verifiedResult = await handler.Handle(new GetPoiDetailQuery(verified.Id), CancellationToken.None);
+
+        unverifiedResult.Value.IsVerified.Should().BeFalse();
+        verifiedResult.Value.IsVerified.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Handle_WithNonExistentPoi_ReturnsPoiNotFound()
     {
         await using var dbContext = TestDbContext.Create();

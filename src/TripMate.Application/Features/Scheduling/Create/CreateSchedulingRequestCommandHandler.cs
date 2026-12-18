@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using TripMate.Application.Common.Geo;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.RecommendationFeedback.Derived;
 using TripMate.Application.Features.Scheduling.Common;
@@ -21,6 +22,7 @@ using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.Diagnostics;
 using TripMate.Application.Features.Scheduling.Explanation;
 using TripMate.Application.Features.Scheduling.Personalization;
+using TripMate.Application.Features.Scheduling.Planning;
 using TripMate.Application.Features.Scheduling.Shadow;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
 using TripMate.Domain.Common;
@@ -49,6 +51,13 @@ public sealed class CreateSchedulingRequestCommandHandler(
     IItineraryExplanationQueue? explanationQueue = null)
     : IRequestHandler<CreateSchedulingRequestCommand, Result<SchedulingResponseDto>>
 {
+    /// <summary>What traveler-facing failures say; the preview answers with the same words and codes.</summary>
+    internal const string UnavailableEndPoiMessage = "The selected ending location is unavailable.";
+    internal const string UnavailableMandatoryPoiMessage = "A mandatory location is unavailable.";
+    internal const string UnsupportedPublicTransitMessage =
+        "Public transit routing is not available yet. Choose walking, motorbike, or car.";
+    internal const string RoutingUnavailableMessage = "The routing service is temporarily unavailable. Please try again.";
+
     private readonly SchedulingGenerationOptions _generationOptions =
         generationOptions ?? new SchedulingGenerationOptions();
     private readonly ItineraryExplanationExecutionOptions _explanationOptions =
@@ -210,7 +219,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                     cancellationToken.ThrowIfCancellationRequested();
                     return Result.Failure<SchedulingResponseDto>(
                         SchedulingErrorCodes.RoutingProviderUnavailable,
-                        "The routing service is temporarily unavailable. Please try again.");
+                        RoutingUnavailableMessage);
                 }
                 catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
                 {
@@ -379,7 +388,9 @@ public sealed class CreateSchedulingRequestCommandHandler(
                     JsonSerializer.Serialize(canonical.MandatoryPoiIds),
                     canonical.RestPreference,
                     now,
-                    canonical.StartLocationName);
+                    canonical.StartLocationName,
+                    canonical.AllowShorterVisits,
+                    canonical.LunchBreak);
                 dbContext.SchedulingRequests.Add(request);
             }
 
@@ -464,32 +475,40 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 snapshot.Hash,
                 preferenceTokens,
                 explanationMetadata,
-                "The selected ending location is unavailable.");
+                UnavailableEndPoiMessage);
         }
 
         var accommodationPoiIds = await PlanningPoiEligibility.AccommodationPoiIdsAsync(dbContext, cancellationToken);
-        if (canonical.MandatoryPoiIds.Any(accommodationPoiIds.Contains))
+        var activePoisById = activePois.ToDictionary(poi => poi.Id);
+        var blockedReasons = canonical.MandatoryPoiIds
+            .Select(id => PlanningPoiEligibility.ChosenPlaceBlockReason(
+                activePoisById.GetValueOrDefault(id),
+                accommodationPoiIds,
+                id))
+            .OfType<string>()
+            .ToArray();
+        if (blockedReasons.Contains(StopInfeasibilityReasons.Accommodation))
             return PreparedGeneration.Infeasible(snapshot.Hash, preferenceTokens, explanationMetadata,
                 "Cơ sở lưu trú chỉ có thể dùng làm điểm xuất phát.");
-
-        var selectablePois = activePois
-            .Where(PlanningPoiEligibility.IsPlanningReady)
-            .Where(poi => PlanningPoiEligibility.IsAutoSchedulable(poi, accommodationPoiIds) || canonical.MandatoryPoiIds.Contains(poi.Id))
-            .Where(poi => GeoDistance.EquirectangularKilometers(
-                canonical.ExplorationLatitude,
-                canonical.ExplorationLongitude,
-                poi.Latitude,
-                poi.Longitude) <= canonical.SearchRadiusKm)
-            .ToArray();
-        var selectableIds = selectablePois.Select(poi => poi.Id).ToHashSet();
-        if (canonical.MandatoryPoiIds.Any(id => !selectableIds.Contains(id)))
+        if (blockedReasons.Length > 0)
         {
             return PreparedGeneration.Infeasible(
                 snapshot.Hash,
                 preferenceTokens,
                 explanationMetadata,
-                "A mandatory location is unavailable or outside the selected area.");
+                UnavailableMandatoryPoiMessage);
         }
+
+        // The search radius only bounds what the system suggests; a place the traveler chose is never too far.
+        var selectablePois = activePois
+            .Where(PlanningPoiEligibility.IsPlanningReady)
+            .Where(poi => PlanningPoiEligibility.IsAutoSchedulable(poi, accommodationPoiIds) || canonical.MandatoryPoiIds.Contains(poi.Id))
+            .Where(poi => canonical.MandatoryPoiIds.Contains(poi.Id) || GeoDistance.EquirectangularKilometers(
+                canonical.ExplorationLatitude,
+                canonical.ExplorationLongitude,
+                poi.Latitude,
+                poi.Longitude) <= canonical.SearchRadiusKm)
+            .ToArray();
 
         if (selectablePois.Length == 0)
         {
@@ -507,7 +526,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 snapshot.Hash,
                 preferenceTokens,
                 explanationMetadata,
-                "Public transit routing is not available yet. Choose walking, motorbike, or car.");
+                UnsupportedPublicTransitMessage);
         }
 
         var mandatoryIds = canonical.MandatoryPoiIds.ToHashSet();
@@ -538,52 +557,67 @@ public sealed class CreateSchedulingRequestCommandHandler(
         var optionalRankingEntries = poolBoundSelectablePois
             .Where(poi => !mandatoryIds.Contains(poi.Id))
             .ToDictionary(poi => poi.Id, poi => GetRequiredRankingEntry(ranking, poi.Id));
+        // The admin's algorithm parameters apply to the whole run; the preview resolves them the same way.
+        var effective = await EffectiveSchedulingSettings.ResolveAsync(
+            dbContext,
+            _generationOptions,
+            routeDurationProvider,
+            canonical.TransportMode,
+            cancellationToken);
+        var effectiveGenerationOptions = effective.Options;
         long selectionStartedAt = Stopwatch.GetTimestamp();
         var matrixCandidates = SelectMatrixCandidates(
             poolBoundSelectablePois,
             canonical.MandatoryPoiIds,
             optionalRankingEntries,
             funnel,
-            canonical.TransportMode.ToString().ToLowerInvariant());
+            canonical.TransportMode.ToString().ToLowerInvariant(),
+            effectiveGenerationOptions.EffectiveMaxMatrixCandidates);
         funnel.RecordStageDuration(
             CandidatePoolFunnelDimensions.StageSelection,
             Stopwatch.GetElapsedTime(selectionStartedAt));
-        var end = endPoi is null
-            ? new RoutePoint(canonical.StartLatitude, canonical.StartLongitude)
-            : new RoutePoint(endPoi.Latitude, endPoi.Longitude, endPoi.Id);
         var inputsFactory = weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory());
         var lovedCategories = inputsFactory.DeriveLovedCategories(travelerProfile);
-        var input = new GenerationInput(
-            canonical.StartAtUtc,
+        var input = BuildInput(
+            canonical,
             timeZone,
-            new RoutePoint(canonical.StartLatitude, canonical.StartLongitude),
-            end,
-            canonical.AvailableMinutes,
-            canonical.TransportMode,
-            canonical.RestPreference,
-            canonical.BudgetVnd,
-            matrixCandidates.Select(poi => ToCandidate(
-                poi,
-                preferenceTokens,
-                mandatoryIds.Contains(poi.Id) ? null : optionalRankingEntries[poi.Id])).ToArray(),
-            canonical.MandatoryPoiIds,
+            endPoi,
+            inputsFactory.ApplyVisitDurations(
+                matrixCandidates.Select(poi => ToCandidate(
+                    poi,
+                    preferenceTokens,
+                    mandatoryIds.Contains(poi.Id) ? null : optionalRankingEntries[poi.Id])).ToArray(),
+                mandatoryIds,
+                travelerProfile),
             lovedCategories);
         long generationStartedAt = Stopwatch.GetTimestamp();
+        // One speed-adjusted, memoized routing serves the shortening, generation and the time-of-day refinement.
         var measuredRouteProvider = new MemoizingRouteDurationProvider(new FunnelMeasuringRouteDurationProvider(
-            routeDurationProvider,
+            effective.RouteDurationProvider,
             funnel));
 
         WeightedRequestInputs? weightedInputs = null;
-        if (_generationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
+        if (effectiveGenerationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
         {
             weightedInputs = inputsFactory.Create(input.Candidates, travelerProfile, input, ranking.OutcomeCategory);
         }
 
         Result<GeneratedItineraryPlan> plan;
+        var isOvertimeDraft = false;
         try
         {
-            plan = await new ItineraryGenerationService(measuredRouteProvider, _generationOptions)
-                .GenerateAsync(input, weightedInputs, cancellationToken);
+            var day = await DayPlanner.PlanAsync(
+                input,
+                canonical.AllowShorterVisits,
+                weightedInputs,
+                measuredRouteProvider,
+                effectiveGenerationOptions,
+                timeOfDayOptions ?? new TimeOfDayOptions(),
+                matrixCandidates,
+                cancellationToken);
+            plan = day.Plan;
+            input = day.Input;
+            isOvertimeDraft = day.IsOvertimeDraft;
         }
         catch (RouteDurationProviderException ex) when (
             canonical.TransportMode == TransportMode.PublicTransit
@@ -593,39 +627,32 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 snapshot.Hash,
                 preferenceTokens,
                 explanationMetadata,
-                "Public transit routing is not available yet. Choose walking, motorbike, or car.",
+                UnsupportedPublicTransitMessage,
                 ranking);
         }
-        if (plan.IsSuccess)
-        {
-            // REVIEW2 D10 option A: reorder for the time of day when the trip stays at most a few minutes longer.
-            plan = Result.Success(await new TimeOfDayRefiner(
-                    measuredRouteProvider,
-                    _generationOptions,
-                    timeOfDayOptions ?? new TimeOfDayOptions())
-                .RefineAsync(input, plan.Value, TimeOfDayTraitsFactory.From(matrixCandidates), cancellationToken));
 
-            if (_generationOptions.Csp.Mode == ObjectiveMode.Lexicographic
-                && _shadowOptions.Enabled
-                && ShouldSampleShadow(requestId, _shadowOptions.SampleRate)
-                && _shadowRunner is not null)
-            {
-                var routePoints = new List<RoutePoint> { input.Start };
-                routePoints.AddRange(input.Candidates.Select(candidate => candidate.Location));
-                routePoints.Add(input.End);
-                var routeMatrix = await measuredRouteProvider.GetMatrixAsync(
-                    routePoints,
-                    input.TransportMode,
-                    cancellationToken);
-                _shadowRunner.Enqueue(new ShadowWorkItem(
-                    requestId,
-                    input,
-                    routeMatrix,
-                    _generationOptions,
-                    travelerProfile,
-                    ranking.OutcomeCategory,
-                    plan.Value));
-            }
+        if (plan.IsSuccess
+            && !isOvertimeDraft
+            && effectiveGenerationOptions.Csp.Mode == ObjectiveMode.Lexicographic
+            && _shadowOptions.Enabled
+            && ShouldSampleShadow(requestId, _shadowOptions.SampleRate)
+            && _shadowRunner is not null)
+        {
+            var routePoints = new List<RoutePoint> { input.Start };
+            routePoints.AddRange(input.Candidates.Select(candidate => candidate.Location));
+            routePoints.Add(input.End);
+            var routeMatrix = await measuredRouteProvider.GetMatrixAsync(
+                routePoints,
+                input.TransportMode,
+                cancellationToken);
+            _shadowRunner.Enqueue(new ShadowWorkItem(
+                requestId,
+                input,
+                routeMatrix,
+                effectiveGenerationOptions,
+                travelerProfile,
+                ranking.OutcomeCategory,
+                plan.Value));
         }
 
         funnel.RecordStageDuration(
@@ -1216,12 +1243,13 @@ public sealed class CreateSchedulingRequestCommandHandler(
     private static Result<SchedulingResponseDto> Infeasible(string message) =>
         Result.Failure<SchedulingResponseDto>(SchedulingErrorCodes.ConstraintsInfeasible, message);
 
-    private IReadOnlyList<PointOfInterest> SelectMatrixCandidates(
+    private static IReadOnlyList<PointOfInterest> SelectMatrixCandidates(
         IReadOnlyCollection<PointOfInterest> selectablePois,
         IReadOnlyCollection<long> mandatoryPoiIds,
         IReadOnlyDictionary<long, PoiRankingSnapshotEntry> optionalRankingEntries,
         CandidatePoolFunnelDiagnostics funnel,
-        string transportMode)
+        string transportMode,
+        int maxMatrixCandidates)
     {
         var mandatoryIds = mandatoryPoiIds.ToHashSet();
         PointOfInterest[] mandatoryPois = selectablePois
@@ -1234,7 +1262,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
         MatrixCandidateSelection selection = MatrixCandidateSelector.Select(
             mandatoryPois.Select(poi => poi.Id).ToArray(),
             optionalCandidates,
-            _generationOptions.EffectiveMaxMatrixCandidates);
+            maxMatrixCandidates);
         funnel.SetMatrixSelection(
             selection.OptionalCapacity,
             selection.SelectedOptionalCount,
@@ -1244,6 +1272,32 @@ public sealed class CreateSchedulingRequestCommandHandler(
 
         return selection.OrderedPoiIds.Select(id => poisById[id]).ToArray();
     }
+
+    /// <summary>
+    /// The input of a run: where the trip starts and ends, its window, how it travels, rests and spends. The preview
+    /// builds the same input from the chosen places alone, so what it says is what creation does.
+    /// </summary>
+    internal static GenerationInput BuildInput(
+        CanonicalSchedulingRequest canonical,
+        TimeZoneInfo timeZone,
+        PointOfInterest? endPoi,
+        IReadOnlyCollection<GenerationCandidate> candidates,
+        IReadOnlySet<string>? lovedCategories) =>
+        new(
+            canonical.StartAtUtc,
+            timeZone,
+            new RoutePoint(canonical.StartLatitude, canonical.StartLongitude),
+            endPoi is null
+                ? new RoutePoint(canonical.StartLatitude, canonical.StartLongitude)
+                : new RoutePoint(endPoi.Latitude, endPoi.Longitude, endPoi.Id),
+            canonical.AvailableMinutes,
+            canonical.TransportMode,
+            canonical.RestPreference,
+            canonical.BudgetVnd,
+            candidates,
+            canonical.MandatoryPoiIds,
+            lovedCategories,
+            canonical.LunchBreak);
 
     internal static GenerationCandidate ToCandidate(
         PointOfInterest poi,
@@ -1308,7 +1362,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 item.EstimatedCost,
                 item.IsMandatory,
                 // The same wording as the saved itinerary (GeneratedItineraryItemMapper).
-                RestStopReasons.ForTraveler(item.Kind, item.RecommendationReason),
+                StopReasons.ForTraveler(item.Kind, item.RecommendationReason),
                 explanations is not null
                     ? explanations[item.SequenceNo]
                     : null,
@@ -1346,7 +1400,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 item.TravelDurationToNextMinutes,
                 item.EstimatedCost,
                 item.IsMandatory,
-                item.RecommendationReason,
+                StopReasons.ForTraveler(item.Kind, item.RecommendationReason),
                 item.FriendlyExplanation,
                 CostKindPolicy.FromCategory(item.PointOfInterest?.Category?.Name),
                 item.TravelDistanceToNextMeters,
@@ -1380,10 +1434,19 @@ public sealed class CreateSchedulingRequestCommandHandler(
         {
             payload = $"{payload}|startName={command.StartLocationName}";
         }
+        // Appended only when on, so a client that never sends them keeps the hash it had before.
+        if (command.AllowShorterVisits)
+        {
+            payload = $"{payload}|shorterVisits";
+        }
+        if (command.LunchBreak)
+        {
+            payload = $"{payload}|lunchBreak";
+        }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
     }
 
-    private sealed record CanonicalSchedulingRequest(
+    internal sealed record CanonicalSchedulingRequest(
         long TravelerUserId,
         Guid IdempotencyKey,
         DateTimeOffset StartAtUtc,
@@ -1400,7 +1463,9 @@ public sealed class CreateSchedulingRequestCommandHandler(
         decimal? BudgetVnd,
         IReadOnlyList<long> MandatoryPoiIds,
         RestPreference RestPreference,
-        string? StartLocationName)
+        string? StartLocationName,
+        bool AllowShorterVisits,
+        bool LunchBreak)
     {
         public static CanonicalSchedulingRequest From(CreateSchedulingRequestCommand command) =>
             new(
@@ -1420,7 +1485,9 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 command.BudgetVnd is decimal budget ? NormalizeDecimal(budget, 2) : null,
                 (command.MandatoryPoiIds ?? []).Order().ToArray(),
                 command.RestPreference,
-                NormalizeOptionalName(command.StartLocationName));
+                NormalizeOptionalName(command.StartLocationName),
+                command.AllowShorterVisits,
+                command.LunchBreak);
 
         private static string? NormalizeOptionalName(string? value)
         {
@@ -1590,4 +1657,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
             new(FinalizeDecisionKind.LostOwnership, null, outcome, null);
     }
 
+    /// <summary>Kept for callers of the scaling; it lives in <see cref="EffectiveSchedulingSettings"/>.</summary>
+    internal static RouteDurationMatrix ScaleDurations(RouteDurationMatrix matrix, double factor) =>
+        EffectiveSchedulingSettings.ScaleDurations(matrix, factor);
 }

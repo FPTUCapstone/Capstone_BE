@@ -1,0 +1,45 @@
+name: Migration gate
+
+# TM-250: a PR that changes database/migrations/*.sql must carry the `migration-coordinated` label.
+# The BE auto-deploys when a PR is merged into develop, but db-migrate can only run from develop, so the
+# merge has to be coordinated with the azure-db approver. See CONTRIBUTING.md, "Database migrations".
+#
+# Advisory by default: repository admins decide whether to make this check required in branch protection.
+# It re-runs when the label is added or removed, so adding the label turns the check green.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    branches:
+      - develop
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Self-test the gate script
+        run: bash database/tests/check-migration-gate.test.sh
+
+      - name: Require the migration-coordinated label for schema changes
+        env:
+          # Passed through the environment only; never interpolated into the shell command.
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --name-only --diff-filter=AMR "$BASE_SHA...$HEAD_SHA" -- database/migrations \
+            | bash database/check-migration-gate.sh

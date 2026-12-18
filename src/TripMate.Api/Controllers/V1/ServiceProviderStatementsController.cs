@@ -73,7 +73,8 @@ public sealed class ServiceProviderStatementsController(
         var command = new ReportCommissionPaymentCommand(
             StatementId: id,
             CurrentUserId: currentUserService.UserId.Value,
-            BankTransferReference: body.BankTransferReference);
+            BankTransferReference: body.BankTransferReference,
+            IdempotencyKey: idempotencyKey);
 
         var result = await reportHandler.HandleAsync(command, cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : RequestFailure(result);

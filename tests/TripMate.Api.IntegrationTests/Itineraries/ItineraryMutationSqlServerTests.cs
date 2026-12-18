@@ -102,20 +102,23 @@ public sealed class ItineraryMutationSqlServerTests
 
         result.IsSuccess.Should().BeTrue();
         await using var verification = database.CreateDbContext();
+        // Removing the seeded second stop frees time, so "New" places may be added around the traveler's stops.
         var items = await verification.ItineraryItems
-            .Where(item => item.ItineraryId == result.Value.ItineraryId)
+            .Where(item => item.ItineraryId == result.Value.ItineraryId && !item.AddedByFill)
             .OrderBy(item => item.SequenceNo)
             .ToListAsync();
         items.Select(item => item.PointOfInterestId).Should().Equal(seed.FirstPoiId, newPoiId);
+        items[1].SequenceNo.Should().Be(items[0].SequenceNo + 1);
         items[0].TransportModeToNext.Should().Be(TransportMode.Walking);
         items[0].TravelDistanceToNextMeters.Should().Be(FixedRouteDurationProvider.Meters);
         items[1].TravelDistanceToNextMeters.Should().BeNull();
-        result.Value.Items.ElementAt(1).TransportModeFromPrevious.Should().Be(TransportMode.Walking);
+        result.Value.Items.Single(item => item.PoiId == newPoiId)
+            .TransportModeFromPrevious.Should().Be(TransportMode.Walking);
     }
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
-    public async Task Adjust_WithAStopOutsideTheArea_ReturnsTheStopAndReasonWithoutSaving()
+    public async Task Adjust_WithAStopOutsideTheArea_SavesItWhenItFits()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();
         var seed = await SeedAsync(database);
@@ -127,11 +130,14 @@ public sealed class ItineraryMutationSqlServerTests
             Guid.NewGuid(),
             [new ItineraryStop(seed.FirstPoiId), new ItineraryStop(farPoiId)]);
 
-        result.ErrorCode.Should().Be(ItineraryErrorCodes.StopInfeasible);
-        result.ErrorMetadata["poiId"].Should().Be(farPoiId);
-        result.ErrorMetadata["reason"].Should().Be(StopInfeasibilityReasons.OutsideRadius);
+        result.IsSuccess.Should().BeTrue();
         await using var verification = database.CreateDbContext();
-        (await verification.Itineraries.CountAsync()).Should().Be(1);
+        var poiIds = await verification.ItineraryItems
+            .Where(item => item.ItineraryId == result.Value.ItineraryId && !item.AddedByFill)
+            .OrderBy(item => item.SequenceNo)
+            .Select(item => item.PointOfInterestId)
+            .ToListAsync();
+        poiIds.Should().Equal(seed.FirstPoiId, farPoiId);
     }
 
     [SqlServerFact]
@@ -620,6 +626,9 @@ public sealed class ItineraryMutationSqlServerTests
             await barrier.WaitAsync(mutationResourceId, cancellationToken);
             await _inner.AcquireAsync(mutationResourceId, cancellationToken);
         }
+
+        public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) =>
+            _inner.AcquireTripAsync(tripId, cancellationToken);
     }
 
     private sealed class FixedDateTimeProvider : IDateTimeProvider

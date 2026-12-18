@@ -9,6 +9,13 @@ namespace TripMate.Application.UnitTests.Features.Scheduling.Personalization;
 public sealed class PersonalizationFeatureBuilderTests
 {
     [Fact]
+    public void Build_SetsNotableOnlyForAPlaceTaggedNotable()
+    {
+        Build([], "Culture", ["Lịch sử", "Nổi bật"]).Notable.Should().Be(1m);
+        Build([], "Culture", ["Lịch sử"]).Notable.Should().Be(0m);
+    }
+
+    [Fact]
     public void Build_VietnamesePoiTagsMatchEnglishInterestsWithoutDoubleCountingAliases()
     {
         var result = Build(["history", "photography"], "Museum",
@@ -344,7 +351,9 @@ public sealed class PersonalizationFeatureBuilderTests
             nameof(PersonalizationPoiFeatures.CategoryAffinity),
             nameof(PersonalizationPoiFeatures.TagAffinity),
             nameof(PersonalizationPoiFeatures.ScenicQuality),
-            nameof(PersonalizationPoiFeatures.PhotoQuality));
+            nameof(PersonalizationPoiFeatures.PhotoQuality),
+            // UC-10 phase 2 (B1): the notable feature, approved in the spec; it is a blend weight, not a sixth base weight.
+            nameof(PersonalizationPoiFeatures.Notable));
     }
 
     [Theory]

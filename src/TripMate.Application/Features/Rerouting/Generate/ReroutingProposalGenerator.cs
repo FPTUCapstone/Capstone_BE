@@ -60,6 +60,17 @@ internal sealed class ReroutingProposalGenerator(
                 return false;
             }
 
+            // UC-10 multi-day: only the owner changes a trip, so a companion gets the alert without a proposal.
+            if (await dbContext.Itineraries.AnyAsync(
+                    itinerary => itinerary.Id == incident.Session.ItineraryId
+                        && itinerary.SchedulingRequest != null
+                        && itinerary.SchedulingRequest.TripId != null
+                        && itinerary.SchedulingRequest.TravelerUserId != incident.Session.TravelerUserId,
+                    cancellationToken))
+            {
+                return false;
+            }
+
             if (await dbContext.ReroutingEvents.AnyAsync(proposal => proposal.IncidentId == incidentId, cancellationToken))
             {
                 return false;

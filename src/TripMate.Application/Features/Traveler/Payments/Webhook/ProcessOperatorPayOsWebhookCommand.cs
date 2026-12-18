@@ -195,7 +195,8 @@ public sealed class ProcessOperatorPayOsWebhookCommandHandler(
                 payload.Data.OrderCode,
                 attempt.AmountVnd,
                 attempt.PaymentLinkId,
-                payload.Data.Reference ?? attempt.PaymentLinkId,
+                // An empty bank reference would be refused by the attempt; the payment link is the stable fallback.
+                string.IsNullOrWhiteSpace(payload.Data.Reference) ? attempt.PaymentLinkId : payload.Data.Reference.Trim(),
                 ParsePaymentTime(payload.Data.TransactionDateTime) ?? receivedAtUtc),
             cancellationToken);
         return completion.Status is ServicePaymentCompletionStatus.Applied or ServicePaymentCompletionStatus.Replayed

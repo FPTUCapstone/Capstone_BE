@@ -30,8 +30,14 @@ public class TravelGroup : BaseEntity
         long itineraryId,
         long hostUserId,
         string name,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        long? tripId)
     {
+        if (tripId is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(tripId));
+        }
+
         if (itineraryId <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(itineraryId));
@@ -54,6 +60,7 @@ public class TravelGroup : BaseEntity
         }
 
         ItineraryId = itineraryId;
+        TripId = tripId;
         HostUserId = hostUserId;
         Name = normalizedName;
         CreatedAtUtc = createdAtUtc;
@@ -92,12 +99,14 @@ public class TravelGroup : BaseEntity
         Status = TravelGroupStatus.Active;
     }
 
+    /// <param name="tripId">The multi-day trip the itinerary is a day of; the group then covers every day.</param>
     public static TravelGroup Create(
         long itineraryId,
         long hostUserId,
         string name,
-        DateTimeOffset createdAtUtc) =>
-        new(itineraryId, hostUserId, name, createdAtUtc);
+        DateTimeOffset createdAtUtc,
+        long? tripId = null) =>
+        new(itineraryId, hostUserId, name, createdAtUtc, tripId);
 
     /// <summary>
     /// Creates a travel group bound by navigation property to an itinerary created in the same transaction.
@@ -111,6 +120,8 @@ public class TravelGroup : BaseEntity
 
     public long ItineraryId { get; private set; }
 
+    public long? TripId { get; private set; }
+
     public Itinerary Itinerary { get; private set; } = null!;
 
     public long HostUserId { get; private set; }
@@ -118,6 +129,8 @@ public class TravelGroup : BaseEntity
     public User HostUser { get; private set; } = null!;
 
     public string Name { get; private set; } = string.Empty;
+
+    public string? AvatarUrl { get; private set; }
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
@@ -144,6 +157,28 @@ public class TravelGroup : BaseEntity
         }
 
         Name = normalizedName;
+    }
+
+    public void SetAvatarUrl(string? avatarUrl)
+    {
+        if (Status != TravelGroupStatus.Active || ClosedAtUtc is not null)
+        {
+            throw new InvalidOperationException("Only an active travel group can update its avatar.");
+        }
+
+        if (string.IsNullOrWhiteSpace(avatarUrl))
+        {
+            AvatarUrl = null;
+            return;
+        }
+
+        var normalized = avatarUrl.Trim();
+        if (normalized.Length > 500)
+        {
+            throw new ArgumentException("A travel group avatar URL cannot exceed 500 characters.", nameof(avatarUrl));
+        }
+
+        AvatarUrl = normalized;
     }
 
     public void Close(DateTimeOffset closedAtUtc)

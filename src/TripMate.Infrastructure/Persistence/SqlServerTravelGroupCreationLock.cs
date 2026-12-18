@@ -11,13 +11,17 @@ namespace TripMate.Infrastructure.Persistence;
 public sealed class SqlServerTravelGroupCreationLock(ApplicationDbContext dbContext)
     : ITravelGroupCreationLock
 {
-    public async Task AcquireAsync(
+    public Task AcquireAsync(
         long travelerUserId,
         Guid idempotencyKey,
-        CancellationToken cancellationToken)
-    {
-        var resource = $"TripMate:TravelGroupCreation:{travelerUserId}:{idempotencyKey:N}";
+        CancellationToken cancellationToken) =>
+        LockAsync($"TripMate:TravelGroupCreation:{travelerUserId}:{idempotencyKey:N}", cancellationToken);
 
+    public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) =>
+        LockAsync($"TripMate:TravelGroupTrip:{tripId}", cancellationToken);
+
+    private async Task LockAsync(string resource, CancellationToken cancellationToken)
+    {
         await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
             DECLARE @lockResult INT;
             EXEC @lockResult = sys.sp_getapplock

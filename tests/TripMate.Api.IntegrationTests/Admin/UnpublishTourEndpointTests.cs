@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 using TripMate.Api.IntegrationTests.Infrastructure;
 using TripMate.Application.Features.Operator.Tours.Common;
+using TripMate.Application.Features.PointsOfInterest.Detail;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -200,6 +201,20 @@ public sealed class UnpublishTourEndpointTests
         }
     }
 
+    [Fact]
+    public async Task PoiRelated_ReturnsOnlyPublicToursAtThisStop()
+    {
+        await using var factory = new TripMateApiFactory();
+        var visible = await SeedTourAsync(factory, TourStatus.Published, true, false);
+        await SeedTourAsync(factory, TourStatus.Approved, true, true);
+        await SeedTourAsync(factory, TourStatus.Draft, false, false);
+        var id = await factory.WithDbContextAsync(db =>
+            db.PointsOfInterest.Where(p => p.Name == "Ancient Town").Select(p => p.Id).SingleAsync());
+        using var client = factory.CreateClient();
+        var result = await client.GetFromJsonAsync<PoiRelatedDto>($"/api/v1/pois/{id}/related");
+        result!.Tours.Single().Id.Should().Be(visible);
+    }
+
     private static Task<long> SeedTourAsync(
         TripMateApiFactory factory,
         TourStatus desiredStatus,
@@ -248,7 +263,7 @@ public sealed class UnpublishTourEndpointTests
             }
 
             var destinationEntry = await db.Destinations.FirstAsync();
-            var policyEntry = await db.CancellationPolicyTemplates.FirstAsync();
+            var policyEntry = await db.CancellationPolicyTemplates.Include(p => p.Rules).FirstAsync();
             var poiEntry = await db.PointsOfInterest.FirstAsync();
 
             var tour = Tour.CreateDraft(

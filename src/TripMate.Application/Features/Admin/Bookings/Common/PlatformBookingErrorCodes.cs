@@ -4,6 +4,7 @@ namespace TripMate.Application.Features.Admin.Bookings.Common;
 public static class PlatformBookingErrorCodes
 {
     public const string Forbidden = "platform_booking.forbidden";
+    public const string NotFound = "platform_booking.not_found";
     public const string InvalidFilter = "platform_booking.invalid_filter";
     public const string InvalidDateRange = "platform_booking.invalid_date_range";
     public const string InvalidDateRangeMessage =

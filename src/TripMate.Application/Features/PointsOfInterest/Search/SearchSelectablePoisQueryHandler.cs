@@ -10,9 +10,13 @@ using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
+
 namespace TripMate.Application.Features.PointsOfInterest.Search;
 
-public sealed class SearchSelectablePoisQueryHandler(IApplicationDbContext dbContext)
+// currentUserService is optional so callers that never ask for favorites can build the handler directly.
+public sealed class SearchSelectablePoisQueryHandler(
+    IApplicationDbContext dbContext,
+    ICurrentUserService? currentUserService = null)
     : IRequestHandler<SearchSelectablePoisQuery, Result<SelectablePoiSearchResult>>
 {
     public async Task<Result<SelectablePoiSearchResult>> Handle(
@@ -20,13 +24,27 @@ public sealed class SearchSelectablePoisQueryHandler(IApplicationDbContext dbCon
         CancellationToken cancellationToken)
     {
         var normalizedQuery = request.Query?.Trim();
-        var hasLocation = request.Latitude.HasValue;
         DistanceCalculation? distance = null;
-        IQueryable<PointOfInterest> eligiblePois = dbContext.PointsOfInterest
+        IQueryable<PointOfInterest> activePois = dbContext.PointsOfInterest
             .AsNoTracking()
+            .Where(poi => poi.Status == PointOfInterestStatus.Active);
+        if (request.FavoritesOnly)
+        {
+            var travelerUserId = currentUserService?.UserId;
+            if (!travelerUserId.HasValue)
+            {
+                return Result.Success(new SelectablePoiSearchResult([], request.Page, request.PageSize, 0, 0));
+            }
+
+            var favoritePoiIds = dbContext.PoiFavorites.AsNoTracking()
+                .Where(favorite => favorite.TravelerUserId == travelerUserId.Value)
+                .Select(favorite => favorite.PointOfInterestId);
+            activePois = activePois.Where(poi => favoritePoiIds.Contains(poi.Id));
+        }
+
+        IQueryable<PointOfInterest> eligiblePois = activePois
             .Where(poi =>
-                poi.Status == PointOfInterestStatus.Active
-                && poi.OpeningHours.Any()
+                poi.OpeningHours.Any()
                 && poi.SourceUrl != null
                 && poi.VerifiedAtUtc != null);
 
@@ -44,18 +62,30 @@ public sealed class SearchSelectablePoisQueryHandler(IApplicationDbContext dbCon
             eligiblePois = eligiblePois.Where(poi => !foodAliases.Contains(poi.Category.Name.Trim().ToLower()));
         }
 
+        // Hearted places the planner cannot use (a stay or restaurant the caller excluded, missing hours or
+        // verification), so the client can say why they are missing. The name query is left out: it narrows
+        // the list, it does not hide places.
+        int? hiddenFavoriteCount = request.FavoritesOnly
+            ? await activePois.CountAsync(cancellationToken) - await eligiblePois.CountAsync(cancellationToken)
+            : null;
+
         if (!string.IsNullOrEmpty(normalizedQuery))
         {
             eligiblePois = eligiblePois.Where(poi => poi.Name.Contains(normalizedQuery));
         }
 
-        if (hasLocation)
+        if (request.Latitude.HasValue && request.Longitude.HasValue && !request.RadiusKm.HasValue)
         {
-            var bounds = LocationBounds.From(request.Latitude!.Value, request.Longitude!.Value, request.RadiusKm!.Value);
+            // Favorites tab: rank by distance with no radius limit.
+            distance = DistanceCalculation.Create(request.Latitude.Value, request.Longitude.Value, 0);
+        }
+
+        if (request.Latitude.HasValue && request.Longitude.HasValue && request.RadiusKm.HasValue)
+        {
+            var bounds = LocationBounds.From(request.Latitude.Value, request.Longitude.Value, request.RadiusKm.Value);
             distance = DistanceCalculation.Create(
                 request.Latitude.Value,
-                request.Longitude!.Value,
-                bounds,
+                request.Longitude.Value,
                 request.RadiusKm.Value);
             eligiblePois = eligiblePois.Where(poi =>
                 poi.Latitude >= bounds.MinimumLatitude
@@ -87,6 +117,12 @@ public sealed class SearchSelectablePoisQueryHandler(IApplicationDbContext dbCon
         {
             orderedPois = eligiblePois.OrderBy(poi => poi.Name).ThenBy(poi => poi.Id);
         }
+        // Compute today's day-of-week in Vietnam time (0=Sunday … 6=Saturday).
+        var vietnamZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+        var todayVietnam = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTime.UtcNow, vietnamZone).Date);
+        var todayDow = (byte)todayVietnam.DayOfWeek;
+
+        // Project only the columns we need; loading full entities would SELECT unmapped columns.
         var items = offset > int.MaxValue
             ? Array.Empty<SelectablePoiDto>()
             : await orderedPois
@@ -102,14 +138,27 @@ public sealed class SearchSelectablePoisQueryHandler(IApplicationDbContext dbCon
                     poi.AverageVisitDurationMinutes,
                     poi.EstimatedVisitCost,
                     true,
-                    poi.HasShelter))
+                    poi.HasShelter,
+                    poi.OpeningHours
+                        .Where(h => h.DayOfWeek == todayDow && !h.IsClosed)
+                        .Select(h => h.OpenTime)
+                        .FirstOrDefault(),
+                    poi.OpeningHours
+                        .Where(h => h.DayOfWeek == todayDow && !h.IsClosed)
+                        .Select(h => h.CloseTime)
+                        .FirstOrDefault(),
+                    poi.OpeningHours
+                        .Where(h => h.DayOfWeek == todayDow)
+                        .Select(h => (bool?)h.IsClosed)
+                        .FirstOrDefault()))
                 .ToArrayAsync(cancellationToken);
 
         return Result.Success(new SelectablePoiSearchResult(
             items,
             request.Page,
             request.PageSize,
-            totalCount));
+            totalCount,
+            hiddenFavoriteCount));
     }
 
     // Distance terms are doubles: as decimals, EF Core types these parameters like the
@@ -125,7 +174,6 @@ public sealed class SearchSelectablePoisQueryHandler(IApplicationDbContext dbCon
         public static DistanceCalculation Create(
             decimal latitude,
             decimal longitude,
-            LocationBounds bounds,
             int radiusKm)
         {
             var longitudeKilometersPerDegree = GeoDistance.LongitudeKilometersPerDegree(latitude);

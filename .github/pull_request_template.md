@@ -17,6 +17,9 @@
 - [ ] `dotnet build`
 - [ ] `dotnet test`
 - [ ] Migration added and applied locally (or not applicable)
+- [ ] If this PR adds or changes `database/migrations/*.sql`: it is backward compatible, the `azure-db`
+      approver is told, `db-migrate` will be dispatched on `develop` right after the merge, and the PR has the
+      `migration-coordinated` label (see CONTRIBUTING.md, "Database migrations")
 - [ ] Manual endpoint checks via Swagger/HTTP client (or not applicable)
 
 **Checklist**

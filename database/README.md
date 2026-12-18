@@ -416,3 +416,13 @@ a fresh database gets it through the migration loop.
 `migrations/rollback/20261208_tm231_unified_service_booking.sql` restores the
 previous shape and refuses (51231) while any offer, payment attempt, new-status
 booking or non-legacy payment data exists.
+
+`migrations/20261209_tm231_service_operation_types.sql` (slice D) widens the CHECK
+`CK_ServiceProviderRequestOperations_Type` to `Decision`, `Outcome`, `Cancel`,
+`Refund`, so provider cancellations and refund confirmations are stored in the
+idempotency journal. It is idempotent and needs no data change; the TM-225
+migration now declares the same four values, so a `REAPPLY_CHANGED` of it keeps
+them. `migrations/rollback/20261209_tm231_service_operation_types.sql` refuses
+(51233) while a `Cancel` or `Refund` operation exists.
+
+`migrations/20261210_tm231_retire_deposit_policy.sql` retires the percentage deposit: services still on `Deposit` go back to `PayAtVenue` with no percent, so no new Deposit request can be made. It is a forward-only, idempotent data change (no rollback: the old percentages are not kept). Bookings keep their policy snapshot and the CHECK constraints are untouched, so a Deposit booking already in flight is still read and finished.

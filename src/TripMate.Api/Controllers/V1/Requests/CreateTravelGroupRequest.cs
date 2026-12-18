@@ -9,4 +9,5 @@ namespace TripMate.Api.Controllers.V1.Requests;
  */
 public record CreateTravelGroupRequest(
     long ItineraryId,
-    string GroupName);
+    string GroupName,
+    long[]? MemberUserIds = null);

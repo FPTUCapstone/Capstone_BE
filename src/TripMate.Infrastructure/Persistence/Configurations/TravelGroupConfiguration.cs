@@ -20,8 +20,10 @@ public class TravelGroupConfiguration : IEntityTypeConfiguration<TravelGroup>
         builder.Property(g => g.Id).HasColumnName("group_id").ValueGeneratedOnAdd();
 
         builder.Property(g => g.ItineraryId).HasColumnName("itinerary_id").IsRequired();
+        builder.Property(g => g.TripId).HasColumnName("trip_id");
         builder.Property(g => g.HostUserId).HasColumnName("host_user_id").IsRequired();
         builder.Property(g => g.Name).HasColumnName("name").HasMaxLength(150).IsRequired(false);
+        builder.Property(g => g.AvatarUrl).HasColumnName("avatar_url").HasMaxLength(500).IsRequired(false);
         builder.Property(g => g.CreatedAtUtc).HasColumnName("created_at").AsUtcDateTime2().IsRequired();
         builder.Property(g => g.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(10).IsRequired();
         builder.Property(g => g.ClosedAtUtc).HasColumnName("closed_at").AsUtcDateTime2();

@@ -82,3 +82,24 @@ dotnet test
 
 A PR must be reviewable and must not be merged until required checks pass and review feedback
 is resolved.
+
+### Database migrations
+
+`develop` and `main` share one Azure SQL database. The BE deploys to Railway **as soon as a PR is merged**,
+but the `db-migrate` workflow is manual and can only run from `develop`. A migration therefore cannot be
+applied before its PR is merged, and unless the merge is coordinated the new code reaches production
+before the schema change (TM-248, 10/12/2026: about 31 minutes of HTTP 500 on itinerary detail,
+`pre-trip-check` and itinerary generation; CI was green because tests build a fresh database).
+
+A PR that adds, changes or renames a file under `database/migrations/*.sql` (not `rollback/`) must carry
+the **`migration-coordinated`** label. The `Migration gate` check fails until it does. Add the label only
+after you have confirmed all of the following:
+
+1. **Additive / backward compatible.** The previous release still works on the new schema (new nullable
+   column, new table, new index). A destructive change, such as dropping a column the old code reads, needs
+   the reverse order: ask the maintainers before merging.
+2. **The `azure-db` approver knows the merge is coming**, so the approval does not wait.
+3. **You dispatch `db-migrate` on `develop` right after the merge**: first `dry_run=true`, then the real run.
+   Do not leave the schema change for later.
+
+The check is advisory unless a repository admin makes it required in branch protection.

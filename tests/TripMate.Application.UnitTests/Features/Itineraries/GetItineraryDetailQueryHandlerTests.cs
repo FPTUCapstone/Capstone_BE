@@ -216,6 +216,34 @@ public sealed class GetItineraryDetailQueryHandlerTests
         response.Items.Single().Address.Should().Be("02 2 Tháng 9, Hải Châu");
     }
 
+    // UC-10 phase 2 (AC-A2.4): "shortened" compares the stay with the catalog duration (60 here), never with the
+    // paced one, and a stay the traveler typed is never reported as shortened.
+    [Theory]
+    [InlineData(70, false, false)]
+    [InlineData(65, false, false)]
+    [InlineData(60, false, false)]
+    [InlineData(55, false, true)]
+    [InlineData(45, true, false)]
+    public async Task ToResponse_IsDurationCompressed_UsesTheCatalogDuration(int stayMinutes, bool custom, bool expectedCompressed)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var museum = PointOfInterest.Create(
+            PoiCategory.Create("Museum", null), "Cham Museum", 16.06m, 108.22m, 1, StartAtUtc, averageVisitDurationMinutes: 60);
+        dbContext.PointsOfInterest.Add(museum);
+        await dbContext.SaveChangesAsync();
+        var itinerary = Itinerary.CreateManual(1, "Paced", Itinerary.ActiveStatus, StartAtUtc);
+        var item = ItineraryItem.CreateVisit(
+            1, museum.Id, StartAtUtc, StartAtUtc.AddMinutes(stayMinutes), false, 60000m, null);
+        item.MarkOrigin(isStayCustom: custom, addedByFill: false);
+        itinerary.AddItem(item);
+        dbContext.Itineraries.Add(itinerary);
+        await dbContext.SaveChangesAsync();
+
+        var response = GetItineraryDetailQueryHandler.ToResponse(itinerary, true, 1);
+
+        response.Items.Single().IsDurationCompressed.Should().Be(expectedCompressed);
+    }
+
     private static SchedulingRequest CreateRequest(
         TransportMode transportMode,
         long? endPoiId,
@@ -285,5 +313,32 @@ public sealed class GetItineraryDetailQueryHandlerTests
         var response = GetItineraryDetailQueryHandler.ToResponse(itinerary, true, 1);
 
         response.Items.Single().IsDurationCompressed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task LoadThumbnailsAsync_ReturnsFirstPhotoBySortOrderAndNullWhenMissing()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var cat = PoiCategory.Create("Nature", null);
+        var withPhotos = PointOfInterest.Create(cat, "APEC Park", 16.058m, 108.223m, 1, StartAtUtc);
+        var withoutPhotos = PointOfInterest.Create(cat, "Dragon Bridge", 16.061m, 108.230m, 1, StartAtUtc);
+        dbContext.PointsOfInterest.AddRange(withPhotos, withoutPhotos);
+        dbContext.PoiPhotos.AddRange(
+            PoiPhoto.Create(withPhotos, "https://cdn.example/second.jpg", sortOrder: 2),
+            PoiPhoto.Create(withPhotos, "https://cdn.example/first.jpg", sortOrder: 0));
+        await dbContext.SaveChangesAsync();
+
+        var itinerary = Itinerary.CreateManual(1, "Thumbnails", Itinerary.DraftStatus, StartAtUtc);
+        itinerary.AddItem(ItineraryItem.CreateVisit(1, withPhotos.Id, StartAtUtc, StartAtUtc.AddMinutes(45), false, 0m, null));
+        itinerary.AddItem(ItineraryItem.CreateVisit(2, withoutPhotos.Id, StartAtUtc.AddMinutes(55), StartAtUtc.AddMinutes(85), false, 0m, null));
+        dbContext.Itineraries.Add(itinerary);
+        await dbContext.SaveChangesAsync();
+
+        var thumbnails = await GetItineraryDetailQueryHandler.LoadThumbnailsAsync(dbContext, itinerary, CancellationToken.None);
+        var response = GetItineraryDetailQueryHandler.ToResponse(itinerary, true, 1, thumbnails: thumbnails);
+
+        var items = response.Items.ToList();
+        items[0].ThumbnailUrl.Should().Be("https://cdn.example/first.jpg");
+        items[1].ThumbnailUrl.Should().BeNull();
     }
 }

@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
@@ -5,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.Admin.SystemConfigs.Common;
 using TripMate.Application.Features.Weather.Matching;
 using TripMate.Application.Features.Weather.Processing;
 using TripMate.Application.UnitTests.TestUtilities;
@@ -111,6 +114,58 @@ public sealed class WeatherAlertInboxProcessorTests
 
         // Manual-only: the review is the only outcome; the departure itself is untouched.
         (await context.TourSchedules.SingleAsync()).Status.Should().Be(TourScheduleStatus.Scheduled);
+    }
+
+    [Theory]
+    [InlineData(WeatherEvent.SeverityModerate)]
+    [InlineData(WeatherEvent.SeveritySevere)]
+    [InlineData(WeatherEvent.SeverityExtreme)]
+    public async Task CustomInsightWithoutProviderSeverity_StillCreatesReviewWithConfiguredThreshold(string threshold)
+    {
+        using var context = await SeedAsync();
+        context.SystemConfigs.Add(new SystemConfig(
+            AlgorithmParameterDefinitions.WeatherAlertThresholdSeverityKey,
+            threshold, null, null, Now));
+        await context.SaveChangesAsync();
+        var (processor, store, notifier) = CreateWithNotifier(context);
+
+        await Process(processor, TomorrowAlertFixtures.Webhook(
+            "START", locationId: MeetingLocationId, startTime: Departure));
+
+        var review = await context.WeatherSafetyReviews.SingleAsync();
+        review.TourScheduleId.Should().Be(5);
+        review.Status.Should().Be(WeatherSafetyReview.StatusPendingAcknowledgement);
+        notifier.Calls.Should().ContainSingle(call => call.Change.ReviewId == review.Id);
+        store.Processed.Should().Be(1);
+        store.LastError.Should().BeNull();
+        (await context.TourSchedules.SingleAsync()).Status.Should().Be(TourScheduleStatus.Scheduled);
+    }
+
+    [Fact]
+    public async Task ConfiguredThreshold_FiltersLowerSeverityAndAppliesUpdatedValueOnTheNextDelivery()
+    {
+        using var context = await SeedAsync();
+        var config = new SystemConfig(
+            AlgorithmParameterDefinitions.WeatherAlertThresholdSeverityKey,
+            WeatherEvent.SeveritySevere, null, null, Now);
+        context.SystemConfigs.Add(config);
+        await context.SaveChangesAsync();
+        var (processor, store) = Create(context);
+        var payload = JsonNode.Parse(TomorrowAlertFixtures.Webhook(
+            "START", locationId: MeetingLocationId, startTime: Departure))!;
+        payload["data"]!["event"]!["severity"] = WeatherEvent.SeverityModerate;
+
+        await Process(processor, payload.ToJsonString(), "below-threshold");
+
+        (await context.WeatherSafetyReviews.CountAsync()).Should().Be(0);
+        config.UpdateValue(WeatherEvent.SeverityModerate, null, Now);
+        await context.SaveChangesAsync();
+
+        await Process(processor, payload.ToJsonString(), "at-updated-threshold");
+
+        (await context.WeatherSafetyReviews.CountAsync()).Should().Be(1);
+        store.Processed.Should().Be(2);
+        store.LastError.Should().BeNull();
     }
 
     [Fact]

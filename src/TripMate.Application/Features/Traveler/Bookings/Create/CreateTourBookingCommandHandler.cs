@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Bookings.Common;
 using TripMate.Application.Features.Traveler.Bookings.Contracts;
@@ -94,6 +95,10 @@ public sealed class CreateTourBookingCommandHandler(
             if (!schedule.IsOpenForBooking(now))
                 return Result.Failure<CreateTourBookingResponse>(
                     TourBookingErrorCodes.ScheduleNotOpen, "This tour departure is no longer open for booking.");
+            if (await OverdueRefundTransfers.HasUnsettledAsync(dbContext, schedule.Tour.OperatorUserId, now, transactionCancellationToken))
+                return Result.Failure<CreateTourBookingResponse>(
+                    TourBookingErrorCodes.OperatorBookingsSuspended,
+                    "This tour operator is temporarily not accepting new bookings.");
 
             // UC-70 bookability: the same canonical timeline policy that payment-time
             // materialization uses must accept the tour template before any mutation, so a

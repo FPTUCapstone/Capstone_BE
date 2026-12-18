@@ -135,6 +135,23 @@ public class PersonalParamsFactoryTests
         p.ConfigVersion.Should().Be("2026.2");
     }
 
+    /// <summary>UC-10 phase 2 (AC-A1.2): a traveler who never saved a pace is planned as Moderate.</summary>
+    [Fact]
+    public void EffectivePace_WithoutASavedPace_IsModerate()
+    {
+        PersonalParamsFactory.EffectivePace(null).Should().Be(TravelerPace.Moderate);
+        PersonalParamsFactory.EffectivePace(ProfileWithPace(null)).Should().Be(TravelerPace.Moderate);
+        PersonalParamsFactory.EffectivePace(ProfileWithPace(TravelerPace.Relaxed)).Should().Be(TravelerPace.Relaxed);
+        PersonalParamsFactory.EffectivePace(ProfileWithPace(TravelerPace.Fast)).Should().Be(TravelerPace.Fast);
+    }
+
+    private static TravelerProfile ProfileWithPace(TravelerPace? pace)
+    {
+        var profile = TravelerProfile.CreateEmpty(9, DateTimeOffset.UtcNow);
+        profile.ReplacePreferences(null, null, pace, null, null, DateTimeOffset.UtcNow);
+        return profile;
+    }
+
     [Fact]
     public void Persona5_CorruptJson_DoesNotThrow_And_Returns_EmptyLovedCategories()
     {

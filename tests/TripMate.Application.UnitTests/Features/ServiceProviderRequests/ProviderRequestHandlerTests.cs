@@ -193,6 +193,7 @@ public sealed class ProviderRequestHandlerTests
             fixture.Port.SetupGet(port => port.ProviderPoiLinks).Returns(db.Set<ProviderPoiLink>());
             fixture.Port.SetupGet(port => port.ServiceProviderRequestOperations).Returns(db.Set<ServiceProviderRequestOperation>());
             fixture.Port.SetupGet(port => port.AuditLogs).Returns(db.AuditLogs);
+            fixture.Port.SetupGet(port => port.ServiceOffers).Returns(db.ServiceOffers);
             fixture.Port.SetupGet(port => port.Notifications).Returns(db.Notifications);
             fixture.Port.Setup(port => port.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns((CancellationToken token) => db.SaveChangesAsync(token));

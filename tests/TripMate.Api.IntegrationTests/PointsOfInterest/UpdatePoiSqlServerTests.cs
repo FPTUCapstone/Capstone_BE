@@ -14,6 +14,7 @@ using TripMate.Application.Common.Models;
 using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Application.Features.PointsOfInterest.Deactivate;
+using TripMate.Application.Features.PointsOfInterest.Guide;
 using TripMate.Application.Features.PointsOfInterest.Update;
 using TripMate.Domain.Common;
 using TripMate.Domain.Entities;
@@ -43,6 +44,46 @@ public sealed class UpdatePoiSqlServerTests(ITestOutputHelper output)
     private static readonly TimeOnly SeedOpen = new(8, 0);
     private static readonly TimeOnly SeedClose = new(17, 0);
     private static readonly byte[] SeedDays = [0, 1, 2];
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task Guide_ConcurrentPublishHasOneWinner_AndFailedAuditPreservesPreviousPublication()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await SeedReferencesAsync(database);
+        var id = await SeedPoiAsync(database, seed, "Guide race", SeedDays, [seed.TagIds[0]]);
+        async Task<Result<GuideState>> Execute(PoiGuideCommand command)
+        {
+            await using var context = database.CreateDbContext();
+            var handler = new PoiGuideCommandHandler(context, new TestCurrentUserService(seed.AdminId),
+                new TestDateTimeProvider(FirstUpdateTime), new SqlServerPoiDeactivationLock(context));
+            return await handler.Handle(command, default);
+        }
+
+        var save = new PoiGuideCommand(id, GuideAction.Save, SeedTime, null,
+            Payload: new PoiGuidePayload(1, ["Walk"]),
+            Evidence: [new("highlights[0]", "https://example.org/path", "Office", SeedTime, SeedTime.AddDays(10))]);
+        var draft = (await Execute(save)).Value!;
+        var publish = new PoiGuideCommand(id, GuideAction.Publish, SeedTime, draft.ExpectedVersion, draft.Draft!.RevisionId);
+        var results = await Task.WhenAll(Execute(publish), Execute(publish));
+        results.Single(r => r.IsFailure).ErrorCode.Should().Be(PoiErrorCodes.StaleVersion);
+        var winner = results.Single(r => r.IsSuccess).Value!;
+        var next = (await Execute(save with { ExpectedVersion = winner.ExpectedVersion })).Value!;
+        await database.ExecuteNonQueryAsync($"""
+            ALTER TABLE dbo.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_GuideTest
+            CHECK (action_type <> '{AuditActionTypes.PoiUpdate}');
+            """);
+        Func<Task> fail = () => Execute(publish with
+        {
+            ExpectedVersion = next.ExpectedVersion,
+            RevisionId = next.Draft!.RevisionId
+        });
+        await fail.Should().ThrowAsync<DbUpdateException>();
+        await using var read = database.CreateDbContext();
+        var rows = await read.PoiGuideRevisions.Where(r => r.PoiId == id).OrderBy(r => r.VersionNo).ToListAsync();
+        rows.Select(r => r.Status).Should().Equal("Published", "Draft");
+        (await read.PointsOfInterest.SingleAsync(p => p.Id == id)).UpdatedAtUtc.Should().Be(SeedTime);
+    }
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]

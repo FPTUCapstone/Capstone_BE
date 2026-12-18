@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 using TripMate.Application.Features.Personalization.Recommendations;
+using TripMate.Application.Features.PointsOfInterest.Common;
 using TripMate.Application.Features.PointsOfInterest.Search;
 using TripMate.Application.Features.Scheduling.Personalization;
+using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 using TripMate.Infrastructure.Persistence;
@@ -14,6 +16,25 @@ namespace TripMate.Application.UnitTests.Features.Personalization.Recommendation
 
 public sealed class GetPoiRecommendationsQueryHandlerTests
 {
+    [Fact]
+    public async Task Handle_WithCity_ReturnsOnlyThatCityWithinRadius()
+    {
+        await using var db = CreateDbContext();
+        var category = PoiCategory.Create("Culture", null);
+        db.PoiCategories.Add(category);
+        await db.SaveChangesAsync();
+        var selected = CreatePlanningReadyPoi(category, "Selected", 16.0471m, 108.2068m);
+        var other = CreatePlanningReadyPoi(category, "Other", 16.0471m, 108.2068m);
+        selected.SetCity("Đà Nẵng");
+        other.SetCity("Huế");
+        db.PointsOfInterest.AddRange(selected, other);
+        await db.SaveChangesAsync();
+
+        var result = await CreateHandler(db).Handle(CreateQuery() with { City = " Đà Nẵng " }, default);
+        result.Value.Items.Should().ContainSingle().Which.PoiId.Should().Be(selected.Id);
+        result.Value.TotalAvailable.Should().Be(1);
+    }
+
     private static readonly DateTimeOffset SeedTime =
         new(2026, 10, 2, 0, 0, 0, TimeSpan.Zero);
 
@@ -29,6 +50,36 @@ public sealed class GetPoiRecommendationsQueryHandlerTests
         result.IsSuccess.Should().BeTrue();
         result.Value.TotalAvailable.Should().Be(0);
         result.Value.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_ReturnsCityAndTodayOpeningHoursWithOpenStateInVietnamTime()
+    {
+        await using var dbContext = CreateDbContext();
+        var category = PoiCategory.Create("Culture", null);
+        dbContext.PoiCategories.Add(category);
+        await dbContext.SaveChangesAsync();
+        var poi = CreatePlanningReadyPoi(category, "Open Monday", 16.0471m, 108.2068m);
+        poi.SetCity("Đà Nẵng");
+        dbContext.PointsOfInterest.Add(poi);
+        await dbContext.SaveChangesAsync();
+
+        // 2026-10-05 is a Monday: 02:00 UTC is 09:00 in Vietnam (open 08:00-17:00), 14:00 UTC is 21:00.
+        var duringOpening = await CreateHandler(
+            dbContext,
+            utcNow: new DateTimeOffset(2026, 10, 5, 2, 0, 0, TimeSpan.Zero))
+            .Handle(CreateQuery(), CancellationToken.None);
+        var afterClosing = await CreateHandler(
+            dbContext,
+            utcNow: new DateTimeOffset(2026, 10, 5, 14, 0, 0, TimeSpan.Zero))
+            .Handle(CreateQuery(), CancellationToken.None);
+
+        var open = duringOpening.Value.Items.Should().ContainSingle().Subject;
+        open.City.Should().Be("Đà Nẵng");
+        open.IsOpenNow.Should().BeTrue();
+        open.TodayOpeningHours.Should().BeEquivalentTo(
+            new PoiOpeningHourDto(1, new TimeOnly(8, 0), new TimeOnly(17, 0), false));
+        afterClosing.Value.Items.Should().ContainSingle().Which.IsOpenNow.Should().BeFalse();
     }
 
     [Fact]
@@ -255,6 +306,41 @@ public sealed class GetPoiRecommendationsQueryHandlerTests
         var result = await CreateHandler(dbContext).Handle(CreateQuery(), CancellationToken.None);
 
         result.Value.Items.First().PoiId.Should().Be(preferred.Id);
+    }
+
+    // UC-10 phase 2 (AC-B1.4): with NotableWeight 0 the order is unchanged; above 0 a notable place leads an identical one.
+    [Theory]
+    [InlineData("0", false)]
+    [InlineData("0.05", true)]
+    public async Task Handle_NotableWeight_OnlyReordersWhenAboveZero(string weight, bool notableLeads)
+    {
+        await using var dbContext = CreateDbContext();
+        var category = PoiCategory.Create("Culture", null);
+        var notableTag = Tag.Create("Nổi bật");
+        dbContext.PoiCategories.Add(category);
+        dbContext.Tags.Add(notableTag);
+        await dbContext.SaveChangesAsync();
+        var plain = CreatePlanningReadyPoi(category, "Plain", 16.0471m, 108.2068m);
+        var notable = CreatePlanningReadyPoi(category, "Notable", 16.0471m, 108.2068m);
+        notable.AddTag(notableTag);
+        dbContext.PointsOfInterest.AddRange(plain, notable);
+        await dbContext.SaveChangesAsync();
+        var options = new PersonalizationRankingOptions
+        {
+            NotableWeight = decimal.Parse(weight, System.Globalization.CultureInfo.InvariantCulture),
+        };
+
+        var result = await CreateHandler(dbContext, options).Handle(CreateQuery(), CancellationToken.None);
+
+        var order = result.Value.Items.Select(item => item.PoiId).ToArray();
+        if (notableLeads)
+        {
+            order.First().Should().Be(notable.Id);
+        }
+        else
+        {
+            order.Should().Equal(plain.Id, notable.Id);
+        }
     }
 
     [Theory]
@@ -552,7 +638,9 @@ public sealed class GetPoiRecommendationsQueryHandlerTests
         dependencyTypes.Should().Equal(
             typeof(TripMate.Application.Common.Interfaces.IApplicationDbContext),
             typeof(PersonalBehaviorFeatureAggregator),
-            typeof(IOptions<PersonalizationRankingOptions>));
+            typeof(IOptions<PersonalizationRankingOptions>),
+            // TM-248: only the clock, to report today's opening hours; still no AI or scheduler.
+            typeof(TripMate.Application.Common.Interfaces.IDateTimeProvider));
     }
 
     [Fact]
@@ -586,11 +674,13 @@ public sealed class GetPoiRecommendationsQueryHandlerTests
 
     private static GetPoiRecommendationsQueryHandler CreateHandler(
         ApplicationDbContext dbContext,
-        PersonalizationRankingOptions? rankingOptions = null) =>
+        PersonalizationRankingOptions? rankingOptions = null,
+        DateTimeOffset? utcNow = null) =>
         new(
             dbContext,
             new PersonalBehaviorFeatureAggregator(dbContext),
-            Options.Create(rankingOptions ?? new PersonalizationRankingOptions()));
+            Options.Create(rankingOptions ?? new PersonalizationRankingOptions()),
+            new FakeDateTimeProvider { UtcNow = utcNow ?? SeedTime });
 
     private static PersonalizationRankingOptions TieOnlyOptions() =>
         new()

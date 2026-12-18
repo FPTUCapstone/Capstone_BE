@@ -60,6 +60,9 @@ public sealed class CreateSchedulingRequestOpenApiTests
         requiredProperties.Should().NotContain("mandatoryPoiIds");
         requiredProperties.Should().NotContain("startLocationName");
         requestSchema.GetProperty("properties").TryGetProperty("startLocationName", out _).Should().BeTrue();
+        requiredProperties.Should().NotContain("allowShorterVisits").And.NotContain("lunchBreak");
+        requestSchema.GetProperty("properties").TryGetProperty("allowShorterVisits", out _).Should().BeTrue();
+        requestSchema.GetProperty("properties").TryGetProperty("lunchBreak", out _).Should().BeTrue();
 
         var responseProperties = openApi.RootElement
             .GetProperty("components")

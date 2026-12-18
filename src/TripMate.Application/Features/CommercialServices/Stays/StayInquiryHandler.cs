@@ -7,10 +7,12 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
+using TripMate.Application.Common.Geo;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Media;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.CommercialServices.Management;
+using TripMate.Application.Features.CommercialServices.Nearby;
 using TripMate.Application.Features.PointsOfInterest.Create;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.ServiceProviderRequests;
@@ -20,13 +22,26 @@ using TripMate.Domain.Enums;
 namespace TripMate.Application.Features.CommercialServices.Stays;
 
 public sealed record StayFacility(long PoiId, string Name, string? Address, decimal Latitude, decimal Longitude,
-    string? Description, bool Published, bool AcceptingRequests, string? ImageUrl = null);
+    string? Description, bool Published, bool AcceptingRequests, string? ImageUrl = null, decimal? DistanceKm = null);
+
+/// <summary>
+/// The traveler's position for "stays near me" on the public catalog. Same contract as
+/// <see cref="GetNearbyCommercialServicesQuery"/>: rounded before use, never stored or echoed.
+/// </summary>
+public sealed record StayNearbyOrigin(decimal? Latitude, decimal? Longitude, decimal? RadiusKm)
+{
+    public const decimal DefaultRadiusKm = GetNearbyCommercialServicesQuery.DefaultRadiusKm;
+    public const decimal MaxRadiusKm = GetNearbyCommercialServicesQuery.MaxRadiusKm;
+    public const int CoordinateDecimals = GetNearbyCommercialServicesQuery.CoordinateDecimals;
+    public const int DistanceDecimals = 2;
+}
 public sealed record StayInquiryView(long Id, long PoiId, string FacilityName, long? ItineraryId, DateOnly Arrival,
     DateOnly Departure, int Guests, string ContactName, string Contact, string? Note, string Status, string? Reply,
-    bool CanUseStartPoint = false);
+    bool CanUseStartPoint = false, ServiceOfferView? Offer = null);
 public sealed record StayInquiryBody(long PoiId, DateOnly Arrival, DateOnly Departure, int Guests,
     string? ContactName, string? Contact, string? Note, long? ItineraryId);
-public sealed record ListStayFacilities(long? ItineraryId, string? Query, long? BeforeId, bool Provider, long? PoiId = null)
+public sealed record ListStayFacilities(long? ItineraryId, string? Query, long? BeforeId, bool Provider, long? PoiId = null,
+    StayNearbyOrigin? Near = null)
     : IRequest<Result<IReadOnlyList<StayFacility>>>;
 public sealed record PublishStayFacility(long PoiId, string? Description, bool Published, bool AcceptingRequests)
     : IRequest<Result<StayFacility>>;
@@ -122,6 +137,21 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
             facilities = facilities.Where(poi => poi.Name.Contains(term) || (poi.Address != null && poi.Address.Contains(term)));
         }
 
+        NearbyWindow? near = null;
+        if (request.Near is { } origin)
+        {
+            // Nearest-first has no stable id cursor, and the other modes order their own way.
+            if (request.BeforeId is not null || request.Provider || request.ItineraryId is not null || request.PoiId is not null)
+                return Invalid<IReadOnlyList<StayFacility>>("Không thể kết hợp vị trí với phân trang hoặc bộ lọc khác.");
+            if (NearbyWindow.From(origin) is not { } window)
+                return Invalid<IReadOnlyList<StayFacility>>(
+                    $"Cần đủ vĩ độ, kinh độ hợp lệ và bán kính trong khoảng 0–{StayNearbyOrigin.MaxRadiusKm} km.");
+            near = window;
+            facilities = facilities.Where(poi => poi.Latitude >= window.MinLatitude && poi.Latitude <= window.MaxLatitude);
+            if (window.FilterLongitude)
+                facilities = facilities.Where(poi => poi.Longitude >= window.MinLongitude && poi.Longitude <= window.MaxLongitude);
+        }
+
         var query = from poi in facilities
                     join listing in db.StayListings.AsNoTracking() on poi.Id equals listing.PoiId into matches
                     from listing in matches.DefaultIfEmpty()
@@ -164,6 +194,33 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
                 .ThenBy(item => (item.Latitude - latitude) * (item.Latitude - latitude)
                     + (item.Longitude - longitude) * (item.Longitude - longitude))
                 .ThenBy(item => item.PoiId).Take(8);
+        }
+        else if (near is { } window)
+        {
+            // Same equirectangular distance as GET /commercial-services/nearby, squared inside the database.
+            var latitude = window.Latitude;
+            var longitude = window.Longitude;
+            var kmPerLatitudeDegree = GeoDistance.LatitudeKilometersPerDegree;
+            var kmPerLongitudeDegree = window.KmPerLongitudeDegree;
+            var radiusSquared = window.RadiusKm * window.RadiusKm;
+            var rows = await query
+                .Select(item => new
+                {
+                    Item = item,
+                    DistanceSquared =
+                        (item.Latitude - latitude) * kmPerLatitudeDegree * ((item.Latitude - latitude) * kmPerLatitudeDegree)
+                        + (item.Longitude - longitude) * kmPerLongitudeDegree * ((item.Longitude - longitude) * kmPerLongitudeDegree),
+                })
+                .Where(row => row.DistanceSquared <= radiusSquared)
+                .OrderBy(row => row.DistanceSquared)
+                .ThenBy(row => row.Item.PoiId)
+                .Take(PageSize)
+                .ToListAsync(token);
+            return Result.Success<IReadOnlyList<StayFacility>>(rows.Select(row => new StayFacility(row.Item.PoiId,
+                row.Item.Name, row.Item.Address, row.Item.Latitude, row.Item.Longitude, row.Item.Description,
+                row.Item.Published, row.Item.AcceptingRequests, row.Item.ImageUrl,
+                decimal.Round((decimal)Math.Sqrt((double)row.DistanceSquared), StayNearbyOrigin.DistanceDecimals,
+                    MidpointRounding.AwayFromZero))).ToList());
         }
         else query = query.OrderByDescending(item => item.PoiId).Take(PageSize);
 
@@ -378,8 +435,8 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
 
         if (request.Status is string status) inquiries = inquiries.Where(item => item.Status == status);
         if (request.BeforeId is long beforeId) inquiries = inquiries.Where(item => item.Id < beforeId);
-        return Result.Success<IReadOnlyList<StayInquiryView>>(await Views(inquiries.OrderByDescending(item => item.Id)
-            .Take(PageSize)).ToListAsync(token));
+        return Result.Success<IReadOnlyList<StayInquiryView>>(await AttachOffersAsync(
+            await Views(inquiries.OrderByDescending(item => item.Id).Take(PageSize)).ToListAsync(token), token));
     }
 
     public async Task<Result<StayInquiryView>> Handle(ReplyToStayInquiry request, CancellationToken token)
@@ -413,7 +470,9 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
         inquiries = request.Provider ? inquiries.Where(item => OwnedPoiIds(actorId).Contains(item.PoiId))
             : inquiries.Where(item => item.TravelerId == actorId);
         var result = await Views(inquiries).SingleOrDefaultAsync(token);
-        return result is null ? NotFound<StayInquiryView>() : Result.Success(result);
+        return result is null
+            ? NotFound<StayInquiryView>()
+            : Result.Success((await AttachOffersAsync([result], token))[0]);
     }
 
     private IQueryable<StayInquiryView> Views(IQueryable<StayInquiry> inquiries)
@@ -427,8 +486,9 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
                        && (poi.Latitude != 0m || poi.Longitude != 0m) && publicPoiIds.Contains(poi.Id));
     }
 
-    private Task<StayInquiryView> FindView(long id, CancellationToken ct) =>
-        Views(db.StayInquiries.AsNoTracking().Where(item => item.Id == id)).SingleAsync(ct);
+    private async Task<StayInquiryView> FindView(long id, CancellationToken ct) =>
+        (await AttachOffersAsync(
+            [await Views(db.StayInquiries.AsNoTracking().Where(item => item.Id == id)).SingleAsync(ct)], ct))[0];
 
     private static bool IsValidContact(string contact) =>
         EmailContactPattern().IsMatch(contact) ||
@@ -454,6 +514,33 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
         });
 
     private static Result<T> Invalid<T>(string text) => Result.Failure<T>("Stay.InvalidInput", text);
+
+    /// <summary>The rounded origin and the bounding box that pre-filters candidates by index-friendly ranges.</summary>
+    private sealed record NearbyWindow(decimal Latitude, decimal Longitude, decimal RadiusKm, decimal KmPerLongitudeDegree,
+        decimal MinLatitude, decimal MaxLatitude, decimal MinLongitude, decimal MaxLongitude, bool FilterLongitude)
+    {
+        // Near the poles a degree of longitude shrinks to nothing; skip that range there instead of dividing by ~0.
+        private const decimal MinKmPerLongitudeDegree = 0.001m;
+
+        public static NearbyWindow? From(StayNearbyOrigin origin)
+        {
+            if (origin.Latitude is not (>= -90m and <= 90m) || origin.Longitude is not (>= -180m and <= 180m))
+                return null;
+            var radiusKm = origin.RadiusKm ?? StayNearbyOrigin.DefaultRadiusKm;
+            if (radiusKm is <= 0m or > StayNearbyOrigin.MaxRadiusKm) return null;
+
+            var latitude = decimal.Round(origin.Latitude.Value, StayNearbyOrigin.CoordinateDecimals, MidpointRounding.AwayFromZero);
+            var longitude = decimal.Round(origin.Longitude.Value, StayNearbyOrigin.CoordinateDecimals, MidpointRounding.AwayFromZero);
+            var latitudeDelta = radiusKm / GeoDistance.LatitudeKilometersPerDegree;
+            var kmPerLongitudeDegree = GeoDistance.LongitudeKilometersPerDegree(latitude);
+            var filterLongitude = kmPerLongitudeDegree >= MinKmPerLongitudeDegree;
+            // A box crossing ±180 simply misses the far side; stays near the antimeridian are out of scope.
+            var longitudeDelta = filterLongitude ? radiusKm / kmPerLongitudeDegree : 0m;
+            return new NearbyWindow(latitude, longitude, radiusKm, kmPerLongitudeDegree,
+                latitude - latitudeDelta, latitude + latitudeDelta,
+                longitude - longitudeDelta, longitude + longitudeDelta, filterLongitude);
+        }
+    }
     private static Result<T> Conflict<T>(string text) => Result.Failure<T>("Stay.Conflict", text);
     private static Result<T> Forbidden<T>() => Result.Failure<T>("Stay.Forbidden", "Tài khoản không có quyền thực hiện thao tác.");
     private static Result<T> NotFound<T>() => Result.Failure<T>("Stay.NotFound", "Không tìm thấy dữ liệu.");

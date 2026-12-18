@@ -11,6 +11,7 @@ using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Navigation.Common;
 using TripMate.Application.Features.Rerouting.Common;
 using TripMate.Application.Features.Rerouting.Engine;
+using TripMate.Application.Features.Trips.Common;
 using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.Rerouting.Accept;
@@ -58,7 +59,7 @@ public sealed class AcceptReroutingProposalCommandHandler(
                 return await dbContext.ExecuteInSerializableTransactionAsync(
                     async transactionCancellationToken =>
                     {
-                        await mutationLock.AcquireAsync(lockResource.Value, transactionCancellationToken);
+                        await mutationLock.AcquireForAsync(lockResource.Value, transactionCancellationToken);
                         return await AttemptAsync(request, transactionCancellationToken);
                     },
                     cancellationToken);
@@ -100,7 +101,9 @@ public sealed class AcceptReroutingProposalCommandHandler(
             readCancellationToken => accessService.ResolveCurrentAsync(
                 session.RequestedItineraryId, request.TravelerUserId, trackCurrent: false, readCancellationToken),
             cancellationToken);
-        if (access.IsFailure)
+        // UC-10 multi-day: a companion sees every day of a trip, but only the owner changes it.
+        if (access.IsFailure
+            || (!access.Value.CanManage && session.Itinerary.SchedulingRequest?.TripId != null))
         {
             return ReroutingDecisionGate.NotFound<NavigationSessionResponse>();
         }
@@ -129,6 +132,15 @@ public sealed class AcceptReroutingProposalCommandHandler(
 
         var schedulingRequest = session.Itinerary.SchedulingRequest;
         if (schedulingRequest is null)
+        {
+            return await ExpireAsync(proposal, now, ReroutingDecisionGate.Infeasible<NavigationSessionResponse>(), cancellationToken);
+        }
+
+        // UC-10 multi-day: another day may have taken a proposed place since the proposal was built. Checked under
+        // the trip lock and before evaluating, so no route matrix is requested for a proposal that cannot apply.
+        var usedOnOtherDays = await TripDayPlaces.UsedOnOtherDaysAsync(dbContext, schedulingRequest, cancellationToken);
+        var baseIds = snapshot.BaseStops.Select(stop => stop.PoiId).ToHashSet();
+        if (snapshot.ProposedStops.Any(stop => !baseIds.Contains(stop.PoiId) && usedOnOtherDays.ContainsKey(stop.PoiId)))
         {
             return await ExpireAsync(proposal, now, ReroutingDecisionGate.Infeasible<NavigationSessionResponse>(), cancellationToken);
         }

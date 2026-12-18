@@ -55,7 +55,10 @@ public sealed class GetActiveTripsQueryHandler(
                     session.TravelerUser.Email,
                     session.FsmState,
                     session.StartedAtUtc,
-                    session.Itinerary.SourceBookingId))
+                    session.Itinerary.SourceBookingId,
+                    session.Itinerary.SchedulingRequest != null
+                        ? session.Itinerary.SchedulingRequest.TripId
+                        : null))
                 .ToListAsync(cancellationToken);
 
         var items = await EnrichPageAsync(pageRows, dateTimeProvider.UtcNow, cancellationToken);
@@ -118,8 +121,13 @@ public sealed class GetActiveTripsQueryHandler(
             var pattern = ContainsPattern(request.Keyword.Trim());
             query = query.Where(session =>
                 EF.Functions.Like("TRIP-" + session.Id.ToString(), pattern, "\\") ||
+                // A group of a multi-day trip covers every day of it, and only while it is active.
                 dbContext.TravelGroups.Any(group =>
-                    group.ItineraryId == session.ItineraryId &&
+                    ((group.TripId == null && group.ItineraryId == session.ItineraryId)
+                        || (group.TripId != null
+                            && group.Status == TravelGroupStatus.Active
+                            && session.Itinerary.SchedulingRequest != null
+                            && group.TripId == session.Itinerary.SchedulingRequest.TripId)) &&
                     EF.Functions.Like(group.Name, pattern, "\\")) ||
                 (session.Itinerary.SourceTourId != null &&
                  dbContext.Tours.Any(tour =>
@@ -140,12 +148,20 @@ public sealed class GetActiveTripsQueryHandler(
                 incident.SessionId == session.Id && incident.ResolvedAtUtc == null), cancellationToken);
 
         var activeItineraryIds = active.Select(session => session.ItineraryId);
+        var activeTripIds = active
+            .Where(session => session.Itinerary.SchedulingRequest != null
+                && session.Itinerary.SchedulingRequest.TripId != null)
+            .Select(session => session.Itinerary.SchedulingRequest!.TripId);
         var sessionTravelers = active.Select(session => session.TravelerUserId);
         var groupTravelers = dbContext.GroupMembers
             .AsNoTracking()
             .Where(member =>
                 member.Status == GroupMemberStatus.Active &&
-                activeItineraryIds.Contains(member.TravelGroup.ItineraryId))
+                ((member.TravelGroup.TripId == null
+                        && activeItineraryIds.Contains(member.TravelGroup.ItineraryId))
+                    || (member.TravelGroup.TripId != null
+                        && member.TravelGroup.Status == TravelGroupStatus.Active
+                        && activeTripIds.Contains(member.TravelGroup.TripId))))
             .Select(member => member.UserId);
         var travelersOnTrip = await sessionTravelers.Union(groupTravelers).Distinct().CountAsync(cancellationToken);
 
@@ -167,10 +183,14 @@ public sealed class GetActiveTripsQueryHandler(
         var tourIds = rows.Where(row => row.SourceTourId.HasValue)
             .Select(row => row.SourceTourId!.Value).Distinct().ToArray();
 
+        var tripIds = rows.Where(row => row.TripId.HasValue).Select(row => row.TripId).Distinct().ToArray();
         var groups = await dbContext.TravelGroups.AsNoTracking()
-            .Where(group => itineraryIds.Contains(group.ItineraryId))
+            .Where(group => (group.TripId == null && itineraryIds.Contains(group.ItineraryId))
+                || (group.TripId != null
+                    && group.Status == TravelGroupStatus.Active
+                    && tripIds.Contains(group.TripId)))
             .OrderBy(group => group.Id)
-            .Select(group => new GroupRow(group.Id, group.ItineraryId, group.Name))
+            .Select(group => new GroupRow(group.Id, group.ItineraryId, group.TripId, group.Name))
             .ToListAsync(cancellationToken);
         var groupIds = groups.Select(group => group.GroupId).ToArray();
         var activeMembers = await dbContext.GroupMembers.AsNoTracking()
@@ -207,7 +227,11 @@ public sealed class GetActiveTripsQueryHandler(
 
         return rows.Select(row =>
         {
-            var itineraryGroups = groups.Where(group => group.ItineraryId == row.ItineraryId).ToList();
+            var itineraryGroups = groups
+                .Where(group => group.TripId == null
+                    ? group.ItineraryId == row.ItineraryId
+                    : group.TripId == row.TripId)
+                .ToList();
             var names = itineraryGroups.Select(group => group.Name?.Trim())
                 .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct().ToArray();
             var traveler = !string.IsNullOrWhiteSpace(row.TravelerName)
@@ -260,9 +284,10 @@ public sealed class GetActiveTripsQueryHandler(
         string? TravelerEmail,
         string FsmState,
         DateTimeOffset? StartedAtUtc,
-        long? SourceBookingId);
+        long? SourceBookingId,
+        long? TripId);
 
-    private sealed record GroupRow(long GroupId, long ItineraryId, string? Name);
+    private sealed record GroupRow(long GroupId, long ItineraryId, long? TripId, string? Name);
     private sealed record MemberRow(long GroupId, long UserId);
     private sealed record DestinationRow(long TourId, string Name, int SequenceNo);
 }

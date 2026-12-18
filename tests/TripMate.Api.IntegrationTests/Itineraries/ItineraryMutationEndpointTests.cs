@@ -301,5 +301,7 @@ public sealed class ItineraryMutationEndpointTests
             AcquiredResources.Add(itineraryId);
             return Task.CompletedTask;
         }
+
+        public Task AcquireTripAsync(long tripId, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

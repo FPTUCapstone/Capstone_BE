@@ -10,10 +10,10 @@ namespace TripMate.Application.UnitTests.Features.OfflineSync;
 public sealed class OfflineSyncContractTests
 {
     [Fact]
-    public void RecordTypes_SupportedSetIsExactlyTheFiveApprovedKinds()
+    public void RecordTypes_SupportedSetIsExactlyTheSevenApprovedKinds()
     {
         OfflineSyncRecordTypes.Supported.Should().BeEquivalentTo(
-            "GpsPoint", "ItemReached", "ItemSkipped", "Departed", "Finished");
+            "GpsPoint", "ItemReached", "ItemSkipped", "Departed", "Finished", "Note", "Photo");
         OfflineSyncRecordTypes.Supported.Should().Contain(new[]
         {
             OfflineSyncRecordTypes.GpsPoint,
@@ -21,13 +21,13 @@ public sealed class OfflineSyncContractTests
             OfflineSyncRecordTypes.ItemSkipped,
             OfflineSyncRecordTypes.Departed,
             OfflineSyncRecordTypes.Finished,
+            OfflineSyncRecordTypes.Note,
+            OfflineSyncRecordTypes.Photo,
         });
     }
 
     [Theory]
     [InlineData("CheckIn")]
-    [InlineData("Note")]
-    [InlineData("Photo")]
     [InlineData("ActivityCompleted")]
     public void RecordTypes_DeferredKindsAreNotSupported(string type)
     {

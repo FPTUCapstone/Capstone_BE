@@ -1,13 +1,16 @@
 using System.Diagnostics.Metrics;
+using System.Globalization;
 
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Create;
 using TripMate.Application.Features.Scheduling.Csp;
@@ -15,6 +18,7 @@ using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.Diagnostics;
 using TripMate.Application.Features.Scheduling.Explanation;
 using TripMate.Application.Features.Scheduling.Personalization;
+using TripMate.Application.Features.Scheduling.Preview;
 using TripMate.Application.Features.Scheduling.Routing;
 using TripMate.Application.Features.Scheduling.Shadow;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
@@ -62,6 +66,38 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         whitespaceHash.Should().Be(pinnedLegacyHash);
         namedHash.Should().NotBe(pinnedLegacyHash);
         paddedNamedHash.Should().Be(namedHash);
+    }
+
+    [Fact]
+    public void ComputeRequestHash_ChangesOnlyWhenAFlexibilityChoiceIsOn()
+    {
+        // Both literals were produced by the code as it was before the two choices existed.
+        const string pinnedLegacyHash = "e7ef04a843daaba759211053aa2aa797ca45742113fa19e9cbaf075c876990f8";
+        const string pinnedNamedHash = "74183dece24eb53cd11bda13863803f2331222a47c52f4d16cdc5fc907d5b731";
+
+        var legacy = CreateCommand(Guid.Parse("11111111-1111-1111-1111-111111111111")) with
+        {
+            BudgetVnd = 500_000m,
+            MandatoryPoiIds = [5L, 2L],
+            RestPreference = RestPreference.Auto,
+        };
+        var named = legacy with { StartLocationName = "Chợ Cồn" };
+
+        CreateSchedulingRequestCommandHandler.ComputeRequestHash(
+                legacy with { AllowShorterVisits = false, LunchBreak = false })
+            .Should().Be(pinnedLegacyHash);
+        CreateSchedulingRequestCommandHandler.ComputeRequestHash(
+                named with { AllowShorterVisits = false, LunchBreak = false })
+            .Should().Be(pinnedNamedHash);
+
+        string[] chosenHashes =
+        [
+            CreateSchedulingRequestCommandHandler.ComputeRequestHash(legacy with { AllowShorterVisits = true }),
+            CreateSchedulingRequestCommandHandler.ComputeRequestHash(legacy with { LunchBreak = true }),
+            CreateSchedulingRequestCommandHandler.ComputeRequestHash(
+                legacy with { AllowShorterVisits = true, LunchBreak = true }),
+        ];
+        chosenHashes.Should().OnlyHaveUniqueItems().And.NotContain(pinnedLegacyHash);
     }
 
     [Theory]
@@ -1312,6 +1348,29 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             .Should().Equal(first.Value.Items.Select(item => item.CostKind));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Handle_PersistsFlexibilityChoicesOnTheRequest(bool allowShorterVisits, bool lunchBreak)
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SeedSelectablePoiAsync(dbContext);
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            AllowShorterVisits = allowShorterVisits,
+            LunchBreak = lunchBreak,
+        };
+
+        var result = await CreateHandler(dbContext).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var persisted = await dbContext.SchedulingRequests.SingleAsync();
+        persisted.AllowShorterVisits.Should().Be(allowShorterVisits);
+        persisted.LunchBreak.Should().Be(lunchBreak);
+    }
+
     [Fact]
     public async Task Handle_PersistsAndReturnsRoadDistanceAndTransportModeOfEachLeg()
     {
@@ -1437,18 +1496,55 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_MandatoryPoiOutsideSearchArea_ReplaysStoredFailureForSameKey()
+    public async Task Handle_MandatoryPoiOutsideSearchArea_IsScheduledWhenItFits()
     {
         await using var dbContext = TestDbContext.Create();
         await SeedSelectablePoiAsync(dbContext);
-        var outsidePoi = await SeedSelectablePoiAsync(dbContext, "Outside area", 16.3000m, 108.3000m);
+        var farPoi = await SeedSelectablePoiAsync(dbContext, "Outside area", 16.3000m, 108.3000m);
+
+        var result = await CreateHandler(dbContext)
+            .Handle(CreateCommand(Guid.NewGuid()) with
+            {
+                MandatoryPoiIds = [farPoi.Id],
+            }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        VisitPoiIds(result.Value).Should().Contain(farPoi.Id);
+    }
+
+    [Fact]
+    public async Task Handle_OptionalPoiOutsideRadius_IsNeverSuggested()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var insidePoi = await SeedSelectablePoiAsync(dbContext);
+        // About 12 km from the exploration point: inside the 10 km bounding box (so it is loaded),
+        // but outside the radius itself.
+        var outsidePoi = await SeedSelectablePoiAsync(dbContext, "Outside radius", 16.1271m, 108.2868m);
+
+        var result = await CreateHandler(dbContext)
+            .Handle(CreateCommand(Guid.NewGuid()), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        VisitPoiIds(result.Value).Should().Contain(insidePoi.Id).And.NotContain(outsidePoi.Id);
+    }
+
+    [Fact]
+    public async Task Handle_DeactivatedMandatoryPoi_ReplaysStoredFailureForSameKey()
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SeedSelectablePoiAsync(dbContext);
+        var deactivatedPoi = await SeedSelectablePoiAsync(dbContext, "Closed down", 16.0472m, 108.2069m);
+        deactivatedPoi.TryDeactivate(_clock.UtcNow);
+        await dbContext.SaveChangesAsync();
         var handler = CreateHandler(dbContext);
         var command = CreateCommand(Guid.NewGuid()) with
         {
-            MandatoryPoiIds = [outsidePoi.Id],
+            MandatoryPoiIds = [deactivatedPoi.Id],
         };
 
         await AssertInfeasibleReplayAsync(handler, command, dbContext);
+        (await dbContext.SchedulingRequests.SingleAsync()).FailureMessage
+            .Should().Be("A mandatory location is unavailable.");
     }
 
     [Fact]
@@ -2726,7 +2822,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_MandatoryPoiOutsideBoundingBox_IsLoadedAndReturnsControlledInfeasible()
+    public async Task Handle_MandatoryPoiOutsideBoundingBox_IsLoadedAndScheduled()
     {
         await using var dbContext = TestDbContext.Create();
         var distantMandatoryPoi = await SeedSelectablePoiAsync(
@@ -2741,10 +2837,9 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
                 MandatoryPoiIds = [distantMandatoryPoi.Id],
             }, CancellationToken.None);
 
-        result.IsFailure.Should().BeTrue();
-        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
-        result.ErrorMessage.Should().Be(
-            "A mandatory location is unavailable or outside the selected area.");
+        // The stub routing reaches every point in minutes, so only the distance filter could reject it.
+        result.IsSuccess.Should().BeTrue();
+        VisitPoiIds(result.Value).Should().Contain(distantMandatoryPoi.Id);
     }
 
     [Fact]
@@ -2927,6 +3022,49 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         (await dbContext.Itineraries.CountAsync()).Should().Be(0);
     }
 
+    /// <summary>A fixed-order plan labels a visit with an English code; neither the response nor the saved row shows it.</summary>
+    [Fact]
+    public async Task Handle_LexicographicPlan_ReturnsAndPersistsAVietnameseVisitReason()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var mandatoryPoi = await SeedSelectablePoiAsync(dbContext);
+        // With the time-of-day pass off, the reason the fixed-order scheduler wrote is the one that leaves the handler.
+        var handler = CreateHandler(
+            dbContext,
+            generationOptions: new SchedulingGenerationOptions { SolverMode = SchedulingSolverMode.Csp },
+            timeOfDayOptions: new TimeOfDayOptions { Enabled = false });
+
+        var result = await handler.Handle(
+            CreateCommand(Guid.NewGuid()) with { MandatoryPoiIds = [mandatoryPoi.Id] },
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Items.Single(item => item.PoiId == mandatoryPoi.Id).RecommendationReason
+            .Should().Be("Điểm bạn đã chọn");
+        (await dbContext.ItineraryItems.SingleAsync(item => item.PointOfInterestId == mandatoryPoi.Id))
+            .RecommendationReason.Should().Be("Điểm bạn đã chọn");
+    }
+
+    /// <summary>Rows saved before the fix still hold the English code; a replay reads them in Vietnamese.</summary>
+    [Fact]
+    public async Task Handle_ReplayOfARowSavedInEnglish_ReturnsAVietnameseVisitReason()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var mandatoryPoi = await SeedSelectablePoiAsync(dbContext);
+        var handler = CreateHandler(dbContext);
+        var command = CreateCommand(Guid.NewGuid()) with { MandatoryPoiIds = [mandatoryPoi.Id] };
+        await handler.Handle(command, CancellationToken.None);
+        var saved = await dbContext.ItineraryItems.SingleAsync(item => item.PointOfInterestId == mandatoryPoi.Id);
+        dbContext.Entry(saved).Property(item => item.RecommendationReason).CurrentValue = "Mandatory location";
+        await dbContext.SaveChangesAsync();
+
+        var replayed = await handler.Handle(command, CancellationToken.None);
+
+        replayed.IsSuccess.Should().BeTrue();
+        replayed.Value.Items.Single(item => item.PoiId == mandatoryPoi.Id).RecommendationReason
+            .Should().Be("Điểm bạn đã chọn");
+    }
+
     /// <summary>ADR-002 (G2): the response and the saved itinerary say how the schedule was produced; a replay says the same.</summary>
     [Fact]
     public async Task Handle_CspMode_ReturnsAndPersistsTheScheduleProvenance()
@@ -2991,7 +3129,8 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
                 generationOptions: new SchedulingGenerationOptions { SolverMode = SchedulingSolverMode.Csp })
             .Handle(command, CancellationToken.None);
 
-        retried.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible, "the retry generated again instead of replaying the timeout");
+        // The two places need more than 150 minutes: generating again gives an over-time draft (UC-10 draft overflow).
+        retried.IsSuccess.Should().BeTrue("the retry generated again instead of replaying the timeout");
     }
 
     [Fact]
@@ -3059,6 +3198,345 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         routeProvider.CallCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_PassesTheLunchBreakChoiceToTheGenerationInput(bool lunchBreak)
+    {
+        await using var dbContext = TestDbContext.Create();
+        await SeedSelectablePoiAsync(dbContext);
+        var shadowRunner = new RecordingShadowRunner();
+        var command = CreateCommand(Guid.NewGuid()) with { LunchBreak = lunchBreak };
+
+        var result = await CreateHandler(
+                dbContext,
+                shadowRunner: shadowRunner,
+                shadowOptions: new ShadowOptions { Enabled = true, SampleRate = 1.0, TimeoutMs = 5000 })
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        shadowRunner.EnqueuedItems.Should().ContainSingle()
+            .Which.Input.LunchBreak.Should().Be(lunchBreak);
+    }
+
+    [Theory]
+    [InlineData(SchedulingSolverMode.Heuristic, ObjectiveMode.Lexicographic)]
+    // The production configuration (appsettings.json).
+    [InlineData(SchedulingSolverMode.Csp, ObjectiveMode.WeightedUtility)]
+    public async Task Handle_AllowShorterVisits_FitsAChosenPlaceThatWouldOverflow(
+        SchedulingSolverMode solverMode,
+        ObjectiveMode objectiveMode)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var poi = await SeedSelectablePoiAsync(dbContext, "Long museum", 16.0471m, 108.2068m, visitMinutes: 120);
+        var handler = CreateHandler(
+            dbContext,
+            generationOptions: new SchedulingGenerationOptions
+            {
+                SolverMode = solverMode,
+                Csp = new CspOptions { Mode = objectiveMode },
+            });
+        // 25 minutes out, 120 on site and 30 back need 175 minutes.
+        var command = CreateCommand(Guid.NewGuid()) with { AvailableMinutes = 160, MandatoryPoiIds = [poi.Id] };
+
+        var overTime = await handler.Handle(command, CancellationToken.None);
+        var shortened = await handler.Handle(
+            command with { IdempotencyKey = Guid.NewGuid(), AllowShorterVisits = true },
+            CancellationToken.None);
+
+        // Without shorter visits the place keeps its full stay and the draft runs late (UC-10 draft overflow).
+        overTime.IsSuccess.Should().BeTrue();
+        overTime.Value.Items.Single(item => item.PoiId == poi.Id).StayDurationMinutes.Should().Be(120);
+        shortened.IsSuccess.Should().BeTrue();
+        shortened.Value.Items.Single(item => item.PoiId == poi.Id).StayDurationMinutes.Should().Be(105);
+    }
+
+    /// <summary>
+    /// 15 minutes are missing and have to be split 7 and 8 between two equal visits. The preview lists the places the
+    /// other way round and the CSP may have no time at all: creation still cuts exactly what was offered.
+    /// </summary>
+    [Theory]
+    [InlineData(2500)]
+    [InlineData(0)]
+    public async Task Handle_ShorterVisitsOffer_CutsExactlyWhatThePreviewShowed(int cspTimeLimitMilliseconds)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var first = await SeedSelectablePoiAsync(dbContext, "First museum", 16.0471m, 108.2068m, visitMinutes: 120);
+        var second = await SeedSelectablePoiAsync(dbContext, "Second museum", 16.0615m, 108.2277m, visitMinutes: 120);
+        var options = new SchedulingGenerationOptions
+        {
+            SolverMode = SchedulingSolverMode.Csp,
+            Csp = new CspOptions
+            {
+                Mode = ObjectiveMode.WeightedUtility,
+                TimeLimitMilliseconds = cspTimeLimitMilliseconds,
+            },
+        };
+        // 25 + 120 + 25 + 120 + 30 = 320 minutes.
+        var command = CreateCommand(Guid.NewGuid()) with { AvailableMinutes = 305, MandatoryPoiIds = [first.Id, second.Id] };
+        var start = new RoutePoint(command.StartLatitude, command.StartLongitude);
+        var preview = await new PlanFeasibilityAnalyzer(new FixedRouteDurationProvider(), options, _clock.UtcNow)
+            .AnalyzeAsync(
+                new GenerationInput(
+                    command.StartAt.ToUniversalTime(),
+                    TimeZoneInfo.FindSystemTimeZoneById(command.TimeZoneId),
+                    start,
+                    start,
+                    command.AvailableMinutes,
+                    command.TransportMode,
+                    command.RestPreference,
+                    command.BudgetVnd,
+                    new[] { second, first }
+                        .Select(poi => CreateSchedulingRequestCommandHandler.ToCandidate(poi, new HashSet<string>(), null))
+                        .ToArray(),
+                    [first.Id, second.Id]),
+                CancellationToken.None);
+        var offer = preview.Options.Single(option => option.Kind == PlanOptionKind.ShorterVisits);
+
+        var created = await CreateHandler(dbContext, generationOptions: options).Handle(
+            command with
+            {
+                StartAt = offer.StartAtUtc,
+                AvailableMinutes = offer.AvailableMinutes,
+                MandatoryPoiIds = offer.MandatoryPoiIds.ToArray(),
+                AllowShorterVisits = offer.AllowShorterVisits,
+                BudgetVnd = offer.BudgetVnd,
+            },
+            CancellationToken.None);
+
+        created.IsSuccess.Should().BeTrue();
+        created.Value.Items
+            .Where(item => item.PoiId.HasValue)
+            .ToDictionary(item => item.PoiId!.Value, item => item.StayDurationMinutes)
+            .Should().BeEquivalentTo(offer.ShortenedVisits.ToDictionary(visit => visit.PoiId, visit => visit.ToMinutes));
+    }
+
+    // UC-10 phase 2 (A2): the pace scales the visit minutes of the places the system picks, never the mandatory ones.
+    private static WeightedRequestInputsFactory DurationFactorFactory(double relaxed = 1.2, double moderate = 1.0, double fast = 1.0) =>
+        new(new PersonalParamsFactory(Options.Create(new PersonalizationOptions
+        {
+            VisitDurationFactor = new Dictionary<TravelerPace, double>
+            {
+                [TravelerPace.Relaxed] = relaxed,
+                [TravelerPace.Moderate] = moderate,
+                [TravelerPace.Fast] = fast,
+            },
+        })));
+
+    private async Task<(long MandatoryId, long OptionalId, Dictionary<long, int> Stays)> CreateWithPaceAsync(
+        TravelerPace? pace,
+        double relaxedFactor = 1.2)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var mandatory = await SeedSelectablePoiAsync(dbContext, "Mandatory place", 16.0471m, 108.2068m);
+        var optional = await SeedSelectablePoiAsync(dbContext, "Optional place", 16.0480m, 108.2070m);
+        var profile = TravelerProfile.CreateEmpty(42, _clock.UtcNow);
+        profile.ReplacePreferences(null, null, pace, null, null, _clock.UtcNow);
+        dbContext.TravelerProfiles.Add(profile);
+        await dbContext.SaveChangesAsync();
+
+        var result = await CreateHandler(dbContext, weightedInputsFactory: DurationFactorFactory(relaxedFactor)).Handle(
+            CreateCommand(Guid.NewGuid()) with { AvailableMinutes = 360, MandatoryPoiIds = [mandatory.Id] },
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var stays = result.Value.Items
+            .Where(item => item.PoiId.HasValue)
+            .ToDictionary(item => item.PoiId!.Value, item => item.StayDurationMinutes);
+        return (mandatory.Id, optional.Id, stays);
+    }
+
+    [Fact]
+    public async Task Handle_Relaxed_GivesOptionalPlacesTheScaledDuration_AndMandatoryTheOriginal()
+    {
+        var (mandatoryId, optionalId, stays) = await CreateWithPaceAsync(TravelerPace.Relaxed);
+
+        stays[mandatoryId].Should().Be(60);
+        stays.Should().ContainKey(optionalId, "a 6 hour window leaves room for the optional place");
+        stays[optionalId].Should().Be(70);
+    }
+
+    [Theory]
+    [InlineData(TravelerPace.Moderate)]
+    [InlineData(TravelerPace.Fast)]
+    [InlineData(null)]
+    public async Task Handle_ModerateFastOrNoPace_KeepsOriginalDurations(TravelerPace? pace)
+    {
+        var (mandatoryId, optionalId, stays) = await CreateWithPaceAsync(pace);
+
+        stays[mandatoryId].Should().Be(60);
+        stays[optionalId].Should().Be(60);
+    }
+
+    // UC-10 draft overflow (5.1, acceptance 1): the chosen place needs more time than the window, so the traveler gets
+    // a draft that returns late instead of an error.
+    [Fact]
+    public async Task Handle_ChosenPlaceNeedingMoreTime_SavesAnOverTimeDraft()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var poi = await SeedSelectablePoiAsync(dbContext, "Long museum", 16.0471m, 108.2068m, visitMinutes: 480);
+        var command = CreateCommand(Guid.NewGuid()) with { AvailableMinutes = 120, MandatoryPoiIds = [poi.Id] };
+
+        var result = await CreateHandler(dbContext).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.Value.Items.Single(item => item.PoiId == poi.Id).StayDurationMinutes.Should().Be(480);
+        var overflow = await OverflowOfAsync(dbContext, result.Value.ItineraryId);
+        overflow.LateMinutes.Should().BeGreaterThan(0);
+        overflow.UnplacedPoiIds.Should().BeEmpty();
+    }
+
+    // UC-10 draft overflow (5.1, acceptance 2): even midnight is too early for every place, so the fewest are left out
+    // and reported; nothing is planned after midnight.
+    [Fact]
+    public async Task Handle_TooManyChosenPlacesForTheDay_LeavesTheFewestOutAndNeverPassesMidnight()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var places = new List<PointOfInterest>();
+        foreach (var (name, latitude) in new[] { ("First museum", 16.0471m), ("Second museum", 16.0480m), ("Third museum", 16.0490m) })
+        {
+            var poi = PointOfInterest.Create(
+                PoiCategory.Create("Culture", null), name, latitude, 108.2068m, 1, _clock.UtcNow,
+                averageVisitDurationMinutes: 120);
+            poi.ConfigurePlanningMetadata(60_000m, "https://example.com/" + places.Count, _clock.UtcNow);
+            poi.AddOpeningHour(PoiOpeningHour.Create(2, new TimeOnly(7, 0), new TimeOnly(23, 59), false));
+            dbContext.PointsOfInterest.Add(poi);
+            places.Add(poi);
+        }
+
+        await dbContext.SaveChangesAsync();
+        // 18:00 start: three visits of 120 minutes and their legs run past midnight, two of them do not.
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            StartAt = new DateTimeOffset(2026, 10, 20, 18, 0, 0, TimeSpan.FromHours(7)),
+            AvailableMinutes = 120,
+            MandatoryPoiIds = places.Select(poi => poi.Id).ToArray(),
+        };
+
+        var result = await CreateHandler(dbContext).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var midnight = new DateTimeOffset(2026, 10, 21, 0, 0, 0, TimeSpan.FromHours(7));
+        result.Value.Items.Should().OnlyContain(item => item.PlannedDeparture <= midnight);
+        var overflow = await OverflowOfAsync(dbContext, result.Value.ItineraryId);
+        overflow.UnplacedPoiIds.Should().ContainSingle();
+        overflow.PlannedReturnUtc.Should().BeOnOrBefore(midnight);
+        result.Value.Items.Where(item => item.PoiId.HasValue).Should().HaveCount(2);
+        // The place left out stays chosen.
+        (await dbContext.SchedulingRequests.AsNoTracking().SingleAsync()).MandatoryPoiIdsJson
+            .Should().Contain(overflow.UnplacedPoiIds[0].ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static async Task<ItineraryOverflowDto> OverflowOfAsync(TestDbContext dbContext, long itineraryId)
+    {
+        var itinerary = await dbContext.Itineraries
+            .AsNoTracking()
+            .Include(item => item.Items)
+            .SingleAsync(item => item.Id == itineraryId);
+        var request = await dbContext.SchedulingRequests.AsNoTracking().SingleAsync();
+        return ItineraryOverflowDto.From(itinerary, request);
+    }
+
+    // A place that is only too long gives an over-time draft instead (see the tests above).
+    [Theory]
+    [InlineData("over-budget")]
+    [InlineData("unknown-cost")]
+    [InlineData("closed-that-day")]
+    [InlineData("unreachable")]
+    [InlineData("transit-unsupported")]
+    public async Task Handle_AllowShorterVisits_WhenShorteningCannotHelp_KeepsTheSameError(string reason)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var poi = PointOfInterest.Create(
+            PoiCategory.Create("Culture", null), "Chosen museum", 16.0471m, 108.2068m, 1, _clock.UtcNow,
+            averageVisitDurationMinutes: 120);
+        poi.ConfigurePlanningMetadata(
+            reason == "unknown-cost" ? null : 60_000m,
+            "https://example.com/chosen",
+            _clock.UtcNow);
+        // The trip starts on a Tuesday (2).
+        poi.AddOpeningHour(PoiOpeningHour.Create(
+            (byte)(reason == "closed-that-day" ? 3 : 2), new TimeOnly(7, 0), new TimeOnly(20, 0), false));
+        dbContext.PointsOfInterest.Add(poi);
+        await dbContext.SaveChangesAsync();
+        IRouteDurationProvider routing = reason switch
+        {
+            "unreachable" => new UnreachableRouteDurationProvider(),
+            "transit-unsupported" => new FailingRouteDurationProvider(
+                RouteDurationProviderFailureKind.UnsupportedMode, supportsTransit: true),
+            _ => new FixedRouteDurationProvider(),
+        };
+        var handler = CreateHandler(dbContext, routeDurationProvider: routing);
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            MandatoryPoiIds = [poi.Id],
+            AvailableMinutes = 480,
+            BudgetVnd = reason == "over-budget" ? 50_000m : 800_000m,
+            TransportMode = reason == "transit-unsupported" ? TransportMode.PublicTransit : TransportMode.Motorbike,
+        };
+
+        var withoutShortening = await handler.Handle(command, CancellationToken.None);
+        var withShortening = await handler.Handle(
+            command with { IdempotencyKey = Guid.NewGuid(), AllowShorterVisits = true },
+            CancellationToken.None);
+
+        withoutShortening.IsFailure.Should().BeTrue();
+        withShortening.IsFailure.Should().BeTrue();
+        withShortening.ErrorCode.Should().Be(withoutShortening.ErrorCode);
+        withShortening.ErrorMessage.Should().Be(withoutShortening.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(false, true, 1)]
+    [InlineData(true, false, 1)]
+    // One extra matrix for the chosen places on their own.
+    [InlineData(true, true, 2)]
+    public async Task Handle_CallsRoutingAgainOnlyToFitChosenPlaces(
+        bool allowShorterVisits,
+        bool choosesAPlace,
+        int expectedCalls)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var chosen = await SeedSelectablePoiAsync(dbContext);
+        await SeedSelectablePoiAsync(dbContext, "Dragon Bridge", 16.0615m, 108.2277m);
+        var routing = new RecordingRouteDurationProvider();
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            AllowShorterVisits = allowShorterVisits,
+            MandatoryPoiIds = choosesAPlace ? [chosen.Id] : [],
+        };
+
+        var result = await CreateHandler(dbContext, routeDurationProvider: routing)
+            .Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        routing.CallCount.Should().Be(expectedCalls);
+    }
+
+    private sealed class UnreachableRouteDurationProvider : IRouteDurationProvider
+    {
+        public Task<RouteDurationMatrix> GetMatrixAsync(
+            IReadOnlyList<RoutePoint> points,
+            TransportMode transportMode,
+            CancellationToken cancellationToken)
+        {
+            var durations = new int[points.Count, points.Count];
+            var unreachable = new bool[points.Count, points.Count];
+            for (var row = 0; row < points.Count; row++)
+            {
+                for (var column = 0; column < points.Count; column++)
+                {
+                    // The start and end reach each other; no road reaches any place.
+                    var isPlace = points[row].PoiId.HasValue || points[column].PoiId.HasValue;
+                    unreachable[row, column] = row != column && isPlace;
+                    durations[row, column] = row == column ? 0 : 15;
+                }
+            }
+
+            return Task.FromResult(RouteDurationMatrix.Create(durations, unreachable));
+        }
+    }
+
     private sealed class RecordingShadowRunner : IShadowSchedulingRunner
     {
         public List<ShadowWorkItem> EnqueuedItems { get; } = [];
@@ -3085,7 +3563,8 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         WeightedRequestInputsFactory? weightedInputsFactory = null,
         IShadowSchedulingRunner? shadowRunner = null,
         ShadowOptions? shadowOptions = null,
-        IItineraryExplanationQueue? explanationQueue = null)
+        IItineraryExplanationQueue? explanationQueue = null,
+        TimeOfDayOptions? timeOfDayOptions = null)
     {
         return new(
             dbContext,
@@ -3103,6 +3582,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             explanationLogger,
             generateRateLimiter,
             reservationOptions,
+            timeOfDayOptions: timeOfDayOptions,
             weightedInputsFactory: weightedInputsFactory,
             shadowRunner: shadowRunner,
             shadowOptions: shadowOptions,
@@ -3179,7 +3659,8 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         TestDbContext dbContext,
         string name,
         decimal latitude,
-        decimal longitude)
+        decimal longitude,
+        int visitMinutes = 60)
     {
         var category = PoiCategory.Create("Culture", null);
         var poi = PointOfInterest.Create(
@@ -3189,7 +3670,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             longitude,
             1,
             new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
-            averageVisitDurationMinutes: 60);
+            averageVisitDurationMinutes: visitMinutes);
         poi.ConfigurePlanningMetadata(60_000m, "https://example.com/cham", DateTimeOffset.UtcNow);
         poi.AddOpeningHour(PoiOpeningHour.Create(2, new TimeOnly(7, 0), new TimeOnly(20, 0), false));
         dbContext.PointsOfInterest.Add(poi);

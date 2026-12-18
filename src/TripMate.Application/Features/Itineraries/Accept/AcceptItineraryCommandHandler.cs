@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Itineraries.Common;
+using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.Itineraries.Accept;
 
@@ -33,7 +34,7 @@ public sealed class AcceptItineraryCommandHandler(
         return await dbContext.ExecuteInSerializableTransactionAsync(
             async transactionCancellationToken =>
             {
-                await itineraryMutationLock.AcquireAsync(
+                await itineraryMutationLock.AcquireForAsync(
                     lockResource.Value,
                     transactionCancellationToken);
 
@@ -57,9 +58,24 @@ public sealed class AcceptItineraryCommandHandler(
                         "Only the itinerary owner can accept it.");
                 }
 
+                // UC-10 multi-day (5.3): accepting one day accepts the trip. A walked day keeps the Active status, so
+                // its finished route is checked first and then no day changes. Single-day itineraries are unaffected.
+                var tripId = lockResource.Value.TripId;
+                if (tripId is not null
+                    && await ItineraryNavigationLock.IsRouteFinishedAsync(
+                        dbContext,
+                        access.SchedulingRequestId,
+                        transactionCancellationToken))
+                {
+                    return Result.Failure<ItineraryDetailResponse>(
+                        ItineraryErrorCodes.InvalidState,
+                        "This day has already been travelled and can no longer be accepted.");
+                }
+
+                var acceptedAt = dateTimeProvider.UtcNow;
                 try
                 {
-                    access.CurrentItinerary.Accept(dateTimeProvider.UtcNow);
+                    access.CurrentItinerary.Accept(acceptedAt);
                 }
                 catch (InvalidOperationException exception)
                 {
@@ -68,12 +84,45 @@ public sealed class AcceptItineraryCommandHandler(
                         exception.Message);
                 }
 
+                if (tripId is not null)
+                {
+                    await AcceptDraftDaysAsync(
+                        tripId.Value,
+                        access.SchedulingRequestId,
+                        acceptedAt,
+                        transactionCancellationToken);
+                }
+
                 await dbContext.SaveChangesAsync(transactionCancellationToken);
                 return await LoadResponseAsync(
                     access.CurrentItinerary.Id,
                     transactionCancellationToken);
             },
             cancellationToken);
+    }
+
+    /// <summary>
+    /// The other days of the trip: only a day whose current version is a draft becomes active; active, completed and
+    /// cancelled days are left alone.
+    /// </summary>
+    private async Task AcceptDraftDaysAsync(
+        long tripId,
+        long acceptedRequestId,
+        DateTimeOffset acceptedAt,
+        CancellationToken cancellationToken)
+    {
+        var versions = await dbContext.Itineraries
+            .Where(itinerary => itinerary.SchedulingRequest!.TripId == tripId
+                && itinerary.SchedulingRequestId != acceptedRequestId)
+            .ToListAsync(cancellationToken);
+        var currentDrafts = versions
+            .GroupBy(version => version.SchedulingRequestId)
+            .Select(day => day.OrderByDescending(version => version.Version).ThenByDescending(version => version.Id).First())
+            .Where(version => version.Status == Itinerary.DraftStatus);
+        foreach (var draft in currentDrafts)
+        {
+            draft.Accept(acceptedAt);
+        }
     }
 
     private async Task<Result<ItineraryDetailResponse>> LoadResponseAsync(
@@ -88,7 +137,17 @@ public sealed class AcceptItineraryCommandHandler(
             .SingleAsync(item => item.Id == itineraryId, cancellationToken);
 
         var context = await ItineraryDetailContext.LoadAsync(dbContext, itinerary.SchedulingRequestId, cancellationToken);
+        var thumbnails = await GetDetail.GetItineraryDetailQueryHandler.LoadThumbnailsAsync(
+            dbContext,
+            itinerary,
+            cancellationToken);
         return Result.Success(
-            GetDetail.GetItineraryDetailQueryHandler.ToResponse(itinerary, true, context.Request, context.EndPoi));
+            GetDetail.GetItineraryDetailQueryHandler.ToResponse(
+                itinerary,
+                true,
+                context.Request,
+                context.EndPoi,
+                thumbnails: thumbnails,
+                tripReturn: context.TripReturn));
     }
 }

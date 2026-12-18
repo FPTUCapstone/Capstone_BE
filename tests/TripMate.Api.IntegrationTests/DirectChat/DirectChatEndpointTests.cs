@@ -82,7 +82,7 @@ public sealed class DirectChatEndpointTests
         var started = await alice.PostAsJsonAsync("/api/v1/direct-conversations", new { otherUserId = 102 });
         Assert.Equal(HttpStatusCode.OK, started.StatusCode);
         var conversationJson = await started.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(new[] { "avatarUrl", "conversationId", "displayName", "lastMessage", "lastMessageAtUtc", "otherUserId", "unreadCount" },
+        Assert.Equal(new[] { "avatarUrl", "conversationId", "createdAtUtc", "displayName", "lastMessage", "lastMessageAtUtc", "otherUserId", "unreadCount" },
             conversationJson.EnumerateObject().Select(p => p.Name).Order().ToArray());
         var conversation = conversationJson.Deserialize<DirectConversationDto>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         var id = conversation.ConversationId;

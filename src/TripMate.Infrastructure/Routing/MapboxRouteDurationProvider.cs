@@ -4,6 +4,10 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 using TripMate.Application.Features.Scheduling.Common;
@@ -16,10 +20,13 @@ namespace TripMate.Infrastructure.Routing;
 /// road network Web and Mobile draw with Mapbox Directions. A request accepts at most
 /// <see cref="MaxCoordinatesPerRequest"/> coordinates, so a bigger matrix is split into block pairs
 /// (see <see cref="PlanRequests"/>) that run in parallel and are stitched back into one directed matrix.
+/// Every request sent is logged with its element count, the unit Mapbox bills.
 /// </summary>
 public sealed class MapboxRouteDurationProvider(
     HttpClient httpClient,
-    IOptions<MapboxRoutingOptions> options) : IRouteDurationProvider
+    IOptions<MapboxRoutingOptions> options,
+    ILogger<MapboxRouteDurationProvider>? logger = null,
+    IHttpContextAccessor? httpContextAccessor = null) : IRouteDurationProvider
 {
     public const string ProviderName = "Mapbox";
 
@@ -28,6 +35,9 @@ public sealed class MapboxRouteDurationProvider(
 
     /// <summary>Largest block; the coordinates of two blocks together must stay within the request limit.</summary>
     private const int MaxBlockSize = MaxCoordinatesPerRequest / 2;
+
+    private readonly ILogger<MapboxRouteDurationProvider> _logger =
+        logger ?? NullLogger<MapboxRouteDurationProvider>.Instance;
 
     public async Task<RouteDurationMatrix> GetMatrixAsync(
         IReadOnlyList<RoutePoint> points,
@@ -47,10 +57,11 @@ public sealed class MapboxRouteDurationProvider(
 
         var profile = ToProfile(transportMode);
         var requests = PlanRequests(points.Count);
+        var caller = DescribeCaller();
 
         try
         {
-            var responses = await FetchAllAsync(points, requests, profile, accessToken, cancellationToken);
+            var responses = await FetchAllAsync(points, requests, profile, accessToken, caller, cancellationToken);
             return BuildMatrix(points.Count, requests, responses, DurationFactor(transportMode));
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
@@ -124,11 +135,12 @@ public sealed class MapboxRouteDurationProvider(
         IReadOnlyList<int[]> requests,
         string profile,
         string accessToken,
+        (string Operation, string RequestId) caller,
         CancellationToken cancellationToken)
     {
         if (requests.Count == 1)
         {
-            return [await FetchAsync(points, requests[0], profile, accessToken, cancellationToken)];
+            return [await FetchAsync(points, requests[0], profile, accessToken, caller, cancellationToken)];
         }
 
         // The first real failure wins: siblings cancelled because of it must not be reported as a timeout.
@@ -138,7 +150,7 @@ public sealed class MapboxRouteDurationProvider(
         {
             try
             {
-                return await FetchAsync(points, request, profile, accessToken, linked.Token);
+                return await FetchAsync(points, request, profile, accessToken, caller, linked.Token);
             }
             catch (Exception ex)
             {
@@ -164,25 +176,66 @@ public sealed class MapboxRouteDurationProvider(
         int[] indexes,
         string profile,
         string accessToken,
+        (string Operation, string RequestId) caller,
         CancellationToken cancellationToken)
     {
         var coordinates = string.Join(';', indexes.Select(index => FormatCoordinate(points[index])));
         var uri = $"directions-matrix/v1/mapbox/{profile}/{coordinates}"
             + $"?annotations=duration,distance&access_token={Uri.EscapeDataString(accessToken)}";
 
-        using var response = await httpClient.GetAsync(uri, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadFromJsonAsync<MatrixResponse>(cancellationToken);
-
-        // NoRoute (every pair unreachable) still carries a well-formed all-null matrix.
-        if (payload is null
-            || payload.Code is not ("Ok" or "NoRoute")
-            || !HasMatrixShape(payload.Durations, indexes.Length))
+        // A caller that already gave up sends nothing, so there is nothing to count.
+        cancellationToken.ThrowIfCancellationRequested();
+        var succeeded = false;
+        try
         {
-            throw InvalidProviderResponse("Mapbox returned an invalid duration matrix.");
+            using var response = await httpClient.GetAsync(uri, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var payload = await response.Content.ReadFromJsonAsync<MatrixResponse>(cancellationToken);
+
+            // NoRoute (every pair unreachable) still carries a well-formed all-null matrix.
+            if (payload is null
+                || payload.Code is not ("Ok" or "NoRoute")
+                || !HasMatrixShape(payload.Durations, indexes.Length))
+            {
+                throw InvalidProviderResponse("Mapbox returned an invalid duration matrix.");
+            }
+
+            succeeded = true;
+            return payload;
+        }
+        finally
+        {
+            _logger.LogInformation(
+                "Mapbox matrix call: elements={Elements} points={Points} profile={Profile} "
+                    + "operation={Operation} requestId={RequestId} succeeded={Succeeded}",
+                indexes.Length * indexes.Length,
+                indexes.Length,
+                profile,
+                caller.Operation,
+                caller.RequestId,
+                succeeded);
+        }
+    }
+
+    /// <summary>
+    /// Which API call is asking, for the element log. The route template stands in for the path, which holds ids.
+    /// </summary>
+    private (string Operation, string RequestId) DescribeCaller()
+    {
+        try
+        {
+            if (httpContextAccessor?.HttpContext is { } context)
+            {
+                var template = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unknown";
+                return ($"{context.Request.Method} {template}", context.TraceIdentifier);
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // Work that outlived its request: a log label must not fail the route lookup.
         }
 
-        return payload;
+        return ("background", "-");
     }
 
     private static RouteDurationMatrix BuildMatrix(
