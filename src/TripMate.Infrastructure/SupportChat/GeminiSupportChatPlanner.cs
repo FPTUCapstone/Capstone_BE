@@ -57,20 +57,34 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
         "địa điểm nổi tiếng Đà Nẵng", "quán cà phê Hà Nội", "bảo tàng TP.HCM", "bãi biển
         đẹp"). Set destination to the city or area, search to a keyword if any. Use browsePois
         only for explicit navigation to the POI browse page, not for a search request.
-        categoryName contains the specific type of POI the user is looking for, taken from the
-        Vietnamese phrasing in their request (e.g. "nhà hàng", "quán cà phê", "bảo tàng",
-        "bãi biển", "điểm vui chơi", "chùa", "công viên", "quán ăn", "bar", "khách sạn",
-        "làng nghề", "thác nước"). Use the most natural Vietnamese category term. Leave null
-        when the user asks for general "địa điểm" or "nơi tham quan" without a specific type.
-        Do not put categoryName into search; they are separate fields.
+        categoryNames lists every distinct POI category type the user is asking about. Use ONLY
+        names from this exact list (choose the best match even if the user uses a synonym or alias):
+        "Ẩm thực" (nhà hàng, quán ăn, café, cà phê, quán cà phê, bar, ăn uống, restaurant),
+        "Bãi biển" (biển, bãi tắm),
+        "Bảo tàng",
+        "Thiên nhiên" (núi, rừng, suối, thác nước, hang động, hồ, thiên nhiên),
+        "Điểm tham quan thiên nhiên" (vườn quốc gia, khu bảo tồn, điểm tham quan tự nhiên),
+        "Văn hóa" (làng nghề, lễ hội, nghệ thuật truyền thống, văn hóa địa phương),
+        "Danh lam & Di sản" (di sản, danh lam thắng cảnh, đền, chùa, di tích),
+        "Lịch sử" (lịch sử, địa điểm lịch sử),
+        "Kiến trúc" (kiến trúc, nhà thờ, tòa nhà đặc biệt, cầu),
+        "Mua sắm" (mua sắm, chợ, trung tâm thương mại, siêu thị),
+        "Giải trí" (vui chơi, giải trí, hoạt động ngoài trời, thể thao, leo núi, lặn biển),
+        "Công viên chủ đề" (công viên chủ đề, amusement park, khu vui chơi lớn),
+        "Công viên nước" (công viên nước, water park),
+        "Thư giãn" (spa, thư giãn, nghỉ ngơi, yoga, massage).
+        When the user's request spans several types (e.g. "ăn uống, vui chơi và tham quan"),
+        include all matching categories. Leave categoryNames as [] when the user asks for general
+        "địa điểm" or "nơi tham quan" without any specific type.
+        Do not put category names into search; they are separate fields.
         Choose poiDetail when the user asks about a specific POI's opening hours, description,
         entry fee, address or details (e.g. "giờ mở cửa Nhà thờ Đức Bà", "Bảo tàng Mỹ thuật
         có mở cửa thứ 2 không", "phí vào cửa Suối Tiên"). Set resourceId if a specific POI id
         is available; otherwise set search to the POI name and destination to its city.
         Choose recommendedPois when the user asks for personalised POI suggestions based on their
         interests or without a specific city (e.g. "gợi ý địa điểm phù hợp sở thích của tôi",
-        "nên đi đâu", "địa điểm nào hay"). destination and search may be null. categoryName
-        may be set if the user mentions a preferred type (e.g. "gợi ý quán ăn theo sở thích").
+        "nên đi đâu", "địa điểm nào hay"). destination and search may be null. categoryNames
+        may be set if the user mentions preferred types (e.g. "gợi ý quán ăn theo sở thích").
         Choose favoritePois when the user asks about their saved or favourite places (e.g.
         "địa điểm yêu thích của tôi", "xem danh sách POI đã lưu").
         Never invent names, tour IDs, booking IDs, POI IDs, prices, dates or completed purchases.
@@ -116,9 +130,9 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
                         partySize = new { type = "INTEGER", nullable = true },
                         childCount = new { type = "INTEGER", nullable = true },
                         infantCount = new { type = "INTEGER", nullable = true },
-                        categoryName = nullableText,
+                        categoryNames = new { type = "ARRAY", nullable = true, items = new { type = "STRING" } },
                     },
-                    required = new[] { "intent", "search", "destination", "resourceId", "departureDate", "maxPrice", "partySize", "childCount", "infantCount", "categoryName" },
+                    required = new[] { "intent", "search", "destination", "resourceId", "departureDate", "maxPrice", "partySize", "childCount", "infantCount", "categoryNames" },
                 },
             },
         };
@@ -133,6 +147,16 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
         if (count != 7 && count != 9 && count != 10) throw new SupportChatUnavailableException();
         var price = plan.GetProperty("maxPrice");
         var party = plan.GetProperty("partySize");
+        IReadOnlyList<string>? categoryNames = null;
+        if (count >= 10 && plan.TryGetProperty("categoryNames", out var catNames) && catNames.ValueKind == JsonValueKind.Array)
+        {
+            var names = catNames.EnumerateArray()
+                .Select(e => e.GetString())
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s!)
+                .ToList();
+            categoryNames = names.Count > 0 ? names : null;
+        }
         var result = new ChatQueryPlan(plan.GetProperty("intent").GetString()!,
             plan.GetProperty("search").GetString(), plan.GetProperty("destination").GetString(),
             plan.GetProperty("resourceId").GetString(), plan.GetProperty("departureDate").GetString(),
@@ -140,7 +164,7 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
             party.ValueKind == JsonValueKind.Null ? null : party.GetInt32(),
             count == 7 || plan.GetProperty("childCount").ValueKind == JsonValueKind.Null ? null : plan.GetProperty("childCount").GetInt32(),
             count == 7 || plan.GetProperty("infantCount").ValueKind == JsonValueKind.Null ? null : plan.GetProperty("infantCount").GetInt32(),
-            count >= 10 && plan.TryGetProperty("categoryName", out var cat) && cat.ValueKind != JsonValueKind.Null ? cat.GetString() : null);
+            categoryNames);
         if (!new ChatQueryPlanValidator().Validate(result).IsValid) throw new SupportChatUnavailableException();
         return result;
     }
