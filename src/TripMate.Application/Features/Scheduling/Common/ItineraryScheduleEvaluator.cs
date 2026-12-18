@@ -19,7 +19,6 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
 {
     private const int AutoRestThresholdMinutes = 150;
     private const int RestDurationMinutes = 30;
-    public const int MaxDiningRestApproachMinutes = 15;
     private const int OpeningLookaheadDays = 7;
     private readonly SchedulingGenerationOptions _options = options ?? new SchedulingGenerationOptions();
     private int _evaluationCount;
@@ -100,7 +99,7 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
                 isMandatoryStop ? "Mandatory location" : "Suggested nearby location"));
 
             continuousMinutes += candidate.VisitDurationMinutes;
-            if (IsDiningRest(candidate, currentTime, input.TimeZone))
+            if (IsDiningRest(candidate))
             {
                 continuousMinutes = 0;
                 restCount++;
@@ -331,30 +330,20 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
             _ => false,
         };
 
-    /// <summary>An explicit dining stop can satisfy rest without losing its visit cost or editing identity.</summary>
-    public static bool IsDiningRest(GenerationCandidate candidate, DateTimeOffset arrival, TimeZoneInfo timeZone)
-    {
-        if (candidate.VisitDurationMinutes < RestDurationMinutes
-            || !PoiCategoryNames.IsFoodAndDrink(candidate.CategoryName)) return false;
-        if (candidate.HasShelter || candidate.IndoorOutdoor == IndoorOutdoorType.Indoor) return true;
+    /// <summary>
+    /// A food or drink stop the traveler chose is a rest, whatever its length, distance or time of day (2026-12-17,
+    /// itinerary 1811): sitting down to eat or drink is the break, so no separate free rest is added before it.
+    /// </summary>
+    public static bool IsDiningRest(GenerationCandidate candidate) =>
+        PoiCategoryNames.IsFoodAndDrink(candidate.CategoryName);
 
-        var localArrival = TimeZoneInfo.ConvertTime(arrival, timeZone).DateTime;
-        var localDeparture = localArrival.AddMinutes(candidate.VisitDurationMinutes);
-        for (var day = localArrival.Date; day <= localDeparture.Date; day = day.AddDays(1))
-        {
-            if (localArrival < day.AddHours(14).AddMinutes(30) && localDeparture > day.AddHours(11)) return false;
-        }
-        return true;
-    }
-
+    /// <summary>The rest due now is taken at the next stop when it is food or drink and open on arrival.</summary>
     public bool CanDeferRestToDining(GenerationCandidate? next, DateTimeOffset currentTime,
         int travelMinutes, GenerationInput input)
     {
-        if (next is null || !PoiCategoryNames.IsFoodAndDrink(next.CategoryName)) return false;
-        var arrival = AlignToOpeningHours(currentTime.AddMinutes(travelMinutes + _options.TransitionBufferMinutes), next, input.TimeZone);
-        return arrival != DateTimeOffset.MinValue
-            && arrival <= currentTime.AddMinutes(MaxDiningRestApproachMinutes)
-            && IsDiningRest(next, arrival, input.TimeZone)
+        if (next is null || !IsDiningRest(next)) return false;
+        var arrival = currentTime.AddMinutes(travelMinutes + _options.TransitionBufferMinutes);
+        return AlignToOpeningHours(arrival, next, input.TimeZone) == arrival
             && FitsOpeningHours(arrival, arrival.AddMinutes(next.VisitDurationMinutes), next, input.TimeZone);
     }
 
