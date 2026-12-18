@@ -26,10 +26,10 @@ public sealed class ProviderRequestEventsTests
         await db.SaveChangesAsync();
 
         var notification = await db.Notifications.SingleAsync();
-        notification.Title.Should().Be("Yêu cầu đã được chấp nhận - chờ thanh toán");
+        notification.Title.Should().Be("Yêu cầu đã được chấp nhận - chờ thanh toán · SR-77");
         // Deadline = accept + 24h = 11:00 on 04/12/2026 in Vietnam.
         notification.Body.Should().Be(
-            "SR-77: Đối tác đã chấp nhận yêu cầu. Vui lòng đặt cọc 99.999 VND trước 11:00 04/12/2026 (giờ Việt Nam).");
+            "Đối tác đã chấp nhận yêu cầu. Vui lòng đặt cọc 99.999 VND trước 11:00 04/12/2026 (giờ Việt Nam).");
         AssertNoPii(notification.Body!);
     }
 
@@ -43,7 +43,7 @@ public sealed class ProviderRequestEventsTests
         await db.SaveChangesAsync();
 
         (await db.Notifications.SingleAsync()).Body.Should().Be(
-            "SR-77: Đối tác đã chấp nhận yêu cầu. Vui lòng thanh toán 1.250.000 VND trước 11:00 04/12/2026 (giờ Việt Nam).");
+            "Đối tác đã chấp nhận yêu cầu. Vui lòng thanh toán 1.250.000 VND trước 11:00 04/12/2026 (giờ Việt Nam).");
     }
 
     [Fact]
@@ -57,9 +57,9 @@ public sealed class ProviderRequestEventsTests
         await db.SaveChangesAsync();
 
         var notification = await db.Notifications.SingleAsync();
-        notification.Title.Should().Be("Yêu cầu đã hết hạn thanh toán");
+        notification.Title.Should().Be("Yêu cầu đã hết hạn thanh toán · SR-77");
         notification.Body.Should().Be(
-            "SR-77: Yêu cầu đặt dịch vụ của bạn đã hết hạn vì chưa được thanh toán trước hạn. Bạn có thể gửi yêu cầu mới.");
+            "Yêu cầu đặt dịch vụ của bạn đã hết hạn vì chưa được thanh toán trước hạn. Bạn có thể gửi yêu cầu mới.");
         AssertNoPii(notification.Body!);
     }
 
@@ -81,7 +81,7 @@ public sealed class ProviderRequestEventsTests
     }
 
     [Fact]
-    // Every booking notice starts with its code, so a traveler with several bookings knows which one changed (UAT R27).
+    // Every booking notice names its code in the title, so a traveler with several bookings knows which one changed (UAT R27).
     public async Task Completed_keeps_its_text_and_an_unknown_status_never_claims_completion()
     {
         await using var db = NewDatabase();
@@ -94,8 +94,24 @@ public sealed class ProviderRequestEventsTests
         await db.SaveChangesAsync();
 
         var bodies = await db.Notifications.OrderBy(item => item.Id).Select(item => item.Body).ToListAsync();
-        bodies[0].Should().Be("SR-77: Dịch vụ bạn đặt được ghi nhận là đã hoàn thành.");
-        bodies[1].Should().Be("SR-77: Yêu cầu đặt dịch vụ của bạn đã được cập nhật.");
+        bodies[0].Should().Be("Dịch vụ bạn đặt được ghi nhận là đã hoàn thành.");
+        bodies[1].Should().Be("Yêu cầu đặt dịch vụ của bạn đã được cập nhật.");
+    }
+
+    [Fact]
+    public async Task A_full_length_rejection_reason_is_kept_and_the_code_is_in_the_title()
+    {
+        await using var db = NewDatabase();
+        var booking = ServiceBooking.CreatePendingRequest(10, 20, Now.AddDays(5), null, 1, 100_000m, Now);
+        booking.Id = 77;
+        booking.TryDecide(ServiceBooking.Rejected, new string('R', ServiceBooking.RejectionReasonMaxLength), 30, Now).Should().BeTrue();
+
+        ProviderRequestEvents.Record(db, booking, 30, ServiceBooking.PendingConfirmation, Now);
+        await db.SaveChangesAsync();
+
+        var notification = await db.Notifications.SingleAsync();
+        notification.Body.Should().Be(new string('R', ServiceBooking.RejectionReasonMaxLength), "the reason is never cut");
+        notification.Title.Should().Be("Yêu cầu đặt dịch vụ bị từ chối · SR-77");
     }
 
     private static ServiceBooking Accepted(string policy, int? percent, decimal total)

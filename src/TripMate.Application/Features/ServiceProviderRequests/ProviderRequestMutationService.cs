@@ -226,9 +226,10 @@ public static class ProviderRequestEvents
             UserId = booking.TravelerUserId,
             Channel = NotificationChannel.InApp,
             Type = NotificationType,
-            Title = title,
-            // The booking code first, so a traveler with several bookings knows which one changed.
-            Body = $"SR-{booking.Id}: {body}",
+            // The booking code is in the title, so a traveler with several bookings knows which one changed while the
+            // body keeps the full rejection reason (up to its 1000 characters).
+            Title = $"{title} · SR-{booking.Id}",
+            Body = Fit(body),
             RelatedEntityType = EntityType,
             RelatedEntityId = booking.Id,
             Status = NotificationStatus.Pending,
@@ -294,6 +295,12 @@ public static class ProviderRequestEvents
             booking.Id, now);
     }
 
+    /// <summary>dbo.Notifications.body is nvarchar(1000).</summary>
+    public const int NotificationBodyMaxLength = 1000;
+
+    internal static string Fit(string body) =>
+        body.Length <= NotificationBodyMaxLength ? body : body[..(NotificationBodyMaxLength - 1)] + "…";
+
     internal static void Notify(IApplicationDbContext db, long userId, string title, string body, long bookingId,
         DateTimeOffset now) =>
         db.Notifications.Add(new Notification
@@ -302,7 +309,7 @@ public static class ProviderRequestEvents
             Channel = NotificationChannel.InApp,
             Type = NotificationType,
             Title = title,
-            Body = body,
+            Body = Fit(body),
             RelatedEntityType = EntityType,
             RelatedEntityId = bookingId,
             Status = NotificationStatus.Pending,
