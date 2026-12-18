@@ -24,4 +24,11 @@ public sealed record PoiListItemDto(
     decimal? DistanceKm,
     bool IsOpenNow,
     string? City = null,
-    PoiOpeningHourDto? TodayOpeningHours = null);
+    PoiOpeningHourDto? TodayOpeningHours = null,
+    string? RecommendationReason = null,
+    bool IsHighlight = false,
+    decimal? EstimatedVisitCost = null,
+    [property: JsonConverter(typeof(StrictStringEnumJsonConverterFactory))]
+    CostKind CostKind = CostKind.AdmissionTicket,
+    string HoursReliability = "unknown",
+    bool IsVerified = false);
