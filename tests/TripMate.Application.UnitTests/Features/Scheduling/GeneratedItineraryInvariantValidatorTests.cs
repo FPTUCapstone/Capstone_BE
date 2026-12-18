@@ -257,6 +257,7 @@ public sealed class GeneratedItineraryInvariantValidatorTests
         var (input, matrix, schedule) = CreateFrequentRestSchedule();
         var withoutRest = schedule.Plan.Items
             .Where(item => item.Kind != ItineraryItemKind.Rest)
+            .Select((item, index) => item with { SequenceNo = index + 1 })
             .ToArray();
         var corruptedPlan = schedule.Plan with { Items = withoutRest };
 
@@ -454,23 +455,25 @@ public sealed class GeneratedItineraryInvariantValidatorTests
             visitDurationMinutes: 130,
             cost: 10_000m,
             effectiveDesirabilityScore: 1m);
+        var last = OptionalRouteOptimizationScenarios.CreateCandidate(102, "Last visit", 30, 10_000m, 1m);
         var input = OptionalRouteOptimizationScenarios.CreateInput(
             availableMinutes: 300,
-            candidates: [candidate],
-            mandatoryPoiIds: [candidate.Id],
+            candidates: [candidate, last],
+            mandatoryPoiIds: [candidate.Id, last.Id],
             restPreference: RestPreference.Frequent);
         var matrix = RouteDurationMatrix.Create(new int[,]
         {
-            { 0, 5, 10 },
-            { 5, 0, 5 },
-            { 10, 5, 0 },
+            { 0, 5, 5, 10 },
+            { 5, 0, 5, 5 },
+            { 5, 5, 0, 5 },
+            { 10, 5, 5, 0 },
         });
         var schedule = new ItineraryScheduleEvaluator().Evaluate(
             input,
-            [candidate],
+            [candidate, last],
             matrix,
-            [candidate],
-            new Dictionary<long, int> { [candidate.Id] = 1 },
+            [candidate, last],
+            new Dictionary<long, int> { [candidate.Id] = 1, [last.Id] = 2 },
             CancellationToken.None);
         schedule.Should().NotBeNull();
         schedule!.Plan.Items.Should().Contain(item => item.Kind == ItineraryItemKind.Rest);

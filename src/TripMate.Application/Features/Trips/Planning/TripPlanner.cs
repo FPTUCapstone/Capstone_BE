@@ -378,6 +378,6 @@ public sealed class TripPlanner(
             errorCode == SchedulingErrorCodes.GenerationTimedOut
                 ? SchedulingErrorCodes.GenerationTimedOut
                 : SchedulingErrorCodes.ConstraintsInfeasible,
-            $"Day {dayNo}: {message}",
+            $"Ngày {dayNo}: {message}",
             new Dictionary<string, object?> { [DayKey] = dayNo });
 }

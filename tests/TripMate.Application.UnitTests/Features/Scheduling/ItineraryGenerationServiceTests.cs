@@ -271,13 +271,14 @@ public class ItineraryGenerationServiceTests
             RouteDurationMatrix.Create(
             new int[,]
             {
-                { 0, 20, 10, 15 },
-                { 20, 0, 10, 20 },
-                { 10, 10, 0, 10 },
-                { 15, 20, 10, 0 },
+                { 0, 20, 10, 20, 15 },
+                { 20, 0, 10, 15, 20 },
+                { 10, 10, 0, 10, 10 },
+                { 20, 15, 10, 0, 20 },
+                { 15, 20, 10, 20, 0 },
             })));
         var input = CreateInput(
-            availableMinutes: 300,
+            availableMinutes: 540,
             restPreference: RestPreference.Auto,
             candidates:
             [
@@ -287,8 +288,13 @@ public class ItineraryGenerationServiceTests
                     CategoryName = "Cafe",
                     HasShelter = true,
                 },
+                Candidate(13, "Second museum visit", 150, 0m, openingHours: [new GenerationOpeningHours(2, new TimeOnly(7, 0), new TimeOnly(23, 0))]),
             ],
-            mandatoryPoiIds: [12]);
+            mandatoryPoiIds: [12, 13]) with
+        {
+            // After lunch: only the rest between the two museums is under test.
+            StartAtUtc = StartAtUtc.AddHours(5),
+        };
 
         var result = await service.GenerateAsync(input, CancellationToken.None);
 
@@ -338,13 +344,14 @@ public class ItineraryGenerationServiceTests
             RouteDurationMatrix.Create(
             new int[,]
             {
-                { 0, 20, 10, 15 },
-                { 20, 0, 10, 20 },
-                { 10, 10, 0, 10 },
-                { 15, 20, 10, 0 },
+                { 0, 20, 10, 20, 15 },
+                { 20, 0, 10, 15, 20 },
+                { 10, 10, 0, 10, 10 },
+                { 20, 15, 10, 0, 20 },
+                { 15, 20, 10, 20, 0 },
             })));
         var input = CreateInput(
-            availableMinutes: 300,
+            availableMinutes: 540,
             restPreference: RestPreference.Auto,
             candidates:
             [
@@ -354,12 +361,17 @@ public class ItineraryGenerationServiceTests
                     CategoryName = "Natural attraction",
                     HasShelter = true,
                 },
+                Candidate(13, "Second museum visit", 150, 0m, openingHours: [new GenerationOpeningHours(2, new TimeOnly(7, 0), new TimeOnly(23, 0))]),
             ],
-            mandatoryPoiIds: [12]);
+            mandatoryPoiIds: [12, 13]) with
+        {
+            // After lunch: only the rest between the two museums is under test.
+            StartAtUtc = StartAtUtc.AddHours(5),
+        };
 
         // A sheltered outdoor place is also a visit candidate (audit 2026-11-09), so generation may visit it instead.
         // A fixed order without that visit pins the rest behavior this test is about.
-        var result = await service.GenerateFixedOrderAsync(input, [12], CancellationToken.None);
+        var result = await service.GenerateFixedOrderAsync(input, [12, 13], CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Items.Should().NotContain(item =>
@@ -516,13 +528,14 @@ public class ItineraryGenerationServiceTests
             RouteDurationMatrix.Create(
             new int[,]
             {
-                { 0, 20, 10, 15 },
-                { 20, 0, 10, 20 },
-                { 10, 10, 0, 10 },
-                { 15, 20, 10, 0 },
+                { 0, 20, 10, 20, 15 },
+                { 20, 0, 10, 15, 20 },
+                { 10, 10, 0, 10, 10 },
+                { 20, 15, 10, 0, 20 },
+                { 15, 20, 10, 20, 0 },
             })));
         var input = CreateInput(
-            availableMinutes: 300,
+            availableMinutes: 540,
             restPreference: RestPreference.Auto,
             candidates:
             [
@@ -532,8 +545,13 @@ public class ItineraryGenerationServiceTests
                     CategoryName = "Cafe",
                     HasShelter = true,
                 },
+                Candidate(13, "Second museum visit", 150, 0m, openingHours: [new GenerationOpeningHours(2, new TimeOnly(7, 0), new TimeOnly(23, 0))]),
             ],
-            mandatoryPoiIds: [12]);
+            mandatoryPoiIds: [12, 13]) with
+        {
+            // After lunch: only the rest between the two museums is under test.
+            StartAtUtc = StartAtUtc.AddHours(5),
+        };
 
         var result = await service.GenerateAsync(input, CancellationToken.None);
 
@@ -570,7 +588,9 @@ public class ItineraryGenerationServiceTests
         var result = await service.GenerateAsync(input, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Items.Count(item => item.Kind == ItineraryItemKind.Rest).Should().BeGreaterThanOrEqualTo(2);
+        // One break between the two visits; none after the last one, when the traveler goes back (QA 2026-12-18).
+        result.Value.Items.OrderBy(item => item.SequenceNo).Select(item => item.Kind)
+            .Should().Equal(ItineraryItemKind.Visit, ItineraryItemKind.Rest, ItineraryItemKind.Visit);
     }
 
     [Fact]
@@ -1640,7 +1660,7 @@ public class ItineraryGenerationServiceTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
-        result.ErrorMessage.Should().Be("No road route reaches Ba Na Hills. Choose another place.");
+        result.ErrorMessage.Should().Be("Không có đường bộ tới Ba Na Hills. Vui lòng chọn địa điểm khác.");
     }
 
     [Fact]
@@ -1659,7 +1679,7 @@ public class ItineraryGenerationServiceTests
         var result = await service.GenerateAsync(input, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
-        result.ErrorMessage.Should().Be("The end point cannot be reached by road from the starting point.");
+        result.ErrorMessage.Should().Be("Không có đường bộ từ điểm xuất phát tới điểm kết thúc.");
     }
 
     [Fact]
@@ -1688,7 +1708,7 @@ public class ItineraryGenerationServiceTests
         var result = await service.GenerateFixedOrderAsync(input, [12, 40], CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
-        result.ErrorMessage.Should().Be("No road route reaches Ba Na Hills. Choose another place.");
+        result.ErrorMessage.Should().Be("Không có đường bộ tới Ba Na Hills. Vui lòng chọn địa điểm khác.");
     }
 
     private static RouteDurationMatrix WithUnreachablePoint(int[,] minutes, int unreachablePoint)

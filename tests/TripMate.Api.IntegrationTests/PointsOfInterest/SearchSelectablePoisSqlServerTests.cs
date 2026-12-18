@@ -65,7 +65,8 @@ public sealed class SearchSelectablePoisSqlServerTests
     [InlineData("Hội An")]
     [InlineData("chua cau")]
     [InlineData("da nang")]
-    public async Task Search_ByNameWithoutDiacritics_MatchesVietnameseNamesInSqlServer(string query)
+    [InlineData("phuong minh an")] // QA 2026-12-18 (BUG-19): the address is searched too
+    public async Task Search_ByNameOrAddressWithoutDiacritics_MatchesVietnameseNamesInSqlServer(string query)
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();
         await using (var seedContext = database.CreateDbContext())
@@ -85,7 +86,7 @@ public sealed class SearchSelectablePoisSqlServerTests
             await seedContext.SaveChangesAsync();
 
             seedContext.PointsOfInterest.AddRange(
-                CreateSelectablePoi(category, traveler.Id, "Chùa Cầu Hội An Đà Nẵng", 15.8771m, 108.3261m),
+                CreateSelectablePoi(category, traveler.Id, "Chùa Cầu Hội An Đà Nẵng", 15.8771m, 108.3261m, "Trần Phú, Phường Minh An"),
                 CreateSelectablePoi(category, traveler.Id, "Marble Mountains", 16.0038m, 108.2639m));
             await seedContext.SaveChangesAsync();
         }
@@ -97,6 +98,49 @@ public sealed class SearchSelectablePoisSqlServerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Items.Select(item => item.Name).Should().Equal("Chùa Cầu Hội An Đà Nẵng");
+    }
+
+    [SqlServerTheory]
+    [Trait("Category", "SqlServer")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Search_ListsPlacesNamedLikeTheQueryBeforePlacesThatOnlyStandThere(bool withLocation)
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        await using (var seedContext = database.CreateDbContext())
+        {
+            var traveler = new User
+            {
+                Email = "poi-search-rank@example.com",
+                FullName = "POI Search Rank Traveler",
+                Role = UserRole.Traveler,
+                Status = AccountStatus.Active,
+                CreatedAtUtc = SeedTime,
+                UpdatedAtUtc = SeedTime,
+            };
+            var category = PoiCategory.Create("Culture", null);
+            seedContext.Users.Add(traveler);
+            seedContext.PoiCategories.Add(category);
+            await seedContext.SaveChangesAsync();
+
+            seedContext.PointsOfInterest.AddRange(
+                CreateSelectablePoi(category, traveler.Id, "Bar Một", 16.0601m, 108.2300m, "1 Trần Hưng Đạo, Sơn Trà"),
+                CreateSelectablePoi(category, traveler.Id, "Chùa Linh Ứng Sơn Trà", 16.1003m, 108.2778m, "Hoàng Sa"));
+            await seedContext.SaveChangesAsync();
+        }
+
+        await using var context = database.CreateDbContext();
+        var result = await new SearchSelectablePoisQueryHandler(context).Handle(
+            new SearchSelectablePoisQuery(
+                "son tra",
+                withLocation ? 16.0600m : null,
+                withLocation ? 108.2300m : null,
+                withLocation ? 100 : null,
+                1,
+                20),
+            CancellationToken.None);
+
+        result.Value.Items.Select(item => item.Name).Should().Equal("Chùa Linh Ứng Sơn Trà", "Bar Một");
     }
 
     [SqlServerTheory]
@@ -429,7 +473,8 @@ public sealed class SearchSelectablePoisSqlServerTests
         long travelerId,
         string name,
         decimal latitude,
-        decimal longitude)
+        decimal longitude,
+        string? address = null)
     {
         var poi = PointOfInterest.Create(
             category,
@@ -437,7 +482,8 @@ public sealed class SearchSelectablePoisSqlServerTests
             latitude,
             longitude,
             travelerId,
-            SeedTime);
+            SeedTime,
+            address: address);
         poi.ConfigurePlanningMetadata(0m, "https://example.com/poi-search-sql", SeedTime);
         for (byte day = 0; day <= 6; day++)
         {
