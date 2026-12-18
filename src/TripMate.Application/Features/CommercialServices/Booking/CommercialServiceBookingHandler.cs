@@ -73,7 +73,21 @@ public sealed record TravelerServiceBooking(
     decimal CancelRefundAmount = 0,
     string? CancelledBy = null,
     string? CancellationReason = null,
-    string? RefundReference = null);
+    string? RefundReference = null,
+    // TM-253: what the traveler needs once the provider accepts (confirmation slip). The provider contact is only
+    // filled while the booking is accepted, paid or refundable; public service terms and the traveler's own data always.
+    string? ProviderContactPhone = null,
+    string? ProviderContactEmail = null,
+    string? PickupOrArrivalInstructions = null,
+    string? CancellationPolicySummary = null,
+    decimal? RefundableDepositAmount = null,
+    string? LocationAddress = null,
+    decimal? LocationLatitude = null,
+    decimal? LocationLongitude = null,
+    string? ContactName = null,
+    string? ContactPhone = null,
+    string? ContactEmail = null,
+    string? SpecialRequest = null);
 public sealed record SubmitServiceBookingBody(
     long ServiceId,
     DateTimeOffset StartsAt,
@@ -428,6 +442,13 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 ProviderName = item.Service.Provider.Name,
                 item.Service.PriceUnit,
                 item.Service.FulfilmentLocationLabel,
+                ProviderContactPhone = item.Service.Provider.ContactPhone,
+                ProviderContactEmail = item.Service.Provider.ContactEmail,
+                item.Service.PickupOrArrivalInstructions,
+                item.Service.CancellationPolicySummary,
+                item.Service.RefundableDepositAmount,
+                Place = db.PointsOfInterest.Where(poi => poi.Id == item.Service.PoiId)
+                    .Select(poi => new { poi.Address, poi.Latitude, poi.Longitude }).FirstOrDefault(),
             }).ToListAsync(token);
         return raw.Select(item => new TravelerServiceBooking(
             item.Booking.Id,
@@ -459,8 +480,28 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             item.Booking.RefundIfCancelledByTraveler(now),
             item.Booking.CancelledBy,
             item.Booking.CancellationReason,
-            item.Booking.RefundReference)).ToList();
+            item.Booking.RefundReference,
+            ShowsProviderContact(item.Booking) ? item.ProviderContactPhone : null,
+            ShowsProviderContact(item.Booking) ? item.ProviderContactEmail : null,
+            item.PickupOrArrivalInstructions,
+            item.CancellationPolicySummary,
+            item.RefundableDepositAmount,
+            item.Place?.Address,
+            item.Place?.Latitude,
+            item.Place?.Longitude,
+            item.Booking.ContactName,
+            item.Booking.ContactPhone,
+            item.Booking.ContactEmail,
+            item.Booking.SpecialRequest)).ToList();
     }
+
+    /// <summary>
+    /// TM-253: the provider's phone and email are shared only once the provider accepted the request (to pay, collect
+    /// the service or settle a refund), never for a request that is pending, rejected or expired.
+    /// </summary>
+    internal static bool ShowsProviderContact(ServiceBooking booking) =>
+        booking.Status is ServiceBooking.AwaitingPayment or ServiceBooking.Confirmed or ServiceBooking.Completed
+        || (booking.Status == ServiceBooking.Cancelled && booking.AmountPaid > 0);
 
     public async Task<Result<CommercialServiceSubmission>> Handle(CancelTravelerServiceBooking request, CancellationToken token)
     {
