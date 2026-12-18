@@ -232,6 +232,11 @@ public sealed class Tm231MigrationSqlServerTests
 
         await database.ExecuteNonQueryAsync(
             $"UPDATE commercial.ServiceBookings SET status = 'Confirmed' WHERE service_booking_id = {seed.BookingId};");
+        await database.ExecuteNonQueryAsync(
+            $"UPDATE commercial.ServiceBookings SET fulfilment_json = N'{{}}' WHERE service_booking_id = {seed.BookingId};");
+        (await refused.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(51231);
+        await database.ExecuteNonQueryAsync(
+            $"UPDATE commercial.ServiceBookings SET fulfilment_json = NULL WHERE service_booking_id = {seed.BookingId};");
         await database.ExecuteScriptAsync(RollbackPath());
         await database.ExecuteScriptAsync(RollbackPath());
 
@@ -242,6 +247,7 @@ public sealed class Tm231MigrationSqlServerTests
                      "payment_policy", "deposit_percent", "amount_due_online", "amount_paid", "payment_status",
                      "payment_deadline", "paid_at", "cancelled_by", "cancellation_reason", "cancelled_at",
                      "refund_status", "refund_amount", "refund_reference", "refunded_at", "offer_id",
+                     "refund_settled", "refund_reported", "refund_reported_at", "refund_disputed_at", "fulfilment_json", "needs_review",
                  })
             (await ColumnExistsAsync(database, "commercial.ServiceBookings", column)).Should().BeFalse(column);
         (await database.ExecuteScalarAsync<int>("""

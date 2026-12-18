@@ -624,7 +624,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
     private static CommercialServiceSubmission Receipt(ServiceBooking item, string status) =>
         // "+ 0.00m" fixes the scale at 2, so a replay read back from SQL (0.00) serializes like the first answer.
-        new(item.Id, $"SR-{item.Id}", status, item.TotalPrice, item.RefundAmount - item.RefundSettled - item.RefundReported, item.RefundStatus);
+        new(item.Id, $"SR-{item.Id}", status, item.TotalPrice, item.RefundAmount - item.RefundSettled - item.RefundReported + 0.00m, item.RefundStatus);
 
     /// <summary>
     /// The slot days a request holds, in ascending order: every day of a multi-day Vehicle/PerDay rental
