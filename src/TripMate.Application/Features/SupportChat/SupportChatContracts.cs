@@ -18,7 +18,8 @@ public sealed record ChatAction(string Type, string Label,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChatResourceContext? Context = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Prompt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImageUrl = null);
 public sealed record SupportChatResponse(string Answer, IReadOnlyList<ChatSource> Sources, ChatResourceContext? Context,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ChatAction>? Actions = null);
 public sealed record SendSupportChatMessage(string Message, IReadOnlyList<ChatHistoryMessage>? History = null,

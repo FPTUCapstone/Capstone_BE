@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.PointsOfInterest.Common;
+using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.TripReviews.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -38,6 +39,28 @@ public sealed class ExplorePoisQueryHandler(
         {
             var searchPattern = $"%{EscapeLikePattern(request.Search.Trim())}%";
             query = query.Where(p => EF.Functions.Like(p.Name, searchPattern, @"\"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.AddressSearch))
+        {
+            var addressPattern = $"%{EscapeLikePattern(request.AddressSearch.Trim())}%";
+            query = query.Where(p => p.Address != null && EF.Functions.Like(p.Address, addressPattern, @"\"));
+        }
+
+        if (request.InterestTagNames?.Count > 0)
+        {
+            var normalizedInterests = request.InterestTagNames
+                .Select(TravelerPreferenceScoring.NormalizePoiPreferenceToken)
+                .ToHashSet(StringComparer.Ordinal);
+            var allTags = await dbContext.Tags.AsNoTracking()
+                .Select(t => new { t.Id, t.Name })
+                .ToListAsync(cancellationToken);
+            var matchingTagIds = allTags
+                .Where(t => normalizedInterests.Contains(TravelerPreferenceScoring.NormalizePoiPreferenceToken(t.Name)))
+                .Select(t => t.Id)
+                .ToList();
+            if (matchingTagIds.Count > 0)
+                query = query.Where(p => p.PoiTags.Any(pt => matchingTagIds.Contains(pt.TagId)));
         }
 
         var (vietnamDay, vietnamTime) = PoiOpeningState.GetVietnamDayAndTime(dateTimeProvider.UtcNow);
