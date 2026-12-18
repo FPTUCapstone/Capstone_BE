@@ -237,7 +237,9 @@ public sealed partial class ServiceBooking
             "agree" => s with { Stage = "Settle" },
             "assess" when s.Restaurant || IsStay(s) => s with
             {
-                Issue = null, Stage = "Settle", Bill = amount,
+                Issue = null,
+                Stage = "Settle",
+                Bill = amount,
                 Lines = amount == s.Bill ? s.Lines : [.. s.Lines ?? [], new BillLine(StaffAdjustmentName, BillLine.Discount, 1, s.Bill - amount)],
             },
             "assess" => s with { Issue = null, Stage = "Settle", Deduction = amount },

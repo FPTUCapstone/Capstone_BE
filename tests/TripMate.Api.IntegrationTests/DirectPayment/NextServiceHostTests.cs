@@ -84,11 +84,11 @@ public sealed class NextServiceHostTests
             var reply = "";
             try
             {
-            switch (parts[0])
-            {
-                // The booking starts now, keeping its length. A real booking starts at a published slot, so one is published.
-                case "arrival":
-                    await database.ExecuteNonQueryAsync($"""
+                switch (parts[0])
+                {
+                    // The booking starts now, keeping its length. A real booking starts at a published slot, so one is published.
+                    case "arrival":
+                        await database.ExecuteNonQueryAsync($"""
                         UPDATE commercial.ServiceBookings SET end_datetime=DATEADD(minute,-5+ISNULL(DATEDIFF(minute,start_datetime,end_datetime),120),SYSUTCDATETIME()),
                           start_datetime=DATEADD(minute,-5,SYSUTCDATETIME()) WHERE service_booking_id={id};
                         INSERT INTO commercial.ServiceAvailability(service_id,starts_at,quantity)
@@ -97,139 +97,152 @@ public sealed class NextServiceHostTests
                           WHERE b.service_booking_id={id} AND s.service_category<>'Hotel'
                             AND NOT EXISTS(SELECT 1 FROM commercial.ServiceAvailability a WHERE a.service_id=b.service_id AND a.starts_at=b.start_datetime);
                         """);
-                    break;
-                // A restaurant party 20 minutes late: past the 15-minute hold, the table still reserved.
-                case "late":
-                    await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET start_datetime=DATEADD(minute,-20,SYSUTCDATETIME()),end_datetime=DATEADD(minute,100,SYSUTCDATETIME()) WHERE service_booking_id={id}");
-                    break;
-                // Starts in N minutes (arg), same length as before: early seating / early check-in.
-                case "soon":
-                    await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET end_datetime=DATEADD(minute,{int.Parse(arg, CultureInfo.InvariantCulture)}+DATEDIFF(minute,start_datetime,end_datetime),SYSUTCDATETIME()), start_datetime=DATEADD(minute,{int.Parse(arg, CultureInfo.InvariantCulture)},SYSUTCDATETIME()) WHERE service_booking_id={id}");
-                    break;
-                // Ended N hours ago (arg): the overdue reminder path.
-                case "ended":
-                    {
-                        var hours = int.Parse(arg, CultureInfo.InvariantCulture);
-                        await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET start_datetime=DATEADD(hour,{-hours - 2},SYSUTCDATETIME()), end_datetime=DATEADD(hour,{-hours},SYSUTCDATETIME()) WHERE service_booking_id={id}");
                         break;
-                    }
-                // A stay whose check-in date is two days ago and that has not ended: the no-show path.
-                case "missed":
-                    await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET start_datetime=DATEADD(day,-2,SYSUTCDATETIME()), end_datetime=DATEADD(day,1,SYSUTCDATETIME()) WHERE service_booking_id={id}");
-                    break;
-                // The reminder was sent long ago, so the next lifecycle pass escalates to Staff.
-                case "stale":
-                    await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET fulfilment_json=JSON_MODIFY(fulfilment_json,'$.Reminded','2020-01-01T00:00:00+00:00') WHERE service_booking_id={id}");
-                    break;
-                // A finished scenario's day leaves the traveler calendar (it lists 14 dates); its bookings stay.
-                case "closeday":
-                    await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceAvailability SET quantity=0 WHERE service_id={id} AND CAST(DATEADD(hour,7,starts_at) AS date)='{arg}'");
-                    break;
-                // The open payOS link of the booking expires, so the next payment opens a new one.
-                case "linkexpire":
-                    await database.ExecuteNonQueryAsync($"UPDATE commercial.ServicePaymentAttempts SET expires_at=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE service_booking_id={id} AND status='Pending'");
-                    break;
-                case "paydeadline":
-                    await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET payment_deadline=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE service_booking_id={id}");
-                    break;
-                case "offerage":
-                    await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceOffers SET expires_at=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE stay_inquiry_id={id} AND status='Open'");
-                    break;
-                case "rooms":
-                    await database.ExecuteNonQueryAsync($"UPDATE commercial.Services SET capacity={int.Parse(arg, CultureInfo.InvariantCulture)} WHERE service_id={id}");
-                    break;
-                // A manual itinerary of traveler {id}; replies with its id (R30/H27 link a booking to it).
-                case "itinerary":
-                    {
-                        await using var context = database.CreateDbContext();
-                        var itinerary = Itinerary.CreateManual(id, null, Itinerary.ActiveStatus, DateTimeOffset.UtcNow);
-                        context.Itineraries.Add(itinerary);
-                        await context.SaveChangesAsync();
-                        reply = itinerary.Id.ToString(CultureInfo.InvariantCulture);
+                    // A restaurant party 20 minutes late: past the 15-minute hold, the table still reserved.
+                    case "late":
+                        await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET start_datetime=DATEADD(minute,-20,SYSUTCDATETIME()),end_datetime=DATEADD(minute,100,SYSUTCDATETIME()) WHERE service_booking_id={id}");
                         break;
-                    }
-                // A gateway callback through the real completion path: dup (charged again, new bank reference),
-                // replay (same reference), late (paid now), intime (paid a minute before the deadline).
-                case "callback":
-                    {
-                        await using var context = database.CreateDbContext();
-                        // "first…" targets the oldest link of the booking (a link opened earlier in another tab).
-                        var attempts = context.ServicePaymentAttempts.AsNoTracking().Where(item => item.ServiceBookingId == id);
-                        var attempt = arg.StartsWith("first", StringComparison.Ordinal)
-                            ? await attempts.OrderBy(item => item.CreatedAtUtc).FirstAsync()
-                            : await attempts.OrderByDescending(item => item.CreatedAtUtc).FirstAsync();
-                        var booking = await context.ServiceBookings.AsNoTracking().SingleAsync(item => item.Id == id);
-                        var paidAt = arg == "intime" && booking.PaymentDeadlineUtc is DateTimeOffset deadline ? deadline.AddMinutes(-1) : DateTimeOffset.UtcNow;
-                        var reference = arg.EndsWith("replay", StringComparison.Ordinal) && attempt.GatewayReference != null
-                            ? attempt.GatewayReference : "UAT-" + Guid.NewGuid().ToString("N")[..10];
-                        using var scope = api.Services.CreateScope();
-                        var completion = scope.ServiceProvider.GetRequiredService<TripMate.Application.Features.CommercialServices.Payments.ServicePaymentCompletion>();
-                        var result = await completion.CompleteAsync(new TripMate.Application.Features.CommercialServices.Payments.VerifiedServicePayment(
-                            attempt.OrderCode, attempt.AmountVnd, attempt.PaymentLinkId!, reference, paidAt), timeout.Token);
-                        reply = result.Status + ":" + result.Outcome;
+                    // Starts in N minutes (arg), same length as before: early seating / early check-in.
+                    case "soon":
+                        await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET end_datetime=DATEADD(minute,{int.Parse(arg, CultureInfo.InvariantCulture)}+DATEDIFF(minute,start_datetime,end_datetime),SYSUTCDATETIME()), start_datetime=DATEADD(minute,{int.Parse(arg, CultureInfo.InvariantCulture)},SYSUTCDATETIME()) WHERE service_booking_id={id}");
                         break;
-                    }
-                case "lifecycle":
-                    using (var scope = api.Services.CreateScope())
-                        reply = (await scope.ServiceProvider.GetRequiredService<ServiceRequestLifecycleProcessor>().ProcessAsync(timeout.Token)).ToString(CultureInfo.InvariantCulture);
-                    break;
-                // Another room type at the same hotel (upgrade / downgrade target); replies with its id.
-                case "addroom":
-                    {
-                        await using var context = database.CreateDbContext();
-                        var source = await context.CommercialServices.Include(s => s.Provider).SingleAsync(s => s.Id == id);
-                        var room = CommercialService.Create(source.Provider, source.ServiceCategory, "Phòng hướng biển UAT",
-                            decimal.Parse(arg, CultureInfo.InvariantCulture), source.PriceUnit, CommercialService.AvailabilityAvailable,
-                            "VND", true, null, null, null, DateTimeOffset.UtcNow, poiId: source.PoiId, capacity: 5);
-                        context.CommercialServices.Add(room);
-                        await context.SaveChangesAsync();
-                        reply = room.Id.ToString(CultureInfo.InvariantCulture);
-                        break;
-                    }
-                // A competing confirmed booking by another traveler: "hold,serviceId,startIso|endIso|quantity".
-                case "hold":
-                    {
-                        var values = arg.Split('|');
-                        var seed = seeds[id];
-                        var other = seeds.Values.First(item => item.TravelerId != seed.TravelerId).TravelerId;
-                        await using var context = database.CreateDbContext();
-                        var holder = ServiceBooking.CreatePendingRequest(other, id, DateTimeOffset.Parse(values[0], CultureInfo.InvariantCulture),
-                            DateTimeOffset.Parse(values[1], CultureInfo.InvariantCulture), int.Parse(values[2], CultureInfo.InvariantCulture),
-                            200_000, DateTimeOffset.UtcNow);
-                        holder.SetSubmission(Guid.NewGuid(), new string('b', 64), "Khách khác", "0905000999", "other@example.test");
-                        holder.TryDecide(ServiceBooking.Confirmed, null, seed.ActorId, DateTimeOffset.UtcNow).Should().BeTrue();
-                        context.ServiceBookings.Add(holder);
-                        await context.SaveChangesAsync();
-                        reply = holder.Id.ToString(CultureInfo.InvariantCulture);
-                        break;
-                    }
-                case "check":
-                    {
-                        await using var context = database.CreateDbContext();
-                        var b = await context.ServiceBookings.SingleAsync(x => x.Id == id);
-                        await File.WriteAllTextAsync(PathFor("result"), System.Text.Json.JsonSerializer.Serialize(new
+                    // Ended N hours ago (arg): the overdue reminder path.
+                    case "ended":
                         {
-                            b.Status, b.TotalPrice, b.ActualAmount, b.CommissionAmount, b.RefundStatus, b.RefundAmount, b.RefundSettled,
-                            b.NeedsReview, b.AmountPaid, b.PaymentPolicy, b.Quantity, b.StartAtUtc, b.EndAtUtc, b.ServiceId, b.CancelledBy,
-                            Use = b.ReadUse(),
-                        }));
+                            var hours = int.Parse(arg, CultureInfo.InvariantCulture);
+                            await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET start_datetime=DATEADD(hour,{-hours - 2},SYSUTCDATETIME()), end_datetime=DATEADD(hour,{-hours},SYSUTCDATETIME()) WHERE service_booking_id={id}");
+                            break;
+                        }
+                    // A stay whose check-in date is two days ago and that has not ended: the no-show path.
+                    case "missed":
+                        await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET start_datetime=DATEADD(day,-2,SYSUTCDATETIME()), end_datetime=DATEADD(day,1,SYSUTCDATETIME()) WHERE service_booking_id={id}");
                         break;
-                    }
-                default:
-                    {
-                        var policy = parts[0];
-                        policy.Should().BeOneOf("Full", "Deposit", "PayAtVenue");
-                        var day = DateOnly.ParseExact(arg, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                        await database.ExecuteNonQueryAsync($"""
+                    // The reminder was sent long ago, so the next lifecycle pass escalates to Staff.
+                    case "stale":
+                        await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET fulfilment_json=JSON_MODIFY(fulfilment_json,'$.Reminded','2020-01-01T00:00:00+00:00') WHERE service_booking_id={id}");
+                        break;
+                    // A finished scenario's day leaves the traveler calendar (it lists 14 dates); its bookings stay.
+                    case "closeday":
+                        await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceAvailability SET quantity=0 WHERE service_id={id} AND CAST(DATEADD(hour,7,starts_at) AS date)='{arg}'");
+                        break;
+                    // The open payOS link of the booking expires, so the next payment opens a new one.
+                    case "linkexpire":
+                        await database.ExecuteNonQueryAsync($"UPDATE commercial.ServicePaymentAttempts SET expires_at=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE service_booking_id={id} AND status='Pending'");
+                        break;
+                    case "paydeadline":
+                        await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET payment_deadline=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE service_booking_id={id}");
+                        break;
+                    case "offerage":
+                        await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceOffers SET expires_at=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE stay_inquiry_id={id} AND status='Open'");
+                        break;
+                    case "rooms":
+                        await database.ExecuteNonQueryAsync($"UPDATE commercial.Services SET capacity={int.Parse(arg, CultureInfo.InvariantCulture)} WHERE service_id={id}");
+                        break;
+                    // A manual itinerary of traveler {id}; replies with its id (R30/H27 link a booking to it).
+                    case "itinerary":
+                        {
+                            await using var context = database.CreateDbContext();
+                            var itinerary = Itinerary.CreateManual(id, null, Itinerary.ActiveStatus, DateTimeOffset.UtcNow);
+                            context.Itineraries.Add(itinerary);
+                            await context.SaveChangesAsync();
+                            reply = itinerary.Id.ToString(CultureInfo.InvariantCulture);
+                            break;
+                        }
+                    // A gateway callback through the real completion path: dup (charged again, new bank reference),
+                    // replay (same reference), late (paid now), intime (paid a minute before the deadline).
+                    case "callback":
+                        {
+                            await using var context = database.CreateDbContext();
+                            // "first…" targets the oldest link of the booking (a link opened earlier in another tab).
+                            var attempts = context.ServicePaymentAttempts.AsNoTracking().Where(item => item.ServiceBookingId == id);
+                            var attempt = arg.StartsWith("first", StringComparison.Ordinal)
+                                ? await attempts.OrderBy(item => item.CreatedAtUtc).FirstAsync()
+                                : await attempts.OrderByDescending(item => item.CreatedAtUtc).FirstAsync();
+                            var booking = await context.ServiceBookings.AsNoTracking().SingleAsync(item => item.Id == id);
+                            var paidAt = arg == "intime" && booking.PaymentDeadlineUtc is DateTimeOffset deadline ? deadline.AddMinutes(-1) : DateTimeOffset.UtcNow;
+                            var reference = arg.EndsWith("replay", StringComparison.Ordinal) && attempt.GatewayReference != null
+                                ? attempt.GatewayReference : "UAT-" + Guid.NewGuid().ToString("N")[..10];
+                            using var scope = api.Services.CreateScope();
+                            var completion = scope.ServiceProvider.GetRequiredService<TripMate.Application.Features.CommercialServices.Payments.ServicePaymentCompletion>();
+                            var result = await completion.CompleteAsync(new TripMate.Application.Features.CommercialServices.Payments.VerifiedServicePayment(
+                                attempt.OrderCode, attempt.AmountVnd, attempt.PaymentLinkId!, reference, paidAt), timeout.Token);
+                            reply = result.Status + ":" + result.Outcome;
+                            break;
+                        }
+                    case "lifecycle":
+                        using (var scope = api.Services.CreateScope())
+                            reply = (await scope.ServiceProvider.GetRequiredService<ServiceRequestLifecycleProcessor>().ProcessAsync(timeout.Token)).ToString(CultureInfo.InvariantCulture);
+                        break;
+                    // Another room type at the same hotel (upgrade / downgrade target); replies with its id.
+                    case "addroom":
+                        {
+                            await using var context = database.CreateDbContext();
+                            var source = await context.CommercialServices.Include(s => s.Provider).SingleAsync(s => s.Id == id);
+                            var room = CommercialService.Create(source.Provider, source.ServiceCategory, "Phòng hướng biển UAT",
+                                decimal.Parse(arg, CultureInfo.InvariantCulture), source.PriceUnit, CommercialService.AvailabilityAvailable,
+                                "VND", true, null, null, null, DateTimeOffset.UtcNow, poiId: source.PoiId, capacity: 5);
+                            context.CommercialServices.Add(room);
+                            await context.SaveChangesAsync();
+                            reply = room.Id.ToString(CultureInfo.InvariantCulture);
+                            break;
+                        }
+                    // A competing confirmed booking by another traveler: "hold,serviceId,startIso|endIso|quantity".
+                    case "hold":
+                        {
+                            var values = arg.Split('|');
+                            var seed = seeds[id];
+                            var other = seeds.Values.First(item => item.TravelerId != seed.TravelerId).TravelerId;
+                            await using var context = database.CreateDbContext();
+                            var holder = ServiceBooking.CreatePendingRequest(other, id, DateTimeOffset.Parse(values[0], CultureInfo.InvariantCulture),
+                                DateTimeOffset.Parse(values[1], CultureInfo.InvariantCulture), int.Parse(values[2], CultureInfo.InvariantCulture),
+                                200_000, DateTimeOffset.UtcNow);
+                            holder.SetSubmission(Guid.NewGuid(), new string('b', 64), "Khách khác", "0905000999", "other@example.test");
+                            holder.TryDecide(ServiceBooking.Confirmed, null, seed.ActorId, DateTimeOffset.UtcNow).Should().BeTrue();
+                            context.ServiceBookings.Add(holder);
+                            await context.SaveChangesAsync();
+                            reply = holder.Id.ToString(CultureInfo.InvariantCulture);
+                            break;
+                        }
+                    case "check":
+                        {
+                            await using var context = database.CreateDbContext();
+                            var b = await context.ServiceBookings.SingleAsync(x => x.Id == id);
+                            await File.WriteAllTextAsync(PathFor("result"), System.Text.Json.JsonSerializer.Serialize(new
+                            {
+                                b.Status,
+                                b.TotalPrice,
+                                b.ActualAmount,
+                                b.CommissionAmount,
+                                b.RefundStatus,
+                                b.RefundAmount,
+                                b.RefundSettled,
+                                b.NeedsReview,
+                                b.AmountPaid,
+                                b.PaymentPolicy,
+                                b.Quantity,
+                                b.StartAtUtc,
+                                b.EndAtUtc,
+                                b.ServiceId,
+                                b.CancelledBy,
+                                Use = b.ReadUse(),
+                            }));
+                            break;
+                        }
+                    default:
+                        {
+                            var policy = parts[0];
+                            policy.Should().BeOneOf("Full", "Deposit", "PayAtVenue");
+                            var day = DateOnly.ParseExact(arg, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                            await database.ExecuteNonQueryAsync($"""
                             UPDATE commercial.Services SET payment_policy='{policy}', deposit_percent={(policy == "Deposit" ? "30" : "NULL")} WHERE service_id={id};
                             DECLARE @qty int = CASE WHEN EXISTS(SELECT 1 FROM commercial.Services WHERE service_id={id} AND service_category='Restaurant') THEN 20 ELSE 2 END;
                             IF NOT EXISTS(SELECT 1 FROM commercial.ServiceAvailability WHERE service_id={id} AND starts_at='{day:yyyy-MM-dd}T05:00:00')
                               INSERT INTO commercial.ServiceAvailability(service_id,starts_at,quantity) VALUES ({id},'{day:yyyy-MM-dd}T05:00:00',@qty);
                             ELSE UPDATE commercial.ServiceAvailability SET quantity=@qty WHERE service_id={id} AND starts_at='{day:yyyy-MM-dd}T05:00:00' AND quantity=0;
                             """);
-                        break;
-                    }
-            }
+                            break;
+                        }
+                }
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
