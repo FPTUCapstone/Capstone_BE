@@ -126,8 +126,7 @@ internal sealed class GeminiSupportChatClient : IDisposable
         object payload, CancellationToken cancellationToken)
     {
         var bearerToken = await GetBearerTokenAsync(cancellationToken);
-        const int maxAttempts = 5;
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (var attempt = 0; attempt < 2; attempt++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(Options.Endpoint), $"models/{model}:{action}"));
             if (bearerToken is not null)
@@ -136,12 +135,11 @@ internal sealed class GeminiSupportChatClient : IDisposable
                 request.Headers.Add("x-goog-api-key", Options.ApiKey);
             request.Content = JsonContent.Create(payload);
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (response.StatusCode != HttpStatusCode.ServiceUnavailable || attempt == maxAttempts - 1)
+            if (response.StatusCode != HttpStatusCode.ServiceUnavailable || attempt == 1)
                 return response;
             response.Dispose();
-            var delayMs = 500 * (1 << attempt); // 500ms, 1000ms, 2000ms, 4000ms
-            logger.LogWarning("Support chat provider {Action} temporarily unavailable; retrying (attempt {Attempt}/{Max}).", action, attempt + 1, maxAttempts);
-            await Task.Delay(TimeSpan.FromMilliseconds(delayMs), cancellationToken);
+            logger.LogWarning("Support chat provider {Action} temporarily unavailable; retrying once.", action);
+            await Task.Delay(TimeSpan.FromMilliseconds(300), cancellationToken);
         }
         throw new SupportChatUnavailableException();
     }
