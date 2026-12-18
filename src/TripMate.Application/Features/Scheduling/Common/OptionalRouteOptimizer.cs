@@ -29,18 +29,36 @@ public sealed class OptionalRouteOptimizer(
 
         var comparator = new ScheduleGlobalComparator(sortedOptionals);
 
-        // 1. Generate legacy baselines for all mandatory permutations. When lunch applies they run the evaluator, so
-        // the runs are counted here and taken from the same budget as the search below.
+        // 1. Generate legacy baselines for all mandatory permutations. They run the evaluator, so the runs are counted
+        // here and taken from the same budget as the search below. Six chosen places have 720 orders, more than the budget
+        // can extend with optional places, so the orders are judged first and the shortest ones are extended first.
         var legacyRuns = new LegacyBaselineRuns(_options.MaxRouteEvaluations / 2);
         var feasibleBaselines = new List<EvaluatedItinerarySchedule>();
-        var mandatoryPermutations = Permute(mandatoryCandidates).ToArray();
+        var mandatoryOrders = new List<(IReadOnlyList<GenerationCandidate> Sequence, EvaluatedItinerarySchedule? Schedule)>();
 
-        foreach (var mandatorySeq in mandatoryPermutations)
+        foreach (var sequence in Permute(mandatoryCandidates))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var legacyBaseline = BuildLegacyBaseline(
+            if (sequence.Count == 0)
+            {
+                mandatoryOrders.Add((sequence, null));
+                continue;
+            }
+
+            legacyRuns.Count++;
+            if (_evaluator.Evaluate(input, sequence, matrix, matrixCandidates, candidateMatrixIndices, cancellationToken) is { } schedule)
+            {
+                mandatoryOrders.Add((sequence, schedule));
+            }
+        }
+
+        foreach (var (sequence, schedule) in mandatoryOrders.OrderBy(order => order.Schedule!, comparator))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var legacyBaseline = AppendOptionals(
                 input,
-                mandatorySeq,
+                sequence,
+                schedule,
                 matrix,
                 matrixCandidates,
                 candidateMatrixIndices,
@@ -529,291 +547,35 @@ public sealed class OptionalRouteOptimizer(
             .ToArray();
     }
 
+    /// <summary>
+    /// The baseline of one order of the chosen places: the optional places are appended in canonical order and each one
+    /// the evaluator still fits is kept. Whether a rest or the lunch break comes after a visit depends on the visit that
+    /// follows it, so only the evaluator places them.
+    /// </summary>
     public EvaluatedItinerarySchedule? BuildLegacyBaseline(
         GenerationInput input,
         IReadOnlyList<GenerationCandidate> sequence,
         RouteDurationMatrix matrix,
         IReadOnlyList<GenerationCandidate> matrixCandidates,
         IReadOnlyDictionary<long, int> candidateMatrixIndices,
-        IReadOnlyList<GenerationCandidate> optionalCandidates,
-        LegacyBaselineRuns? runs = null)
+        IReadOnlyList<GenerationCandidate> optionalCandidates)
     {
-        if (LunchBreakPolicy.Applies(input))
-        {
-            return BuildLegacyBaselineWithLunch(
-                input, sequence, matrix, matrixCandidates, candidateMatrixIndices, optionalCandidates, runs);
-        }
-
-        var currentTime = input.StartAtUtc;
-        var continuousMinutes = 0;
-        var totalCost = 0m;
-        var items = new List<GeneratedItineraryItem>();
-        var previousIndex = 0;
-        var totalMatrixTravel = 0;
-        var restCount = 0;
-
-        for (var sequenceIndex = 0; sequenceIndex < sequence.Count; sequenceIndex++)
-        {
-            var candidate = sequence[sequenceIndex];
-            var candidateIndex = candidateMatrixIndices[candidate.Id];
-            var legTravel = matrix.GetMinutes(previousIndex, candidateIndex);
-            totalMatrixTravel += legTravel;
-            var travelMinutes = legTravel + _options.TransitionBufferMinutes;
-            currentTime = currentTime.AddMinutes(travelMinutes);
-            continuousMinutes += travelMinutes;
-
-            currentTime = ItineraryScheduleEvaluator.AlignToOpeningHours(currentTime, candidate, input.TimeZone);
-            if (currentTime == DateTimeOffset.MinValue) return null;
-
-            var departureTime = currentTime.AddMinutes(candidate.VisitDurationMinutes);
-            if (!ItineraryScheduleEvaluator.FitsOpeningHours(currentTime, departureTime, candidate, input.TimeZone)) return null;
-
-            totalCost += candidate.EstimatedVisitCost ?? 0m;
-            if (input.BudgetVnd.HasValue && totalCost > input.BudgetVnd.Value) return null;
-
-            var isMandatoryStop = input.MandatoryPoiIds.Contains(candidate.Id);
-            items.Add(new GeneratedItineraryItem(
-                items.Count + 1,
-                candidate.Id,
-                candidate.Name,
-                ItineraryItemKind.Visit,
-                currentTime,
-                departureTime,
-                isMandatoryStop,
-                candidate.EstimatedVisitCost,
-                isMandatoryStop ? "Mandatory location" : "Suggested nearby location"));
-            continuousMinutes += candidate.VisitDurationMinutes;
-            if (ItineraryScheduleEvaluator.IsDiningRest(candidate))
-            {
-                continuousMinutes = 0;
-                restCount++;
-            }
-            currentTime = departureTime;
-            previousIndex = candidateIndex;
-
-            var nextVisit = sequenceIndex + 1 < sequence.Count ? sequence[sequenceIndex + 1] : null;
-            if (ItineraryScheduleEvaluator.NeedsRest(input, continuousMinutes, restCount)
-                && !_evaluator.CanDeferRestToDining(nextVisit, currentTime,
-                    nextVisit is null ? 0 : matrix.GetMinutes(previousIndex, candidateMatrixIndices[nextVisit.Id]), input))
-            {
-                var nextIndex = sequenceIndex + 1 < sequence.Count
-                    ? candidateMatrixIndices[sequence[sequenceIndex + 1].Id]
-                    : matrix.PointCount - 1;
-                var restCandidate = _evaluator.FindQualifiedRestCandidate(
-                    matrixCandidates,
-                    candidateMatrixIndices,
-                    input,
-                    previousIndex,
-                    nextIndex,
-                    currentTime,
-                    matrix,
-                    items,
-                    plannedVisits: sequence);
-                if (restCandidate is not null)
-                {
-                    var restIndex = candidateMatrixIndices[restCandidate.Id];
-                    var restLeg = matrix.GetMinutes(previousIndex, restIndex);
-                    totalMatrixTravel += restLeg;
-                    var restArrival = currentTime.AddMinutes(restLeg + _options.TransitionBufferMinutes);
-                    var restDeparture = restArrival.AddMinutes(30);
-                    items.Add(new GeneratedItineraryItem(
-                        items.Count + 1,
-                        restCandidate.Id,
-                        restCandidate.Name,
-                        ItineraryItemKind.Rest,
-                        restArrival,
-                        restDeparture,
-                        false,
-                        null,
-                        "Suggested rest stop"));
-                    currentTime = restDeparture;
-                    previousIndex = restIndex;
-                }
-                else
-                {
-                    var restEnd = currentTime.AddMinutes(30);
-                    items.Add(new GeneratedItineraryItem(
-                        items.Count + 1,
-                        null,
-                        null,
-                        ItineraryItemKind.Rest,
-                        currentTime,
-                        restEnd,
-                        false,
-                        null,
-                        "Free/rest time"));
-                    currentTime = restEnd;
-                }
-                continuousMinutes = 0;
-                restCount++;
-            }
-        }
-
-        foreach (var candidate in optionalCandidates)
-        {
-            if (input.BudgetVnd.HasValue && candidate.EstimatedVisitCost is null) continue;
-
-            var candidateIndex = candidateMatrixIndices[candidate.Id];
-            var legTravel = matrix.GetMinutes(previousIndex, candidateIndex);
-            var travelMinutes = legTravel + _options.TransitionBufferMinutes;
-            var arrivalTime = currentTime.AddMinutes(travelMinutes);
-            arrivalTime = ItineraryScheduleEvaluator.AlignToOpeningHours(arrivalTime, candidate, input.TimeZone);
-            if (arrivalTime == DateTimeOffset.MinValue) continue;
-
-            var departureTime = arrivalTime.AddMinutes(candidate.VisitDurationMinutes);
-            var proposedCost = totalCost + (candidate.EstimatedVisitCost ?? 0m);
-            var continuousMinutesAfterVisit = continuousMinutes + travelMinutes + candidate.VisitDurationMinutes;
-            var diningRest = ItineraryScheduleEvaluator.IsDiningRest(candidate);
-            if (diningRest) continuousMinutesAfterVisit = 0;
-
-            var nextCandidate = optionalCandidates
-                .SkipWhile(optionalCandidate => optionalCandidate.Id != candidate.Id)
-                .Skip(1)
-                .FirstOrDefault();
-            var nextIndex = nextCandidate is null ? matrix.PointCount - 1 : candidateMatrixIndices[nextCandidate.Id];
-
-            var needsRest = ItineraryScheduleEvaluator.NeedsRest(input, continuousMinutesAfterVisit, restCount + (diningRest ? 1 : 0));
-            var restCandidate = needsRest
-                ? _evaluator.FindQualifiedRestCandidate(
-                    matrixCandidates,
-                    candidateMatrixIndices,
-                    input,
-                    candidateIndex,
-                    nextIndex,
-                    departureTime,
-                    matrix,
-                    items,
-                    visitingPoiId: candidate.Id,
-                    plannedVisits: sequence)
-                : null;
-
-            GeneratedItineraryItem? restItem = null;
-            DateTimeOffset? restEndUtc = null;
-            var restPreviousIndex = candidateIndex;
-            var restLegTravel = 0;
-
-            if (needsRest)
-            {
-                if (restCandidate is not null)
-                {
-                    var optRestIndex = candidateMatrixIndices[restCandidate.Id];
-                    restLegTravel = matrix.GetMinutes(candidateIndex, optRestIndex);
-                    var restArrival = departureTime.AddMinutes(restLegTravel + _options.TransitionBufferMinutes);
-                    restEndUtc = restArrival.AddMinutes(30);
-                    restItem = new GeneratedItineraryItem(
-                        0,
-                        restCandidate.Id,
-                        restCandidate.Name,
-                        ItineraryItemKind.Rest,
-                        restArrival,
-                        restEndUtc.Value,
-                        false,
-                        null,
-                        "Suggested rest stop");
-                    restPreviousIndex = optRestIndex;
-                }
-                else
-                {
-                    restEndUtc = departureTime.AddMinutes(30);
-                    restItem = new GeneratedItineraryItem(
-                        0,
-                        null,
-                        null,
-                        ItineraryItemKind.Rest,
-                        departureTime,
-                        restEndUtc.Value,
-                        false,
-                        null,
-                        "Free/rest time");
-                    restPreviousIndex = candidateIndex;
-                }
-            }
-
-            var endTime = restEndUtc is null
-                ? departureTime.AddMinutes(matrix.GetMinutes(candidateIndex, matrix.PointCount - 1) + _options.FinalReturnBufferMinutes)
-                : restEndUtc.Value.AddMinutes(matrix.GetMinutes(restPreviousIndex, matrix.PointCount - 1) + _options.FinalReturnBufferMinutes);
-
-            if (!ItineraryScheduleEvaluator.FitsOpeningHours(arrivalTime, departureTime, candidate, input.TimeZone)
-                || (input.BudgetVnd.HasValue && proposedCost > input.BudgetVnd.Value)
-                || endTime > input.StartAtUtc.AddMinutes(input.AvailableMinutes))
-            {
-                continue;
-            }
-
-            totalMatrixTravel += legTravel;
-            items.Add(new GeneratedItineraryItem(
-                items.Count + 1,
-                candidate.Id,
-                candidate.Name,
-                ItineraryItemKind.Visit,
-                arrivalTime,
-                departureTime,
-                false,
-                candidate.EstimatedVisitCost,
-                "Suggested nearby location"));
-            totalCost = proposedCost;
-            currentTime = restEndUtc ?? departureTime;
-            previousIndex = restPreviousIndex;
-            continuousMinutes = restItem is null ? continuousMinutesAfterVisit : 0;
-            if (diningRest) restCount++;
-
-            if (restItem is not null)
-            {
-                restCount++;
-                totalMatrixTravel += restLegTravel;
-                items.Add(restItem with { SequenceNo = items.Count + 1 });
-            }
-        }
-
-        if (items.All(item => item.Kind != ItineraryItemKind.Visit)) return null;
-
-        var finalLeg = matrix.GetMinutes(previousIndex, matrix.PointCount - 1);
-        totalMatrixTravel += finalLeg;
-        currentTime = currentTime.AddMinutes(finalLeg + _options.FinalReturnBufferMinutes);
-
-        if (currentTime > input.StartAtUtc.AddMinutes(input.AvailableMinutes)) return null;
-
-        var (itemsWithTravelDurations, initialLeg, returnLeg) = ItineraryScheduleEvaluator.ApplyTravelLegs(
-            items,
-            matrix,
-            candidateMatrixIndices,
-            input.TransportMode);
-        var totalDuration = (int)Math.Ceiling((currentTime - input.StartAtUtc).TotalMinutes);
-
-        var plan = new GeneratedItineraryPlan(
-            itemsWithTravelDurations,
-            currentTime,
-            totalDuration,
-            totalCost,
-            InitialLeg: initialLeg,
-            ReturnLeg: returnLeg);
-
-        var visitPoiIds = items
-            .Where(it => it.Kind == ItineraryItemKind.Visit && it.PointOfInterestId.HasValue)
-            .Select(it => it.PointOfInterestId!.Value)
-            .ToArray();
-
-        return new EvaluatedItinerarySchedule(
-            plan,
-            totalMatrixTravel,
-            totalDuration,
-            currentTime,
-            totalCost,
-            visitPoiIds);
+        var schedule = sequence.Count == 0
+            ? null
+            : _evaluator.Evaluate(input, sequence, matrix, matrixCandidates, candidateMatrixIndices);
+        return schedule is null && sequence.Count > 0
+            ? null
+            : AppendOptionals(input, sequence, schedule, matrix, matrixCandidates, candidateMatrixIndices, optionalCandidates, null);
     }
 
     /// <summary>
-    /// The baseline when the lunch break applies. Whether a break comes after a visit depends on the visit that follows
-    /// it, and this simulation decides each rest before it knows which optional place is admitted next, so it cannot
-    /// place the break itself: it appends the optional places in canonical order and keeps each one the evaluator, which
-    /// places the break, still fits. Every run is counted in <paramref name="runs"/>; once optional places have used
-    /// their share of the budget no more are appended, and the last schedule the evaluator verified is returned.
-    /// The evaluation of the chosen places themselves always runs: without it the order cannot be judged.
-    /// Without lunch the simulation above is unchanged.
+    /// Every run is counted in <paramref name="runs"/>; once optional places have used their share of the budget no more
+    /// are appended, and the last schedule the evaluator verified is returned.
     /// </summary>
-    private EvaluatedItinerarySchedule? BuildLegacyBaselineWithLunch(
+    private EvaluatedItinerarySchedule? AppendOptionals(
         GenerationInput input,
         IReadOnlyList<GenerationCandidate> sequence,
+        EvaluatedItinerarySchedule? schedule,
         RouteDurationMatrix matrix,
         IReadOnlyList<GenerationCandidate> matrixCandidates,
         IReadOnlyDictionary<long, int> candidateMatrixIndices,
@@ -821,19 +583,6 @@ public sealed class OptionalRouteOptimizer(
         LegacyBaselineRuns? runs)
     {
         var current = sequence.ToList();
-        if (current.Count > 0 && runs is not null)
-        {
-            runs.Count++;
-        }
-
-        var schedule = current.Count == 0
-            ? null
-            : _evaluator.Evaluate(input, current, matrix, matrixCandidates, candidateMatrixIndices);
-        if (schedule is null && current.Count > 0)
-        {
-            return null;
-        }
-
         foreach (var candidate in optionalCandidates)
         {
             if (runs is not null && runs.Count >= runs.OptionalLimit)
@@ -862,10 +611,10 @@ public sealed class OptionalRouteOptimizer(
     }
 
     /// <summary>
-    /// Evaluator runs of the legacy baselines when lunch applies. Optional places are appended only while
+    /// Evaluator runs of the legacy baselines. Optional places are appended only while
     /// <see cref="Count"/> is below <see cref="OptionalLimit"/>, so the baselines leave the rest of the budget to the search.
     /// </summary>
-    public sealed class LegacyBaselineRuns(int optionalLimit)
+    private sealed class LegacyBaselineRuns(int optionalLimit)
     {
         public int Count { get; set; }
 

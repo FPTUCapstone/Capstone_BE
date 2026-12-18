@@ -124,6 +124,29 @@ public sealed class RouteDurationMatrix
         return _meters?[fromIndex, toIndex];
     }
 
+    private const int NearMeters = 1000;
+    private const int NearBufferMinutes = 5;
+
+    /// <summary>
+    /// The spare minutes planned after the road of a leg (QA 2026-12-18, BUG-02): none when both points are the same
+    /// place, at most five under one kilometre, otherwise <paramref name="configuredMinutes"/>. A leg whose distance is
+    /// unknown keeps the configured minutes.
+    /// </summary>
+    public int BufferMinutes(int fromIndex, int toIndex, int configuredMinutes)
+    {
+        if (GetMeters(fromIndex, toIndex) is not { } meters || (meters == 0 && GetMinutes(fromIndex, toIndex) > 0))
+        {
+            return configuredMinutes;
+        }
+
+        return meters switch
+        {
+            0 => 0,
+            < NearMeters => Math.Min(NearBufferMinutes, configuredMinutes),
+            _ => configuredMinutes,
+        };
+    }
+
     /// <summary>The matrix restricted to <paramref name="pointIndices"/>, in that order.</summary>
     public RouteDurationMatrix Select(IReadOnlyList<int> pointIndices)
     {

@@ -61,11 +61,15 @@ public sealed class ListMyItinerariesQueryHandlerTests
         generatedSummary.TransportMode.Should().Be(TransportMode.Car);
         generatedSummary.StopCount.Should().Be(4);
         generatedSummary.PreviewStopNames.Should().Equal("Bảo tàng Chăm", "Cầu Rồng", "Chùa Linh Ứng");
+        generatedSummary.TotalEstimatedCost.Should().Be(60_000m);
+        // Starts at Now + 1:45 for 360 minutes (until Now + 7:45), and the plan ends at Now + 8:00.
+        generatedSummary.LateMinutes.Should().Be(15);
 
         var manualSummary = result.Value.Items.Single(item => item.ItineraryId == manual.Id);
         manualSummary.CreatedAt.Should().Be(manualTime);
         manualSummary.TransportMode.Should().BeNull();
         manualSummary.PreviewStopNames.Should().BeEmpty();
+        manualSummary.LateMinutes.Should().BeNull("a plan made by hand has no end time to be late for");
     }
 
     [Fact]

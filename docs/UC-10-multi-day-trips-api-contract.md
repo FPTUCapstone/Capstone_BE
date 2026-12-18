@@ -53,7 +53,8 @@ No new endpoint. These rules apply to itineraries with a `tripId`; single-day it
 - **Rerouting:** if another day took a proposed place after the proposal was made, accepting it returns the existing
   `409` `rerouting.proposal_infeasible`.
 - **Regenerate** on a trip day that is completed, cancelled or already travelled returns `422`
-  `itinerary.invalid_state`: a new version would free its places for other days.
+  `itinerary.invalid_state`: a new version would free its places for other days. A day that cannot be on time with its
+  chosen places is planned like on creation: an over-time draft (`overflow.lateMinutes` above 0), not a `422`.
 - **Accept:** `POST /itineraries/{id}/accept` accepts the whole trip. Every other day whose current version is a draft
   becomes active too; active, completed and cancelled days are left as they are. If the called day is completed,
   cancelled or already travelled, it returns `422` `itinerary.invalid_state` and no day changes. Clients should reload
@@ -174,6 +175,8 @@ and paging count the grouped rows.
 | `title` | The trip's title when it has one. |
 | `status` | Any day `Active`: `Active`; else any `Draft`: `Draft`; else all `Cancelled`: `Cancelled`; else `Completed`. A finished day counts as `Completed`. |
 | `validFrom`, `validTo` | First day's start to last day's end. |
+| `totalEstimatedCost` | Sum of the days, per person. A single-day row: its own cost. |
+| `lateMinutes` | The latest day's minutes after its window; `0` when on time, `null` for an itinerary without a scheduling request. |
 | `stopCount` | Sum of the days. |
 
 A member of the trip's group sees one row for the whole trip, with `canManage: false`. The default order is that of

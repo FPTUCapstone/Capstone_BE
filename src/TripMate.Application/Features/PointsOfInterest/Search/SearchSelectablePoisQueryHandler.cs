@@ -19,6 +19,9 @@ public sealed class SearchSelectablePoisQueryHandler(
     ICurrentUserService? currentUserService = null)
     : IRequestHandler<SearchSelectablePoisQuery, Result<SelectablePoiSearchResult>>
 {
+    /// <summary>The collation of the name column: "hoi an" finds "Hội An". The address column keeps the database one.</summary>
+    private const string SearchCollation = "Latin1_General_100_CI_AI";
+
     public async Task<Result<SelectablePoiSearchResult>> Handle(
         SearchSelectablePoisQuery request,
         CancellationToken cancellationToken)
@@ -71,7 +74,9 @@ public sealed class SearchSelectablePoisQueryHandler(
 
         if (!string.IsNullOrEmpty(normalizedQuery))
         {
-            eligiblePois = eligiblePois.Where(poi => poi.Name.Contains(normalizedQuery));
+            eligiblePois = eligiblePois.Where(poi =>
+                poi.Name.Contains(normalizedQuery) || (poi.Address != null
+                    && EF.Functions.Collate(poi.Address, SearchCollation).Contains(normalizedQuery)));
         }
 
         if (request.Latitude.HasValue && request.Longitude.HasValue && !request.RadiusKm.HasValue)
@@ -101,11 +106,15 @@ public sealed class SearchSelectablePoisQueryHandler(
 
         var totalCount = await eligiblePois.CountAsync(cancellationToken);
         var offset = checked((long)(request.Page - 1) * request.PageSize);
+        // Places named like the query come first: "Sơn Trà" is also the address of every bar of that district, and those
+        // would push "Chùa Linh Ứng Sơn Trà" off the first page.
+        var rankByName = !string.IsNullOrEmpty(normalizedQuery);
+        var rankedPois = eligiblePois.OrderBy(poi => rankByName && !poi.Name.Contains(normalizedQuery!));
         IOrderedQueryable<PointOfInterest> orderedPois;
         if (distance is not null)
         {
-            orderedPois = eligiblePois
-                .OrderBy(poi =>
+            orderedPois = rankedPois
+                .ThenBy(poi =>
                     ((double)(poi.Latitude - distance.Latitude) * distance.LatitudeKilometersPerDegree)
                     * ((double)(poi.Latitude - distance.Latitude) * distance.LatitudeKilometersPerDegree)
                     + ((double)(poi.Longitude - distance.Longitude) * distance.LongitudeKilometersPerDegree)
@@ -115,7 +124,7 @@ public sealed class SearchSelectablePoisQueryHandler(
         }
         else
         {
-            orderedPois = eligiblePois.OrderBy(poi => poi.Name).ThenBy(poi => poi.Id);
+            orderedPois = rankedPois.ThenBy(poi => poi.Name).ThenBy(poi => poi.Id);
         }
         // Compute today's day-of-week in Vietnam time (0=Sunday … 6=Saturday).
         var vietnamZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");

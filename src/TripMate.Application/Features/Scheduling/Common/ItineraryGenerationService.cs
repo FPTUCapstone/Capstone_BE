@@ -16,6 +16,8 @@ public sealed class ItineraryGenerationService(
     GeneratedItineraryInvariantValidator? validator = null)
 {
     private const string ConstraintsInfeasible = "planning.constraints_infeasible";
+    private const string ChosenPlacesDoNotFitMessage =
+        "Các địa điểm đã chọn không vừa với thời gian, giờ mở cửa, ngân sách và điểm kết thúc.";
     private readonly SchedulingGenerationOptions _options = options ?? new SchedulingGenerationOptions();
     private readonly ItineraryScheduleEvaluator _evaluator = evaluator ?? new ItineraryScheduleEvaluator(options);
     private readonly OptionalRouteOptimizer _optimizer = optimizer ?? new OptionalRouteOptimizer(evaluator ?? new ItineraryScheduleEvaluator(options), options);
@@ -219,7 +221,7 @@ public sealed class ItineraryGenerationService(
                 RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, !attempt.RetriesWhenNoFit);
                 return Infeasible(csp.ProvedInfeasible
                     ? DescribeCspInfeasibility(csp, candidatesById)
-                    : "The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
+                    : ChosenPlacesDoNotFitMessage);
             }
         }
         else if (solverMode == SchedulingSolverMode.MiniRouting)
@@ -248,7 +250,7 @@ public sealed class ItineraryGenerationService(
         {
             attempt.SolverFoundNoFit = true;
             RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, !attempt.RetriesWhenNoFit);
-            return Infeasible("The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
+            return Infeasible(ChosenPlacesDoNotFitMessage);
         }
 
         OnOptimizationCompleted?.Invoke(optimizationResult);
@@ -479,15 +481,14 @@ public sealed class ItineraryGenerationService(
         CspResult result,
         IReadOnlyDictionary<long, GenerationCandidate> candidatesById)
     {
-        const string baseMessage = "The mandatory locations cannot fit within the selected time, hours, budget, and end point.";
         var names = result.ConflictingMandatoryPoiIds
             .Where(candidatesById.ContainsKey)
             .Select(id => candidatesById[id].Name)
             .ToArray();
 
         return names.Length == 0
-            ? baseMessage
-            : $"{baseMessage} Most conflicting: {string.Join(", ", names)}.";
+            ? ChosenPlacesDoNotFitMessage
+            : $"{ChosenPlacesDoNotFitMessage} Vướng nhất: {string.Join(", ", names)}.";
     }
 
     /// <summary>
@@ -516,7 +517,7 @@ public sealed class ItineraryGenerationService(
         var endIndex = candidates.Length + 1;
         if (!matrix.IsReachable(0, endIndex))
         {
-            failure = "The end point cannot be reached by road from the starting point.";
+            failure = "Không có đường bộ từ điểm xuất phát tới điểm kết thúc.";
             return false;
         }
 
@@ -555,7 +556,7 @@ public sealed class ItineraryGenerationService(
             .ToArray();
         if (unreachableRequired.Length > 0)
         {
-            failure = $"No road route reaches {string.Join(", ", unreachableRequired)}. Choose another place.";
+            failure = $"Không có đường bộ tới {string.Join(", ", unreachableRequired)}. Vui lòng chọn địa điểm khác.";
             return false;
         }
 
