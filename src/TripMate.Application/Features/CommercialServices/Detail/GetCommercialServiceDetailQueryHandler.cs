@@ -57,6 +57,7 @@ public sealed class GetCommercialServiceDetailQueryHandler(IApplicationDbContext
                 candidate.CancellationPolicySummary,
                 candidate.LastUpdatedAtUtc,
                 candidate.PaymentPolicy,
+                candidate.DepositPercent,
                 // TM-231 P2/N6: the money goes to the POI-linked provider, or to the direct provider without a POI.
                 ChannelReady = dbContext.OperatorPaymentChannels.Any(channel =>
                     channel.Status == OperatorPaymentChannel.StatusReady
@@ -99,6 +100,7 @@ public sealed class GetCommercialServiceDetailQueryHandler(IApplicationDbContext
             service.CancellationPolicySummary,
             service.LastUpdatedAtUtc,
             service.PaymentPolicy,
-            NearbyCommercialServiceDto.BookingModeFor(service.PaymentPolicy, service.ChannelReady)));
+            NearbyCommercialServiceDto.BookingModeFor(service.PaymentPolicy, service.ChannelReady),
+            service.DepositPercent));
     }
 }

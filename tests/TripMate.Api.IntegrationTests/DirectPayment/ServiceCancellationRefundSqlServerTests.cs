@@ -72,17 +72,30 @@ public sealed class ServiceCancellationRefundSqlServerTests
             new { reference = "FT2612090001", rowVersion = providerView.RowVersion });
         confirmed.StatusCode.Should().Be(HttpStatusCode.OK, await confirmed.Content.ReadAsStringAsync());
         var after = (await provider.GetFromJsonAsync<ProviderRequestDetail>($"{ProviderRequests}/{bookingId}"))!;
-        after.RefundStatus.Should().Be(ServiceBooking.RefundStatusCompleted);
+        after.RefundStatus.Should().Be(ServiceBooking.RefundStatusPending);
         (await Post(provider, $"{ProviderRequests}/{bookingId}/refund-confirmation",
             new { reference = "FT2612090001", rowVersion = after.RowVersion })).StatusCode.Should().Be(HttpStatusCode.OK);
         var other = await Post(provider, $"{ProviderRequests}/{bookingId}/refund-confirmation",
             new { reference = "FT-OTHER", rowVersion = after.RowVersion });
         other.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await other.Content.ReadAsStringAsync()).Should().Contain(CommercialServiceErrorCodesRefundNotPending);
+        var reviewUrl = $"/api/v1/traveler/service-booking-requests/{bookingId}/refund-review";
+        var dispute = new { decision = "dispute", version = after.RowVersion };
+        (await traveler.PostAsJsonAsync(reviewUrl, new { decision = "verified", version = after.RowVersion }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await traveler.PostAsJsonAsync(reviewUrl, dispute)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await traveler.PostAsJsonAsync(reviewUrl, dispute)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var queue = (await staff.GetFromJsonAsync<PendingServiceRefundPage>("/api/v1/admin/service-bookings/refunds"))!;
+        var disputed = queue.Items.Single(item => item.BookingId == bookingId);
+        disputed.ProviderName.Should().Be("Linked provider");
+        disputed.RefundDisputedAt.Should().NotBeNull();
+        var resolution = new { decision = "verified", version = disputed.RefundVersion, evidence = "Bank trace FT2612090001" };
+        (await staff.PostAsJsonAsync($"/api/v1/admin/service-bookings/refunds/{bookingId}/review", resolution))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
         var emptied = (await staff.GetFromJsonAsync<PendingServiceRefundPage>("/api/v1/admin/service-bookings/refunds"))!;
         emptied.Items.Should().NotContain(item => item.BookingId == bookingId);
         (await database.ExecuteScalarAsync<int>(
-                $"SELECT COUNT(*) FROM dbo.Notifications WHERE user_id = {seed.TravelerId} AND related_entity_id = {bookingId} AND title = N'Đã hoàn tiền đặt dịch vụ';"))
+                $"SELECT COUNT(*) FROM dbo.Notifications WHERE user_id = {seed.TravelerId} AND related_entity_id = {bookingId} AND title = N'Kiểm tra khoản hoàn dịch vụ';"))
             .Should().Be(1);
         (await database.ExecuteScalarAsync<int>(
                 $"SELECT COUNT(*) FROM dbo.AuditLogs WHERE affected_entity_id = {bookingId} AND action_type IN ('{ProviderRequestEvents.CancelActionType}', '{ProviderRequestEvents.RefundActionType}');"))
@@ -159,6 +172,151 @@ public sealed class ServiceCancellationRefundSqlServerTests
         detail.Status.Should().Be(ServiceBooking.Cancelled);
         detail.RefundAmount.Should().Be(link.AmountVnd);
         detail.RefundStatus.Should().Be(ServiceBooking.RefundStatusPending);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task ConfirmationSlip_StaleQuote_Dispute_Retry_AndReceipt()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await ServiceProviderRequestSqlServerTests.SeedAsync(database, includeBooking: false,
+            categoryName: CommercialService.CategoryRestaurant);
+        await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        var start = await PrepareAsync(api, database, seed, "Deposit", 30);
+        using var traveler = api.CreateAuthenticatedClient(seed.TravelerId, UserRole.Traveler);
+        using var provider = api.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
+        using var staff = api.CreateAuthenticatedClient(await AddStaffAsync(database), UserRole.Staff);
+        var id = await ServicePaymentFlowHelpers.SubmitAndAcceptAsync(traveler, provider, seed.ServiceId, start);
+        var url = $"{Requests}/{id}";
+        async Task<TravelerServiceBooking> View(string stage)
+        {
+            var view = (await traveler.GetFromJsonAsync<TravelerServiceBooking>(url))!;
+            view.ProviderName.Should().Be("Linked provider");
+            view.ContactName.Should().Be("Traveler");
+            view.RefundVersion.Should().NotBeNullOrEmpty();
+            if (Environment.GetEnvironmentVariable("TRIPMATE_UAT_OUTPUT") is string output)
+                await File.WriteAllTextAsync(Path.Combine(output, stage + ".json"),
+                    System.Text.Json.JsonSerializer.Serialize(view, System.Text.Json.JsonSerializerOptions.Web));
+            return view;
+        }
+        async Task Report(string reference)
+        {
+            var current = (await provider.GetFromJsonAsync<ProviderRequestDetail>($"{ProviderRequests}/{id}"))!;
+            var transfer = await Post(provider, $"{ProviderRequests}/{id}/refund-confirmation",
+                new { reference, rowVersion = current.RowVersion });
+            transfer.StatusCode.Should().Be(HttpStatusCode.OK, await transfer.Content.ReadAsStringAsync());
+        }
+
+        (await View("waiting")).Status.Should().Be(ServiceBooking.AwaitingPayment);
+        (await traveler.PostAsync($"{url}/payments", null)).EnsureSuccessStatusCode();
+        (await traveler.PostAsync($"{url}/payments/mock-complete", null)).EnsureSuccessStatusCode();
+        var paid = await View("paid");
+        paid.Status.Should().Be(ServiceBooking.Confirmed);
+        paid.CancelRefundAmount.Should().Be(37037m);
+        (await traveler.PostAsync($"{url}/cancel?expectedRefund=1", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await traveler.PostAsync($"{url}/cancel?expectedRefund=37037", null)).EnsureSuccessStatusCode();
+        (await View("cancelled")).RefundStatus.Should().Be("Pending");
+        await Report("UAT-01");
+        var first = await View("reported");
+        first.RefundReported.Should().Be(37037m);
+        (await traveler.PostAsJsonAsync(url + "/refund-review", new { decision = "dispute", version = first.RefundVersion })).EnsureSuccessStatusCode();
+        var dispute = await View("disputed");
+        dispute.RefundDisputedAt.Should().NotBeNull();
+        (await staff.PostAsJsonAsync($"/api/v1/admin/service-bookings/refunds/{id}/review",
+            new { decision = "retry", version = dispute.RefundVersion, evidence = "UAT bank rejection" })).EnsureSuccessStatusCode();
+        (await View("retry")).RefundReference.Should().BeNull();
+        await Report("UAT-02");
+        var second = await View("second");
+        (await traveler.PostAsJsonAsync(url + "/refund-review", new { decision = "received", version = first.RefundVersion }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await traveler.PostAsJsonAsync(url + "/refund-review", new { decision = "received", version = second.RefundVersion })).EnsureSuccessStatusCode();
+        var done = await View("received");
+        done.RefundStatus.Should().Be("Completed");
+        done.RefundSettled.Should().Be(37037m);
+        done.RefundReference.Should().Be("UAT-02");
+    }
+
+    [SqlServerFact]
+    public async Task LiveBrowserAcceptance()
+    {
+        if (Environment.GetEnvironmentVariable("TRIPMATE_LIVE_UAT") is not string harness) return;
+        foreach (var width in new[] { 1366, 390 })
+            await BrowserScenario(harness, width);
+    }
+
+    private static async Task BrowserScenario(string harness, int width)
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        var seed = await ServiceProviderRequestSqlServerTests.SeedAsync(database, includeBooking: false,
+            categoryName: CommercialService.CategoryRestaurant);
+        await using var api = new TripMateApiFactory(sqlServerConnectionString: database.ConnectionString);
+        var start = await PrepareAsync(api, database, seed, "Deposit", 30);
+        using var traveler = api.CreateAuthenticatedClient(seed.TravelerId, UserRole.Traveler);
+        using var provider = api.CreateAuthenticatedClient(seed.ActorId, UserRole.ServiceProvider);
+        using var staff = api.CreateAuthenticatedClient(await AddStaffAsync(database), UserRole.Staff);
+        var id = await ServicePaymentFlowHelpers.SubmitAndAcceptAsync(traveler, provider, seed.ServiceId, start);
+        var url = $"{Requests}/{id}";
+        async Task Report(string reference)
+        {
+            var current = (await provider.GetFromJsonAsync<ProviderRequestDetail>($"{ProviderRequests}/{id}"))!;
+            var transfer = await Post(provider, $"{ProviderRequests}/{id}/refund-confirmation",
+                new { reference, rowVersion = current.RowVersion });
+            transfer.StatusCode.Should().Be(HttpStatusCode.OK, await transfer.Content.ReadAsStringAsync());
+        }
+
+
+        var startInfo = new System.Diagnostics.ProcessStartInfo("node")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add(harness);
+        startInfo.ArgumentList.Add(width.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        using var browser = System.Diagnostics.Process.Start(startInfo)!;
+        var error = browser.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        try
+        {
+            while (await browser.StandardOutput.ReadLineAsync(timeout.Token) is string line)
+            {
+                using var payload = System.Text.Json.JsonDocument.Parse(line);
+                var command = payload.RootElement.GetProperty("action").GetString()!;
+                var result = "true";
+                if (command == "report") await Report("UAT-01");
+                else if (command == "retry")
+                {
+                    var disputed = (await traveler.GetFromJsonAsync<TravelerServiceBooking>(url))!;
+                    disputed.RefundDisputedAt.Should().NotBeNull();
+                    (await staff.PostAsJsonAsync($"/api/v1/admin/service-bookings/refunds/{id}/review",
+                        new { decision = "retry", version = disputed.RefundVersion, evidence = "UAT bank rejection" })).EnsureSuccessStatusCode();
+                    await Report("UAT-02");
+                }
+                else
+                {
+                    var parts = command.Split(' ', 2);
+                    parts[1].Should().StartWith(Requests);
+                    var body = payload.RootElement.GetProperty("body").GetString();
+                    var response = parts[0] == "GET" ? await traveler.GetAsync(parts[1]) :
+                        await traveler.PostAsync(parts[1], string.IsNullOrEmpty(body) ? null :
+                            new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+                    result = await response.Content.ReadAsStringAsync();
+                    response.IsSuccessStatusCode.Should().BeTrue(command + " " + result);
+                }
+                await browser.StandardInput.WriteLineAsync(result);
+            }
+            await browser.WaitForExitAsync(timeout.Token);
+            browser.ExitCode.Should().Be(0, await error);
+            var final = (await traveler.GetFromJsonAsync<TravelerServiceBooking>(url))!;
+            final.RefundSettled.Should().Be(37037m);
+            final.RefundStatus.Should().Be("Completed");
+        }
+        finally
+        {
+            if (!browser.HasExited) browser.Kill(entireProcessTree: true);
+        }
     }
 
     private const string CommercialServiceErrorCodesRefundNotPending = "ServiceBooking.RefundNotPending";
