@@ -8,19 +8,23 @@ namespace TripMate.Application.UnitTests.Features.Scheduling;
 
 public sealed class DiningRestTests
 {
+    // 2026-12-17 (itinerary 1811): a meal or drink the traveler adds right after the rest point is the rest,
+    // however far it is, however long the stay, sheltered or not; the free 30 minutes are dropped, not added.
     [Theory]
-    [InlineData(5, 45, true, false)]
-    [InlineData(6, 45, true, true)]
-    [InlineData(5, 29, true, true)]
-    [InlineData(5, 45, false, true)]
-    public async Task FixedOrder_OnlySubstitutesANearbyLongShelteredMeal(
-        int legMinutes, int mealMinutes, bool sheltered, bool expectAutomaticRest)
+    [InlineData(5, 45, true)]
+    [InlineData(26, 58, true)]
+    [InlineData(26, 20, true)]
+    [InlineData(26, 58, false)]
+    public async Task FixedOrder_NextMealReplacesTheAutomaticRest(int legMinutes, int mealMinutes, bool sheltered)
     {
         var (input, matrix) = Scenario(legMinutes, mealMinutes, sheltered);
         var result = await Generate(input, matrix, [12, 31]);
         result.IsSuccess.Should().BeTrue();
-        result.Value.Items.Any(item => item.Kind == ItineraryItemKind.Rest).Should().Be(expectAutomaticRest);
-        result.Value.Items.Count(item => item.PointOfInterestId == 31).Should().Be(1);
+        result.Value.Items.Should().NotContain(item => item.Kind == ItineraryItemKind.Rest);
+        var museum = result.Value.Items.Single(item => item.PointOfInterestId == 12);
+        var meal = result.Value.Items.Single(item => item.PointOfInterestId == 31);
+        meal.PlannedArrivalUtc.Should().Be(museum.PlannedDepartureUtc.AddMinutes(legMinutes + 10));
+        (meal.PlannedDepartureUtc - meal.PlannedArrivalUtc).TotalMinutes.Should().Be(mealMinutes);
         result.Value.TotalEstimatedCost.Should().Be(210_000m);
     }
 
@@ -47,7 +51,7 @@ public sealed class DiningRestTests
     }
 
     [Fact]
-    public async Task Meal_OpeningWaitBeyondDeferralLimit_DoesNotRemoveRest()
+    public async Task Meal_ClosedOnArrival_DoesNotRemoveRest()
     {
         var (input, matrix) = Scenario(5, 45, true);
         input = input with
@@ -75,19 +79,15 @@ public sealed class DiningRestTests
     }
 
     [Theory]
-    [InlineData(10, 30, 30, false, IndoorOutdoorType.Outdoor, true)]
-    [InlineData(10, 31, 30, false, IndoorOutdoorType.Outdoor, false)]
-    [InlineData(14, 29, 30, false, IndoorOutdoorType.Outdoor, false)]
-    [InlineData(14, 30, 30, false, IndoorOutdoorType.Outdoor, true)]
-    [InlineData(12, 0, 45, false, IndoorOutdoorType.Indoor, true)]
-    [InlineData(12, 0, 45, true, IndoorOutdoorType.Outdoor, true)]
-    public void DiningRest_RequiresShelterForAnyOverlapWithMidday(int hour, int minute, int duration,
-        bool sheltered, IndoorOutdoorType environment, bool qualifies)
+    [InlineData("Food & Drink", 10, IndoorOutdoorType.Outdoor, false, true)]
+    [InlineData("Food & Drink", 45, IndoorOutdoorType.Outdoor, false, true)]
+    [InlineData("Food & Drink", 45, IndoorOutdoorType.Indoor, true, true)]
+    [InlineData("Museum", 45, IndoorOutdoorType.Indoor, true, false)]
+    public void DiningRest_AnyFoodAndDrinkStopCounts(string category, int duration,
+        IndoorOutdoorType environment, bool sheltered, bool qualifies)
     {
-        var poi = Poi(31, "Food & Drink", duration, sheltered) with { IndoorOutdoor = environment };
-        ItineraryScheduleEvaluator.IsDiningRest(poi,
-            new DateTimeOffset(2026, 11, 10, hour, minute, 0, TimeSpan.FromHours(7)),
-            TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh")).Should().Be(qualifies);
+        var poi = Poi(31, category, duration, sheltered) with { IndoorOutdoor = environment };
+        ItineraryScheduleEvaluator.IsDiningRest(poi).Should().Be(qualifies);
     }
 
     private static (GenerationInput, RouteDurationMatrix) Scenario(int legMinutes, int mealMinutes, bool sheltered)

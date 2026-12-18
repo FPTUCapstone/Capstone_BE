@@ -208,7 +208,7 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
 
                 totalCost += candidate.EstimatedVisitCost ?? 0m;
                 continuousMinutes += candidate.VisitDurationMinutes;
-                if (ItineraryScheduleEvaluator.IsDiningRest(candidate, item.PlannedArrivalUtc, input.TimeZone))
+                if (ItineraryScheduleEvaluator.IsDiningRest(candidate))
                 {
                     continuousMinutes = 0;
                     restCount++;
