@@ -85,10 +85,10 @@ public sealed class Tm231OfferAcceptanceSqlServerTests
         confirmed.PaymentStatus.Should().Be(ServiceBooking.PaymentStatusPaid);
         confirmed.AmountPaid.Should().Be(2_500_000m);
 
-        // SB-11: the stay happened (moved 36 hours back); the provider only picks the outcome, no amount.
+        // SB-11: verify the old shortcut is blocked even when its outcome window is open.
         await database.ExecuteNonQueryAsync($"""
             UPDATE commercial.ServiceBookings
-            SET start_datetime = DATEADD(hour, -36, SYSUTCDATETIME()), end_datetime = DATEADD(hour, -12, SYSUTCDATETIME())
+            SET start_datetime = DATEADD(hour, -36, SYSUTCDATETIME()), end_datetime = DATEADD(hour, 12, SYSUTCDATETIME())
             WHERE service_booking_id = {receipt.Id};
             """);
         var current = (await hotel.GetFromJsonAsync<ProviderRequestDetail>($"/api/v1/provider/service-booking-requests/{receipt.Id}"))!;
@@ -97,9 +97,22 @@ public sealed class Tm231OfferAcceptanceSqlServerTests
             Content = JsonContent.Create(new { outcome = ServiceBooking.Completed, rowVersion = current.RowVersion }),
         };
         outcome.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
-        var completed = await hotel.SendAsync(outcome);
-        completed.StatusCode.Should().Be(HttpStatusCode.OK, await completed.Content.ReadAsStringAsync());
-        var done = (await completed.Content.ReadFromJsonAsync<ProviderRequestDetail>())!;
+        (await hotel.SendAsync(outcome)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        async Task RecordAsync(HttpClient client, string role, string action, string note)
+        {
+            var path = $"/api/v1/{role}/service-ops/{receipt.Id}";
+            var view = (await client.GetFromJsonAsync<UseView[]>(path))!.Single();
+            view.Actions.Should().Contain(action);
+            var response = await client.PostAsJsonAsync(path, new UseChange(view.Version, action, note, 0));
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        }
+
+        await RecordAsync(hotel, "provider", "start", "Room 101, fully prepaid");
+        await RecordAsync(traveler, "traveler", "receive", "");
+        await RecordAsync(hotel, "provider", "finish", "Room returned intact");
+        await RecordAsync(traveler, "traveler", "agree", "");
+        var done = (await hotel.GetFromJsonAsync<ProviderRequestDetail>($"/api/v1/provider/service-booking-requests/{receipt.Id}"))!;
         done.Status.Should().Be(ServiceBooking.Completed);
         done.ActualAmount.Should().Be(2_500_000m);
         done.CommissionAmount.Should().Be(250_000m);

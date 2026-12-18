@@ -43,6 +43,33 @@ BEGIN TRY
             THROW 51231, ''Rollback refused: services use a TM-231 payment policy; roll-forward recovery is required.'', 1;');
 
     -- ---------------------------------------------------------------------
+    -- Later settlement columns depend on TM-231. Never discard a recorded handover or transfer.
+    IF COL_LENGTH(N'commercial.ServiceBookings', N'fulfilment_json') IS NOT NULL
+        EXEC(N'IF EXISTS (SELECT 1 FROM commercial.ServiceBookings WITH (UPDLOCK, HOLDLOCK)
+                WHERE fulfilment_json IS NOT NULL OR needs_review = 1)
+            THROW 51231, ''Rollback refused: booking fulfilment records exist.'', 1;');
+    IF COL_LENGTH(N'commercial.ServiceBookings', N'refund_settled') IS NOT NULL
+        EXEC(N'IF EXISTS (SELECT 1 FROM commercial.ServiceBookings WITH (UPDLOCK, HOLDLOCK)
+                WHERE refund_settled <> 0 OR refund_reported <> 0 OR refund_reported_at IS NOT NULL OR refund_disputed_at IS NOT NULL)
+            THROW 51231, ''Rollback refused: booking refund reviews exist.'', 1;');
+
+    DROP INDEX IF EXISTS IX_ServiceBookings_review ON commercial.ServiceBookings;
+    ALTER TABLE commercial.ServiceBookings DROP CONSTRAINT IF EXISTS CK_ServiceBooking_RefundBalance;
+    -- SQL Server generates names for the two money defaults.
+    DECLARE @dropDefaults nvarchar(max) = N'';
+    SELECT @dropDefaults = STRING_AGG(CAST(N'ALTER TABLE commercial.ServiceBookings DROP CONSTRAINT '
+        + QUOTENAME(d.name) + N';' AS nvarchar(max)), N' ')
+    FROM sys.default_constraints d
+    WHERE d.parent_object_id = OBJECT_ID(N'commercial.ServiceBookings')
+      AND COL_NAME(d.parent_object_id, d.parent_column_id) IN (N'refund_settled', N'refund_reported', N'needs_review');
+    IF @dropDefaults IS NOT NULL EXEC sys.sp_executesql @dropDefaults;
+    ALTER TABLE commercial.ServiceBookings DROP COLUMN IF EXISTS refund_settled;
+    ALTER TABLE commercial.ServiceBookings DROP COLUMN IF EXISTS refund_reported;
+    ALTER TABLE commercial.ServiceBookings DROP COLUMN IF EXISTS refund_reported_at;
+    ALTER TABLE commercial.ServiceBookings DROP COLUMN IF EXISTS refund_disputed_at;
+    ALTER TABLE commercial.ServiceBookings DROP COLUMN IF EXISTS needs_review;
+    ALTER TABLE commercial.ServiceBookings DROP COLUMN IF EXISTS fulfilment_json;
+
     -- 2. Offers link and new tables.
     -- ---------------------------------------------------------------------
     IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'commercial.ServiceBookings') AND name = N'UX_ServiceBookings_Offer')

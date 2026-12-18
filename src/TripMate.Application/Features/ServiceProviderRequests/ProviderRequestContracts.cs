@@ -41,7 +41,7 @@ public sealed record ProviderRequestDetail(long Id, string RequestCode, long Ser
     string PaymentPolicy = CommercialService.PaymentPolicyPayAtVenue, decimal AmountDueOnline = 0, decimal AmountPaid = 0,
     string PaymentStatus = ServiceBooking.PaymentStatusUnpaid, DateTimeOffset? PaymentDeadlineUtc = null,
     string? CancelledBy = null, string? CancellationReason = null, DateTimeOffset? CancelledAtUtc = null,
-    string RefundStatus = ServiceBooking.RefundStatusNone, decimal RefundAmount = 0, string? RefundReference = null)
+    string RefundStatus = ServiceBooking.RefundStatusNone, decimal RefundAmount = 0, string? RefundReference = null, decimal RefundReported = 0, DateTimeOffset? RefundDisputedAt = null, string? UseStage = null)
 {
     public static ProviderRequestDetail From(ServiceBooking booking, User traveler) => new(
         booking.Id, $"SR-{booking.Id}", booking.ServiceId, booking.Service.Name, booking.ServiceOption, booking.Service.PoiId,
@@ -56,7 +56,7 @@ public sealed record ProviderRequestDetail(long Id, string RequestCode, long Ser
         Convert.ToBase64String(booking.RowVersion),
         booking.PaymentPolicy, booking.AmountDueOnline, booking.AmountPaid, booking.PaymentStatus,
         booking.PaymentDeadlineUtc, booking.CancelledBy, booking.CancellationReason, booking.CancelledAtUtc,
-        booking.RefundStatus, booking.RefundAmount, booking.RefundReference);
+        booking.RefundStatus, booking.RefundStatus == ServiceBooking.RefundStatusCompleted ? booking.RefundAmount : booking.RefundAmount - booking.RefundSettled, booking.RefundReference, booking.RefundReported, booking.RefundDisputedAt, booking.ReadUse()?.Stage);
 
     public ProviderRequestSummary ToSummary() => new(Id, RequestCode, ServiceId, ServiceName,
         Option, RequestedDate, RequestedTime, Quantity, TravelerName, Status, SubmittedAtUtc, RowVersion);

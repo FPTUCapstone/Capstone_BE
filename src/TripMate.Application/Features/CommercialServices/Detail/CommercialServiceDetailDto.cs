@@ -25,4 +25,5 @@ public sealed record CommercialServiceDetailDto(
     string? CancellationPolicySummary,
     DateTimeOffset LastUpdatedAtUtc,
     string PaymentPolicy,
-    string BookingMode);
+    string BookingMode,
+    int? DepositPercent = null);
