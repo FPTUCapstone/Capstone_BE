@@ -20,6 +20,20 @@ public sealed class PoiFavoritesController(
     ISender sender,
     ICurrentUserService currentUserService) : ApiControllerBase(sender)
 {
+    [HttpGet("/api/v1/pois/favorites/status")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Status([FromQuery] long[] ids, CancellationToken cancellationToken)
+    {
+        if (!currentUserService.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await Sender.Send(
+            new GetPoiFavoriteStatusesQuery(currentUserService.UserId.Value, ids), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
     [HttpGet("/api/v1/pois/favorites")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(PagedFavoritePoisResponse), StatusCodes.Status200OK)]
