@@ -204,7 +204,12 @@ public sealed class EmergencyTourCommandHandler(
 
                     bool stateChanged = await EmergencyDepartureStateMutator.MutateAsync(
                         dbContext, schedule, impact.Bookings, impact.ActiveSessions,
-                        isPreStart, now, bookingReason, reason.ToString(), token);
+                        isPreStart, now, bookingReason,
+                        // trip.TripSessions.completion_reason has no low-enrolment value.
+                        reason == EmergencyTourReason.NotEnoughParticipants
+                            ? nameof(EmergencyTourReason.Other)
+                            : reason.ToString(),
+                        token);
                     if (!stateChanged)
                         return Failure(EmergencyTourErrorCodes.WrongActionWindow,
                             "Thao tác đã chọn không còn phù hợp với thời gian của lịch khởi hành.");
@@ -330,7 +335,8 @@ public sealed class EmergencyTourCommandHandler(
 
             string inAppBody = stopped
                 ? $"Nhà điều hành đã dừng khẩn cấp {tourTitle} ({bookingSummary}).{detailSnippet}"
-                : $"Nhà điều hành đã hủy chuyến {tourTitle} ({bookingSummary}). Đơn đã thanh toán sẽ được hoàn tiền 100%.{detailSnippet}";
+                : $"Nhà điều hành đã hủy chuyến {tourTitle} ({bookingSummary}). Đơn đã thanh toán sẽ được hoàn tiền 100%.{detailSnippet}"
+                    + " Bạn có thể chọn một ngày khởi hành khác của tour này trong mục Chuyến đi của tôi.";
             if (inAppBody.Length > 1000)
             {
                 inAppBody = inAppBody[..997] + "...";

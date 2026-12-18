@@ -27,6 +27,7 @@ public static class OperatorTourErrorCodes
     // does not touch, while spec TM-82 §7 requires 400 for the equivalent draft-version cases.
     public const string PendingChangeNotFound = "operator_tour.pending_change_not_found";
     public const string ScheduleHasActiveBookings = "operator_tour.schedule_has_active_bookings";
+    public const string ScheduleTimeLockedBySoldSlots = "operator_tour.schedule_time_locked_by_sold_slots";
     public const string ScheduleNotOwnedByTour = "operator_tour.schedule_not_owned_by_tour";
     public const string InvalidScheduleDate = "operator_tour.invalid_schedule_date";
     public const string PendingChangeReviewPrerequisitesMissing = "operator_tour.pending_change_review_prerequisites_missing";

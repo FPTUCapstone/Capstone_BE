@@ -125,11 +125,12 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
             .ToListAsync(cancellationToken);
         var settledKeys = alreadySettled.Select(x => (x.BookingId, x.Kind)).ToHashSet();
 
-        // A Confirmed, Paid, non-cancelled booking (PD-2). Both Advance and Final draw from the
+        // A Confirmed (or, once the departure ended, Completed), Paid, non-cancelled booking (PD-2). Both Advance and Final draw from the
         // same underlying booking; a booking can carry at most one row of each kind (PD-5).
         var rows = await db.Bookings.AsNoTracking()
             .Where(b => b.PaymentFlow == PaymentFlow.PlatformCollectedLegacy
-                && b.Status == BookingStatus.Confirmed && b.PaymentStatus == PaymentStatus.Paid)
+                && (b.Status == BookingStatus.Confirmed || b.Status == BookingStatus.Completed)
+                && b.PaymentStatus == PaymentStatus.Paid)
             .Select(b => new
             {
                 b.Id,

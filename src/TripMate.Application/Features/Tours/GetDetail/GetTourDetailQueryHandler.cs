@@ -133,6 +133,14 @@ public sealed class GetTourDetailQueryHandler(
                     })
                     .ToListAsync(transactionCancellationToken);
 
+                var departureIds = departures.Select(departure => departure.Id).ToList();
+                var committedByDeparture = await dbContext.Bookings.AsNoTracking()
+                    .Where(booking => departureIds.Contains(booking.TourScheduleId)
+                        && (booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.DepositPaid))
+                    .GroupBy(booking => booking.TourScheduleId)
+                    .Select(group => new { ScheduleId = group.Key, Participants = group.Sum(booking => booking.Quantity) })
+                    .ToDictionaryAsync(row => row.ScheduleId, row => row.Participants, transactionCancellationToken);
+
                 var aggregate = await PublicTourRatingProjection.Query(
                         dbContext, dbContext.Tours.Where(candidate => candidate.Id == tour.Id))
                     .SingleAsync(transactionCancellationToken);
@@ -182,6 +190,10 @@ public sealed class GetTourDetailQueryHandler(
                                     departure.StartAtUtc, departure.EndAtUtc).Stops is not null)
                         {
                             MinimumCapacity = departure.MinimumCapacity,
+                            IsDepartureGuaranteed = TourSchedule.IsGuaranteed(
+                                committedByDeparture.GetValueOrDefault(departure.Id), departure.MinimumCapacity),
+                            ParticipantsNeededForGuarantee = Math.Max(0,
+                                Math.Max(1, departure.MinimumCapacity) - committedByDeparture.GetValueOrDefault(departure.Id)),
                             MeetingLatitude = departure.MeetingLatitude,
                             MeetingLongitude = departure.MeetingLongitude,
                         };

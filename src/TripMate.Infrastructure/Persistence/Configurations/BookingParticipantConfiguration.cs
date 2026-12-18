@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 using TripMate.Domain.Entities;
+using TripMate.Infrastructure.Persistence.Common;
 
 namespace TripMate.Infrastructure.Persistence.Configurations;
 
@@ -47,6 +48,19 @@ public sealed class BookingParticipantConfiguration : IEntityTypeConfiguration<B
             .HasColumnName("nationality")
             .HasMaxLength(BookingParticipant.NationalityLength)
             .IsFixedLength();
+
+        builder.Property(participant => participant.ListPrice)
+            .HasColumnName("list_price")
+            .HasPrecision(18, 2);
+        builder.Property(participant => participant.CancelledAtUtc)
+            .HasColumnName("cancelled_at")
+            .AsUtcDateTime2();
+        builder.Property(participant => participant.CancelledPaidShare)
+            .HasColumnName("cancelled_paid_share")
+            .HasPrecision(18, 2);
+        builder.Property(participant => participant.CancellationOperationId)
+            .HasColumnName("cancellation_operation_id");
+        builder.Ignore(participant => participant.IsCancelled);
 
         builder.HasIndex(participant => participant.BookingId)
             .HasDatabaseName("IX_BookingParticipants_Booking");

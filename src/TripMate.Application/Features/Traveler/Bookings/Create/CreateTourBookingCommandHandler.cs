@@ -210,6 +210,10 @@ public sealed class CreateTourBookingCommandHandler(
                     ? null
                     : piiProtector.Protect(participant.IdDocumentNumber),
                 participant.Nationality)).ToList();
+            // BR-158: each seat keeps its own list price so a later partial cancellation can
+            // release exactly that participant's share of the paid amount.
+            foreach (var participant in participants)
+                participant.SetListPrice(schedule.GetEffectivePrice(participant.ParticipantType, schedule.Tour.BasePrice));
 
             var effectiveAdultPrice = schedule.GetEffectivePrice(ParticipantType.Adult, schedule.Tour.BasePrice);
             var booking = Booking.Create(bookingCode, travelerId, scheduleId, voucher?.Id, effectiveAdultPrice,

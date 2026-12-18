@@ -17,7 +17,7 @@ public static class ParticipantChecklist
         CancellationToken cancellationToken) =>
         (
             from p in dbContext.BookingParticipants.AsNoTracking()
-            where p.BookingId == bookingId
+            where p.BookingId == bookingId && p.CancelledAtUtc == null
             orderby p.Id
             select new ParticipantPresenceDto(
                 p.Id,

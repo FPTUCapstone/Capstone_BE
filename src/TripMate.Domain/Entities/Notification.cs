@@ -61,6 +61,11 @@ public class Notification : BaseEntity
     // TM-247: in-app reminders for a tour booking, one per booking and kind.
     public const string TripDepartureReminderType = "TripDepartureReminder";
     public const string TripReviewReminderType = "TripReviewReminder";
+    public const string TourMeetingPointChangedType = "TourMeetingPointChanged";
+    public const string DepartureBelowMinimumType = "DepartureBelowMinimum";
+    public const string TourScheduleRelatedEntityType = "TourSchedule";
+    public const string BookingParticipantsCancelledType = "BookingParticipantsCancelled";
+    public const string BookingParticipantUpdatedType = "BookingParticipantUpdated";
 
     // TM-234: one evening notice per itinerary chain and date (InApp row + Push row).
     public const string PreTripCheckType = "PreTripCheck";

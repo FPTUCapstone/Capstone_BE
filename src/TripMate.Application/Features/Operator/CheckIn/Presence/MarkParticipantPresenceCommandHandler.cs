@@ -38,7 +38,7 @@ public sealed class MarkParticipantPresenceCommandHandler(
 
         var participant = await (
             from p in dbContext.BookingParticipants.AsNoTracking()
-            where p.Id == request.BookingParticipantId
+            where p.Id == request.BookingParticipantId && p.CancelledAtUtc == null
             join b in dbContext.Bookings.AsNoTracking() on p.BookingId equals b.Id
             join tk in dbContext.Tickets.AsNoTracking() on b.Id equals tk.BookingId into ticketJoin
             from tk in ticketJoin.DefaultIfEmpty()

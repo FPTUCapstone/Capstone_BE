@@ -46,8 +46,11 @@ public sealed class CancelBookingCommandHandler(
                 "A valid Idempotency-Key is required.");
         }
 
+        IReadOnlyList<long>? participantIds = request.ParticipantIds is { Count: > 0 }
+            ? request.ParticipantIds.Distinct().OrderBy(id => id).ToList()
+            : null;
         string requestHash = ComputeRequestHash(request.BookingId, actor, request.ReasonCategory, request.ReasonDetail,
-            request.Confirmed);
+            request.Confirmed, participantIds);
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -64,6 +67,7 @@ public sealed class CancelBookingCommandHandler(
                         .Include(candidate => candidate.TourSchedule!)
                         .ThenInclude(schedule => schedule.Tour)
                         .Include(candidate => candidate.Tickets)
+                        .Include(candidate => candidate.Participants)
                         .SingleOrDefaultAsync(candidate => candidate.Id == request.BookingId, transactionCancellationToken);
                     if (booking is null || booking.TourSchedule is null)
                     {
@@ -90,6 +94,12 @@ public sealed class CancelBookingCommandHandler(
                     {
                         return Result.Failure<CancelBookingResponse>(BookingCancellationErrorCodes.ReasonRequired,
                             "Tour Operator cancellations require a reason category and detail.");
+                    }
+
+                    if (participantIds is not null)
+                    {
+                        return await CancelParticipantsAsync(request, participantIds, booking, actorUserId, actor,
+                            requestHash, transactionCancellationToken);
                     }
 
                     var nowUtc = clock.UtcNow;
@@ -174,7 +184,8 @@ public sealed class CancelBookingCommandHandler(
                             var caseResult = await DirectRefundCaseCreator.CreateAsync(
                                 dbContext, booking.Id, sourceType,
                                 (long)Math.Round(refundAmount), (long)Math.Round(verifiedPayments.VerifiedPaidAmount),
-                                nowUtc, operation.Id, transactionCancellationToken, piiProtector);
+                                nowUtc, operation.Id, transactionCancellationToken, piiProtector,
+                                oneActivePerSource: false);
                             // Cap exceeded is unexpected on first obligation; fall back to admin review.
                             if (!caseResult.IsSuccess)
                                 await NotifyAdministratorsOfReconciliationAsync(booking.Id, nowUtc,
@@ -271,6 +282,21 @@ public sealed class CancelBookingCommandHandler(
             .Where(refund => refund.CancellationOperationId == operation.Id)
             .Select(refund => (long?)refund.Id)
             .SingleOrDefaultAsync(cancellationToken);
+        List<long> partialIds = await dbContext.BookingParticipants.AsNoTracking()
+            .Where(participant => participant.CancellationOperationId == operation.Id)
+            .Select(participant => participant.Id)
+            .ToListAsync(cancellationToken);
+        if (partialIds.Count > 0)
+        {
+            var current = await dbContext.Bookings.AsNoTracking()
+                .Where(booking => booking.Id == operation.BookingId)
+                .Select(booking => new { booking.Status, booking.Quantity })
+                .SingleAsync(cancellationToken);
+            return Result.Success(new CancelBookingResponse(operation.BookingId, current.Status.ToString(),
+                operation.RefundAmount, operation.RefundStatus, operation.CancelledAtUtc, refundId,
+                partialIds.OrderBy(id => id).ToList(), current.Quantity));
+        }
+
         return Result.Success(ToResponse(operation, refundId));
     }
 
@@ -280,16 +306,203 @@ public sealed class CancelBookingCommandHandler(
             : string.IsNullOrWhiteSpace(detail) ? category.Trim() : $"{category.Trim()}: {detail.Trim()}";
 
     private static string ComputeRequestHash(long bookingId, BookingCancellationActor actor, string? category, string? detail,
-        bool confirmed)
+        bool confirmed, IReadOnlyList<long>? participantIds = null)
     {
         string canonical = $"{bookingId}\n{actor}\n{category?.Trim() ?? string.Empty}\n{detail?.Trim() ?? string.Empty}"
-            + (confirmed ? "\nconfirmed" : string.Empty);
+            + (confirmed ? "\nconfirmed" : string.Empty)
+            + (participantIds is { Count: > 0 } ? "\nparticipants:" + string.Join(',', participantIds) : string.Empty);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
     }
 
     private static CancelBookingResponse ToResponse(BookingCancellationOperation operation, long? refundId) =>
         new(operation.BookingId, nameof(BookingStatus.Cancelled), operation.RefundAmount,
             operation.RefundStatus, operation.CancelledAtUtc, refundId);
+
+    /// <summary>
+    /// BR-158: cancels some participants of a fully paid group booking. The BR-135 tier applies to
+    /// the PaidAmount share of the cancelled participants; their seats return to the departure;
+    /// the booking, its ticket and the remaining participants are unchanged (BR-137 atomicity).
+    /// </summary>
+    private async Task<Result<CancelBookingResponse>> CancelParticipantsAsync(CancelBookingCommand request,
+        IReadOnlyList<long> participantIds, Booking booking, long actorUserId, BookingCancellationActor actor,
+        string requestHash, CancellationToken cancellationToken)
+    {
+        if (actor != BookingCancellationActor.Traveler)
+        {
+            return Result.Failure<CancelBookingResponse>(BookingCancellationErrorCodes.Forbidden,
+                "Only the Traveler who owns the booking can cancel individual participants.");
+        }
+
+        if (booking.Status != BookingStatus.Confirmed || booking.PaymentStatus != PaymentStatus.Paid)
+        {
+            return Result.Failure<CancelBookingResponse>(BookingCancellationErrorCodes.PartialUnavailable,
+                "Chỉ có thể hủy bớt người khi đơn đã thanh toán đủ. Với đơn đặt cọc hoặc chưa thanh toán, "
+                + "hãy thanh toán phần còn lại hoặc hủy toàn bộ đơn.");
+        }
+
+        var active = booking.GetActiveParticipants().Select(participant => participant.Id).ToHashSet();
+        if (participantIds.Any(id => !active.Contains(id)))
+        {
+            return Result.Failure<CancelBookingResponse>(BookingCancellationErrorCodes.PartialParticipantInvalid,
+                "Một hoặc nhiều hành khách được chọn không thuộc đơn này hoặc đã được hủy trước đó.");
+        }
+
+        if (participantIds.Count >= active.Count)
+        {
+            return Result.Failure<CancelBookingResponse>(BookingCancellationErrorCodes.PartialCoversAllParticipants,
+                "Bạn đang chọn hủy tất cả hành khách. Hãy dùng chức năng hủy toàn bộ đơn.");
+        }
+
+        if (await dbContext.BookingParticipantCheckIns.AsNoTracking()
+                .AnyAsync(checkIn => participantIds.Contains(checkIn.BookingParticipantId), cancellationToken))
+        {
+            return Result.Failure<CancelBookingResponse>(BookingCancellationErrorCodes.PartialParticipantInvalid,
+                "Hành khách đã được điểm danh có mặt nên không thể hủy.");
+        }
+
+        if (PartialCancellationGuard.LeavesMinorsWithoutAdult(booking, participantIds.ToHashSet()))
+        {
+            return Result.Failure<CancelBookingResponse>(BookingCancellationErrorCodes.PartialLeavesNoAdult,
+                PartialCancellationGuard.NoAdultLeftMessage);
+        }
+
+        var nowUtc = clock.UtcNow;
+        IReadOnlyDictionary<long, decimal> shares = ParticipantPaidShares.Compute(booking, participantIds);
+        decimal cancelledShare = shares.Values.Sum();
+        VerifiedBookingPayments verifiedPayments = await BookingCancellationPaymentVerifier
+            .GetVerifiedPaymentsAsync(dbContext, booking, cancellationToken);
+        PaymentTransaction? successfulPayment = verifiedPayments.IsAmountMatched ? verifiedPayments.LatestPayment : null;
+        var decision = BookingCancellationRefundRules.EvaluatePartial(booking, nowUtc, request.Confirmed, cancelledShare);
+        if (decision.ErrorCode is not null)
+            return Result.Failure<CancelBookingResponse>(decision.ErrorCode, decision.ErrorMessage!);
+
+        PaymentTransaction? anyPaymentIfMismatched = decision.RefundAmount > 0m && successfulPayment is null
+            ? verifiedPayments.LatestPayment
+            : null;
+        decimal refundAmount = successfulPayment is null && anyPaymentIfMismatched is null ? 0m : decision.RefundAmount;
+        bool isOperatorDirect = booking.PaymentFlow == PaymentFlow.OperatorDirect;
+        decimal operatorReturnShare = 0m;
+        DateTimeOffset? returnDeadlineAtUtc = null;
+        string refundStatus = refundAmount <= 0m
+            ? "NotRequired"
+            : successfulPayment is not null
+                ? isOperatorDirect ? "OperatorDirectRefund" : nameof(RefundStatus.Pending)
+                : nameof(RefundStatus.Reconciliation);
+        if (!isOperatorDirect && refundAmount > 0m && successfulPayment is not null)
+        {
+            decimal transferredToOperator = await dbContext.PayoutSettlements.AsNoTracking()
+                .Where(settlement => settlement.BookingId == booking.Id
+                    && settlement.Status == PayoutSettlementStatus.Settled)
+                .SumAsync(settlement => (decimal?)settlement.PayoutAmount, cancellationToken) ?? 0m;
+            operatorReturnShare = RefundShareCalculator.CalculateOperatorReturnShare(refundAmount,
+                transferredToOperator, booking.TotalAmount);
+            returnDeadlineAtUtc = operatorReturnShare > 0m
+                ? WorkingDayCalculator.AddWorkingDays(nowUtc, ReturnDeadlineWorkingDays)
+                : null;
+            refundStatus = operatorReturnShare > 0m
+                ? nameof(RefundStatus.AwaitingPartnerReturn)
+                : nameof(RefundStatus.Pending);
+        }
+
+        var operation = BookingCancellationOperation.Create(booking.Id, actorUserId, actor,
+            request.IdempotencyKey, requestHash, refundAmount, refundStatus, nowUtc);
+        dbContext.BookingCancellationOperations.Add(operation);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        int beforeQuantity = booking.Quantity;
+        var cancelledNames = booking.Participants.Where(participant => shares.ContainsKey(participant.Id))
+            .Select(participant => participant.FullName).ToList();
+        booking.CancelParticipants(shares, operation.Id, nowUtc);
+        booking.TourSchedule!.ReleaseCapacity(shares.Count);
+
+        string? reason = ComposeReason(request.ReasonCategory, request.ReasonDetail);
+        Refund? createdRefund = null;
+        if (isOperatorDirect)
+        {
+            if (refundAmount > 0m && successfulPayment is not null)
+            {
+                var caseResult = await DirectRefundCaseCreator.CreateAsync(
+                    dbContext, booking.Id, DirectRefundCase.SourcePolicyCancellation,
+                    (long)Math.Round(refundAmount), (long)Math.Round(verifiedPayments.VerifiedPaidAmount),
+                    nowUtc, operation.Id, cancellationToken, piiProtector, oneActivePerSource: false);
+                if (!caseResult.IsSuccess)
+                    await NotifyAdministratorsOfReconciliationAsync(booking.Id, nowUtc, cancellationToken);
+            }
+        }
+        else if (refundAmount > 0m && successfulPayment is not null)
+        {
+            createdRefund = Refund.CreateAutomatically(booking.Id, successfulPayment.Id, operation.Id,
+                refundAmount, reason, RefundInitiator.System, operatorReturnShare, returnDeadlineAtUtc, nowUtc);
+            dbContext.Refunds.Add(createdRefund);
+        }
+        else if (refundAmount > 0m && anyPaymentIfMismatched is not null)
+        {
+            createdRefund = Refund.CreateReconciliation(booking.Id, anyPaymentIfMismatched.Id,
+                operation.Id, refundAmount, reason, RefundInitiator.System, nowUtc);
+            dbContext.Refunds.Add(createdRefund);
+            await NotifyAdministratorsOfReconciliationAsync(booking.Id, nowUtc, cancellationToken);
+        }
+
+        dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(actorUserId, AuditActionTypes.BookingParticipantsCancelled,
+            AuditEntityTypes.Booking, booking.Id, nowUtc, AuditOutcome.Success, reason,
+            beforeData: JsonSerializer.Serialize(new { quantity = beforeQuantity }),
+            afterData: JsonSerializer.Serialize(new
+            {
+                quantity = booking.Quantity,
+                participantIds = shares.Keys.OrderBy(id => id),
+                cancelledPaidShare = cancelledShare,
+                refundAmount,
+                refundStatus,
+                operatorReturnShare,
+            })));
+        AddPartialCancellationNotifications(booking, cancelledNames, refundAmount, nowUtc);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(new CancelBookingResponse(booking.Id, booking.Status.ToString(), refundAmount,
+            refundStatus, nowUtc, createdRefund?.Id, shares.Keys.OrderBy(id => id).ToList(), booking.Quantity));
+    }
+
+    private void AddPartialCancellationNotifications(Booking booking, IReadOnlyList<string> cancelledNames,
+        decimal refundAmount, DateTimeOffset nowUtc)
+    {
+        string tourTitle = booking.TourSchedule?.Tour?.Title?.Trim() ?? $"tour #{booking.TourScheduleId}";
+        string names = string.Join(", ", cancelledNames);
+        string refundText = refundAmount > 0m
+            ? $"Số tiền hoàn dự kiến: {refundAmount:N0} VND."
+            : "Theo chính sách hủy, phần này không được hoàn tiền.";
+        string travelerBody = $"Đã hủy {cancelledNames.Count} hành khách ({names}) khỏi đơn {booking.BookingCode} ({tourTitle}). "
+            + $"Đơn còn {booking.Quantity} khách và vé của họ vẫn dùng được. {refundText}";
+        dbContext.Notifications.Add(new Notification
+        {
+            UserId = booking.TravelerUserId,
+            Channel = NotificationChannel.InApp,
+            Type = Notification.BookingParticipantsCancelledType,
+            Title = "Đã hủy bớt hành khách",
+            Body = travelerBody.Length > 1000 ? travelerBody[..997] + "..." : travelerBody,
+            RelatedEntityType = Notification.BookingRelatedEntityType,
+            RelatedEntityId = booking.Id,
+            Status = NotificationStatus.Pending,
+            CreatedAtUtc = nowUtc,
+        });
+
+        if (booking.TourSchedule?.Tour is { OperatorUserId: > 0 } tour)
+        {
+            string operatorBody = $"Du khách đã hủy {cancelledNames.Count} người ({names}) khỏi đơn {booking.BookingCode} "
+                + $"({tourTitle}). Đơn còn {booking.Quantity} khách; số chỗ đã được trả lại cho lịch khởi hành.";
+            dbContext.Notifications.Add(new Notification
+            {
+                UserId = tour.OperatorUserId,
+                Channel = NotificationChannel.InApp,
+                Type = Notification.BookingParticipantsCancelledType,
+                Title = "Du khách đã hủy bớt người trong đơn",
+                Body = operatorBody.Length > 1000 ? operatorBody[..997] + "..." : operatorBody,
+                RelatedEntityType = Notification.BookingRelatedEntityType,
+                RelatedEntityId = booking.Id,
+                Status = NotificationStatus.Pending,
+                CreatedAtUtc = nowUtc,
+            });
+        }
+    }
 
     private void AddCancellationInAppNotification(
         Booking booking,

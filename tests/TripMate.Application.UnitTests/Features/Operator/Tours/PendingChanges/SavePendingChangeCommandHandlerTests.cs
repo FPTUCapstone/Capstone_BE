@@ -102,7 +102,66 @@ public sealed class SavePendingChangeCommandHandlerTests
 
         var result = await handler.Handle(
             BuildCommand(tour.Id, changeSet.Id, [new PendingChangeScheduleItem(
-                liveSchedule.Id, Now.AddDays(20), Now.AddDays(21), null, 5)]),
+                liveSchedule.Id, liveSchedule.StartAtUtc, liveSchedule.EndAtUtc, null, 5)]),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_WhenSoldScheduleDepartureIsMoved_ReturnsScheduleTimeLocked()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db);
+        var liveSchedule = tour.Schedules.Single();
+        liveSchedule.ReserveCapacity(2);
+        await db.SaveChangesAsync();
+        var changeSet = await CreateDraftAsync(db, actor, tour);
+        var handler = new SavePendingChangeCommandHandler(db,
+            new FakeCurrentUserService { UserId = actor.Id }, new FakeDateTimeProvider { UtcNow = Now.AddHours(1) });
+
+        var result = await handler.Handle(
+            BuildCommand(tour.Id, changeSet.Id, [new PendingChangeScheduleItem(
+                liveSchedule.Id, liveSchedule.StartAtUtc.AddDays(1), liveSchedule.EndAtUtc.AddDays(1), null, 10)]),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(OperatorTourErrorCodes.ScheduleTimeLockedBySoldSlots);
+    }
+
+    [Fact]
+    public async Task Handle_WhenSoldScheduleOnlyChangesMeetingPoint_Succeeds()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db);
+        var liveSchedule = tour.Schedules.Single();
+        liveSchedule.ReserveCapacity(2);
+        await db.SaveChangesAsync();
+        var changeSet = await CreateDraftAsync(db, actor, tour);
+        var handler = new SavePendingChangeCommandHandler(db,
+            new FakeCurrentUserService { UserId = actor.Id }, new FakeDateTimeProvider { UtcNow = Now.AddHours(1) });
+
+        var result = await handler.Handle(
+            BuildCommand(tour.Id, changeSet.Id, [new PendingChangeScheduleItem(
+                liveSchedule.Id, liveSchedule.StartAtUtc, liveSchedule.EndAtUtc, "Cổng chợ Hội An", 10)]),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_WhenUnsoldScheduleDepartureIsMoved_Succeeds()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db);
+        var liveSchedule = tour.Schedules.Single();
+        var changeSet = await CreateDraftAsync(db, actor, tour);
+        var handler = new SavePendingChangeCommandHandler(db,
+            new FakeCurrentUserService { UserId = actor.Id }, new FakeDateTimeProvider { UtcNow = Now.AddHours(1) });
+
+        var result = await handler.Handle(
+            BuildCommand(tour.Id, changeSet.Id, [new PendingChangeScheduleItem(
+                liveSchedule.Id, liveSchedule.StartAtUtc.AddDays(1), liveSchedule.EndAtUtc.AddDays(1), null, 10)]),
             CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
