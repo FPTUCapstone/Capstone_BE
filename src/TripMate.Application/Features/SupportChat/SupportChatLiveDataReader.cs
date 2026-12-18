@@ -460,14 +460,20 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         var addressKeyword = plan.Destination;
         if (addressKeyword is not null && addressKeyword.Length > ExplorePoisQuery.SearchMaxLength)
             addressKeyword = addressKeyword[..ExplorePoisQuery.SearchMaxLength];
-        var categorySearch = plan.CategoryName;
-        if (categorySearch is not null && categorySearch.Length > ExplorePoisQuery.SearchMaxLength)
-            categorySearch = categorySearch[..ExplorePoisQuery.SearchMaxLength];
-        var query = new ExplorePoisQuery { Search = nameKeyword, AddressSearch = addressKeyword, CategorySearch = categorySearch, Sort = ExplorePoisQuery.SortRating, PageSize = RowLimit };
-        var result = await sender.Send(query, token);
-        if (result.IsFailure) return Failure(result);
-        var page = result.Value;
-        var items = page.Items.Where(item => item.Id > 0).Take(RowLimit).ToArray();
+        var categories = plan.CategoryNames ?? [];
+        var categorySlots = categories.Count > 0
+            ? categories.Take(3).Select(c => c.Length > ExplorePoisQuery.SearchMaxLength ? c[..ExplorePoisQuery.SearchMaxLength] : c).ToArray()
+            : [(string?)null];
+        var tasks = categorySlots.Select(cat =>
+            sender.Send(new ExplorePoisQuery { Search = nameKeyword, AddressSearch = addressKeyword, CategorySearch = cat, Sort = ExplorePoisQuery.SortRating, PageSize = RowLimit }, token)).ToList();
+        var results = await Task.WhenAll(tasks);
+        foreach (var r in results) if (r.IsFailure) return Failure(r);
+        var items = results.SelectMany(r => r.Value.Items)
+            .Where(item => item.Id > 0)
+            .DistinctBy(item => item.Id)
+            .OrderByDescending(item => item.AverageRating)
+            .Take(RowLimit).ToArray();
+        var totalCount = results.Sum(r => r.Value.TotalCount);
         var actions = new List<ChatAction>();
         foreach (var item in items)
             actions.Add(new(
@@ -481,11 +487,11 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         {
             plan.Intent,
             search = plan.Search,
-            categorySearch = plan.CategoryName,
+            categoryNames = plan.CategoryNames,
             destination = plan.Destination,
-            page.TotalCount,
+            totalCount,
             limit = RowLimit,
-            hasMore = page.TotalCount > items.Length,
+            hasMore = totalCount > items.Length,
             items = items.Select(item => new
             {
                 id = item.Id.ToString(CultureInfo.InvariantCulture),
@@ -511,22 +517,27 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         if (addressKeyword is not null && addressKeyword.Length > ExplorePoisQuery.SearchMaxLength)
             addressKeyword = addressKeyword[..ExplorePoisQuery.SearchMaxLength];
 
-        var recCategorySearch = plan.CategoryName;
-        if (recCategorySearch is not null && recCategorySearch.Length > ExplorePoisQuery.SearchMaxLength)
-            recCategorySearch = recCategorySearch[..ExplorePoisQuery.SearchMaxLength];
-        var query = new ExplorePoisQuery
+        var categories = plan.CategoryNames ?? [];
+        var categorySlots = categories.Count > 0
+            ? categories.Take(3).Select(c => c.Length > ExplorePoisQuery.SearchMaxLength ? c[..ExplorePoisQuery.SearchMaxLength] : c).ToArray()
+            : [(string?)null];
+        var tasks = categorySlots.Select(cat => sender.Send(new ExplorePoisQuery
         {
             Search = plan.Search,
             AddressSearch = addressKeyword,
-            CategorySearch = recCategorySearch,
+            CategorySearch = cat,
             InterestTagNames = interests,
             Sort = ExplorePoisQuery.SortRating,
             PageSize = RowLimit,
-        };
-        var result = await sender.Send(query, token);
-        if (result.IsFailure) return Failure(result);
-        var page = result.Value;
-        var items = page.Items.Where(item => item.Id > 0).Take(RowLimit).ToArray();
+        }, token)).ToList();
+        var results = await Task.WhenAll(tasks);
+        foreach (var r in results) if (r.IsFailure) return Failure(r);
+        var items = results.SelectMany(r => r.Value.Items)
+            .Where(item => item.Id > 0)
+            .DistinctBy(item => item.Id)
+            .OrderByDescending(item => item.AverageRating)
+            .Take(RowLimit).ToArray();
+        var totalCount = results.Sum(r => r.Value.TotalCount);
         var actions = new List<ChatAction>();
         foreach (var item in items)
             actions.Add(new(
@@ -540,13 +551,13 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         {
             plan.Intent,
             search = plan.Search,
-            categorySearch = plan.CategoryName,
+            categoryNames = plan.CategoryNames,
             destination = plan.Destination,
             hasPersonalization = interests is not null,
             interestCount = interests?.Count ?? 0,
-            page.TotalCount,
+            totalCount,
             limit = RowLimit,
-            hasMore = page.TotalCount > items.Length,
+            hasMore = totalCount > items.Length,
             items = items.Select(item => new
             {
                 id = item.Id.ToString(CultureInfo.InvariantCulture),
