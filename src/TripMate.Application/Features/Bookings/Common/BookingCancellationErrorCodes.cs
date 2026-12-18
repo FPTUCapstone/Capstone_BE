@@ -15,4 +15,8 @@ public static class BookingCancellationErrorCodes
     public const string ConcurrentRetryExhausted = "booking.cancellation.concurrent_retry_exhausted";
     public const string RefundManualReviewRequired = "booking.refund.manual_review_required";
     public const string RefundInvalidState = "booking.refund.invalid_state";
+    public const string PartialUnavailable = "booking.cancellation.partial_unavailable";
+    public const string PartialParticipantInvalid = "booking.cancellation.partial_participant_invalid";
+    public const string PartialCoversAllParticipants = "booking.cancellation.partial_covers_all";
+    public const string PartialLeavesNoAdult = "booking.cancellation.partial_leaves_no_adult";
 }

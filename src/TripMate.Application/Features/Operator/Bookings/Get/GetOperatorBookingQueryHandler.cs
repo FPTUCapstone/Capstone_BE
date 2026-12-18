@@ -77,7 +77,7 @@ public sealed class GetOperatorBookingQueryHandler(
 
         // Only the whitelisted participant columns are ever selected.
         List<OperatorBookingParticipantDto> participants = await dbContext.BookingParticipants.AsNoTracking()
-            .Where(participant => participant.BookingId == booking.Id)
+            .Where(participant => participant.BookingId == booking.Id && participant.CancelledAtUtc == null)
             .OrderBy(participant => participant.Id)
             .Select(participant => new OperatorBookingParticipantDto(participant.FullName, participant.ParticipantType))
             .ToListAsync(cancellationToken);

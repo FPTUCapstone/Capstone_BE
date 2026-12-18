@@ -2,6 +2,7 @@ using FluentAssertions;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
+using TripMate.Application.Features.Operator.Tours.Common;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Approve;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Common;
 using TripMate.Application.Features.Operator.Tours.PendingChanges.Create;
@@ -79,6 +80,59 @@ public sealed class ApprovePendingChangeCommandHandlerTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be("operator_tour.schedule_has_active_bookings");
+    }
+
+    [Fact]
+    public async Task Handle_WhenSoldScheduleWasMovedInStoredDraft_ReturnsScheduleTimeLocked()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db);
+        var liveSchedule = tour.Schedules.Single();
+        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour);
+        liveSchedule.ReserveCapacity(2);
+        var moved = new PendingChangeScheduleItem(
+            liveSchedule.Id, liveSchedule.StartAtUtc.AddDays(2), liveSchedule.EndAtUtc.AddDays(2),
+            liveSchedule.MeetingPoint, TotalCapacity: 10, AdultPrice: liveSchedule.AdultPrice);
+        typeof(TourPendingChangeSet).GetProperty(nameof(TourPendingChangeSet.SchedulesJson))!
+            .SetValue(changeSet, PendingChangePayload.SerializeSchedules([moved]));
+        await db.SaveChangesAsync();
+
+        var result = await BuildHandler(db).Handle(new ApprovePendingChangeCommand(changeSet.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(OperatorTourErrorCodes.ScheduleTimeLockedBySoldSlots);
+        db.ChangeTracker.Clear();
+        (await db.TourSchedules.FindAsync(liveSchedule.Id))!.StartAtUtc.Should().Be(liveSchedule.StartAtUtc);
+    }
+
+    [Fact]
+    public async Task Handle_WhenSoldScheduleMeetingPointChanges_NotifiesTravelersHoldingSeats()
+    {
+        await using var db = TestDbContext.Create();
+        var (actor, tour) = await SeedApprovedTourAsync(db);
+        var liveSchedule = tour.Schedules.Single();
+        var changeSet = await CreateSubmittedDraftAsync(db, actor, tour);
+        liveSchedule.ReserveCapacity(2);
+        var confirmed = Booking.Create(700, liveSchedule.Id, 2, 200_000m, BookingStatus.Confirmed, PaymentStatus.Paid);
+        typeof(Booking).GetProperty(nameof(Booking.BookingCode))!.SetValue(confirmed, "BK-20261125-00001");
+        var cancelled = Booking.Create(701, liveSchedule.Id, 1, 100_000m, BookingStatus.Cancelled, PaymentStatus.Refunded);
+        typeof(Booking).GetProperty(nameof(Booking.BookingCode))!.SetValue(cancelled, "BK-20261125-00002");
+        db.Bookings.AddRange(confirmed, cancelled);
+        var relocated = new PendingChangeScheduleItem(
+            liveSchedule.Id, liveSchedule.StartAtUtc, liveSchedule.EndAtUtc, "Cổng chính chợ Hàn",
+            TotalCapacity: 10, AdultPrice: liveSchedule.AdultPrice);
+        typeof(TourPendingChangeSet).GetProperty(nameof(TourPendingChangeSet.SchedulesJson))!
+            .SetValue(changeSet, PendingChangePayload.SerializeSchedules([relocated]));
+        await db.SaveChangesAsync();
+
+        var result = await BuildHandler(db).Handle(new ApprovePendingChangeCommand(changeSet.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var notice = db.Notifications.Should().ContainSingle(item =>
+            item.Type == Notification.TourMeetingPointChangedType).Subject;
+        notice.UserId.Should().Be(700);
+        notice.RelatedEntityId.Should().Be(confirmed.Id);
+        notice.Body.Should().Contain("Cổng chính chợ Hàn").And.Contain("BK-20261125-00001");
     }
 
     [Theory]

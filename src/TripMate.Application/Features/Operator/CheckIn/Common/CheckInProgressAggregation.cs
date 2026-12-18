@@ -21,7 +21,7 @@ public static class CheckInProgressAggregation
     {
         var totalEligible = await dbContext.Bookings.AsNoTracking()
             .Where(b => b.TourScheduleId == scheduleId
-                && b.Status == BookingStatus.Confirmed
+                && (b.Status == BookingStatus.Confirmed || b.Status == BookingStatus.Completed)
                 && b.PaymentStatus == PaymentStatus.Paid)
             .SumAsync(b => (int?)b.Quantity, cancellationToken) ?? 0;
 
@@ -29,7 +29,7 @@ public static class CheckInProgressAggregation
             from c in dbContext.BookingParticipantCheckIns.AsNoTracking()
             join b in dbContext.Bookings.AsNoTracking() on c.BookingId equals b.Id
             where b.TourScheduleId == scheduleId
-                && b.Status == BookingStatus.Confirmed
+                && (b.Status == BookingStatus.Confirmed || b.Status == BookingStatus.Completed)
                 && b.PaymentStatus == PaymentStatus.Paid
             select c.Id
         ).CountAsync(cancellationToken);

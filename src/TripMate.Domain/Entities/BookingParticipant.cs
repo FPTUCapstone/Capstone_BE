@@ -46,6 +46,19 @@ public class BookingParticipant : BaseEntity
 
     public string? Nationality { get; private set; }
 
+    /// <summary>Effective list price of this seat when booked (BR-158 share basis). Null on legacy rows.</summary>
+    public decimal? ListPrice { get; private set; }
+
+    /// <summary>Set when this participant alone was cancelled from a group booking (BR-158).</summary>
+    public DateTimeOffset? CancelledAtUtc { get; private set; }
+
+    /// <summary>The part of the booking PaidAmount that belonged to this cancelled participant.</summary>
+    public decimal? CancelledPaidShare { get; private set; }
+
+    public long? CancellationOperationId { get; private set; }
+
+    public bool IsCancelled => CancelledAtUtc.HasValue;
+
     public static BookingParticipant Create(string fullName, ParticipantType participantType,
         string? phoneNumber, string? email, BookingIdDocumentType? idDocumentType,
         string? idDocumentNumber, string? nationality)
@@ -83,6 +96,43 @@ public class BookingParticipant : BaseEntity
             IdDocumentNumber = normalizedDocumentNumber,
             Nationality = normalizedNationality,
         };
+    }
+
+    public void SetListPrice(decimal listPrice)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(listPrice);
+        ListPrice = listPrice;
+    }
+
+    /// <summary>
+    /// Updates the traveller details of an active participant (name typo, new phone, document).
+    /// The document number must already be protected by the caller (BR-33).
+    /// </summary>
+    public void UpdateDetails(string fullName, string? phoneNumber, string? email,
+        BookingIdDocumentType? idDocumentType, string? protectedIdDocumentNumber, bool replaceDocumentNumber,
+        string? nationality)
+    {
+        if (IsCancelled)
+            throw new InvalidOperationException("A cancelled participant cannot be edited.");
+        var updated = Create(fullName, ParticipantType, phoneNumber, email, idDocumentType,
+            replaceDocumentNumber ? protectedIdDocumentNumber : IdDocumentNumber, nationality);
+        FullName = updated.FullName;
+        PhoneNumber = updated.PhoneNumber;
+        Email = updated.Email;
+        IdDocumentType = updated.IdDocumentType;
+        IdDocumentNumber = updated.IdDocumentNumber;
+        Nationality = updated.Nationality;
+    }
+
+    internal void MarkCancelled(DateTimeOffset cancelledAtUtc, decimal paidShare, long operationId)
+    {
+        if (IsCancelled)
+            throw new InvalidOperationException("The participant is already cancelled.");
+        ArgumentOutOfRangeException.ThrowIfNegative(paidShare);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(operationId);
+        CancelledAtUtc = cancelledAtUtc.ToUniversalTime();
+        CancelledPaidShare = paidShare;
+        CancellationOperationId = operationId;
     }
 
     internal void AttachTo(Booking booking)

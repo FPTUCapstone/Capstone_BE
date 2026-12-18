@@ -397,6 +397,7 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             // pre-existing UC-60/UC-61 codes above.
             OperatorTourErrorCodes.PendingChangeNotFound => StatusCodes.Status404NotFound,
             OperatorTourErrorCodes.ScheduleHasActiveBookings => StatusCodes.Status409Conflict,
+            OperatorTourErrorCodes.ScheduleTimeLockedBySoldSlots => StatusCodes.Status409Conflict,
             OperatorTourErrorCodes.ScheduleNotOwnedByTour => StatusCodes.Status400BadRequest,
             OperatorTourErrorCodes.InvalidScheduleDate => StatusCodes.Status400BadRequest,
             OperatorTourErrorCodes.PendingChangeReviewPrerequisitesMissing => StatusCodes.Status400BadRequest,
@@ -463,6 +464,18 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
                 BookingCancellationErrorCodes.RefundInvalidState or
                 BookingCancellationErrorCodes.RefundManualReviewRequired => StatusCodes.Status409Conflict,
             BookingCancellationErrorCodes.WindowClosed => StatusCodes.Status422UnprocessableEntity,
+            BookingCancellationErrorCodes.PartialUnavailable => StatusCodes.Status409Conflict,
+            TripMate.Application.Features.Traveler.Bookings.Participants.BookingParticipantErrorCodes.AccessRequired
+                => StatusCodes.Status403Forbidden,
+            TripMate.Application.Features.Traveler.Bookings.Participants.BookingParticipantErrorCodes.NotFound
+                => StatusCodes.Status404NotFound,
+            TripMate.Application.Features.Traveler.Bookings.Participants.BookingParticipantErrorCodes.EditClosed
+                => StatusCodes.Status409Conflict,
+            TripMate.Application.Features.Traveler.Bookings.Participants.BookingParticipantErrorCodes.InvalidInput
+                => StatusCodes.Status400BadRequest,
+            BookingCancellationErrorCodes.PartialParticipantInvalid or
+                BookingCancellationErrorCodes.PartialCoversAllParticipants or
+                BookingCancellationErrorCodes.PartialLeavesNoAdult => StatusCodes.Status422UnprocessableEntity,
             BookingCancellationErrorCodes.ReasonRequired => StatusCodes.Status422UnprocessableEntity,
             BookingCancellationErrorCodes.ConfirmationRequired => StatusCodes.Status422UnprocessableEntity,
             BookingCancellationErrorCodes.PolicyUnavailable => StatusCodes.Status503ServiceUnavailable,

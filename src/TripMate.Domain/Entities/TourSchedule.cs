@@ -196,6 +196,20 @@ public class TourSchedule : BaseEntity
         return true;
     }
 
+    /// <summary>A departure that ran to its end is closed as Completed (Tour Completion Service).</summary>
+    public bool MarkCompleted(DateTimeOffset nowUtc)
+    {
+        if (Status != TourScheduleStatus.Scheduled || nowUtc.ToUniversalTime() < EndAtUtc)
+            return false;
+
+        Status = TourScheduleStatus.Completed;
+        return true;
+    }
+
+    /// <summary>Departure is guaranteed once paid/deposit-paid participants reach the minimum.</summary>
+    public static bool IsGuaranteed(int committedParticipants, int minimumCapacity) =>
+        committedParticipants >= Math.Max(1, minimumCapacity);
+
     public bool EmergencyStop(DateTimeOffset nowUtc)
     {
         DateTimeOffset now = nowUtc.ToUniversalTime();

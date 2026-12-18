@@ -107,6 +107,12 @@ public sealed class SavePendingChangeCommandHandler(
                             OperatorTourErrorCodes.ScheduleHasActiveBookings,
                             "MSG143: the capacity cannot be reduced below the number of slots already sold.");
                     }
+                    var soldScheduleCheck = SoldScheduleChangeGuard.Validate(liveSchedule, proposed);
+                    if (soldScheduleCheck.IsFailure)
+                    {
+                        return Result.Failure<PendingChangeSavedResponse>(
+                            soldScheduleCheck.ErrorCode!, soldScheduleCheck.ErrorMessage!);
+                    }
                     effectiveSchedules.Add(proposed);
                 }
                 else

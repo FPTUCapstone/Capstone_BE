@@ -48,7 +48,7 @@ public static class TicketResponseBuilder
         }
 
         var counts = await dbContext.BookingParticipants.AsNoTracking()
-            .Where(participant => participant.BookingId == snapshot.BookingId)
+            .Where(participant => participant.BookingId == snapshot.BookingId && participant.CancelledAtUtc == null)
             .GroupBy(participant => participant.ParticipantType)
             .Select(group => new { Type = group.Key, Count = group.Count() })
             .ToListAsync(cancellationToken);

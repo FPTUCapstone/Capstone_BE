@@ -21,7 +21,9 @@ public sealed class EmergencyStopActiveCommandValidator
         RuleFor(command => command.CurrentPassword)
             .NotEmpty().WithMessage("Vui lòng nhập mật khẩu hiện tại.")
             .MaximumLength(200).WithMessage("Mật khẩu tối đa 200 ký tự.");
-        RuleFor(command => command.Reason).IsInEnum().WithMessage("Lý do không hợp lệ.");
+        RuleFor(command => command.Reason).IsInEnum().WithMessage("Lý do không hợp lệ.")
+            .NotEqual(EmergencyTourReason.NotEnoughParticipants)
+            .WithMessage("Không đủ khách chỉ dùng để hủy lịch trước giờ khởi hành.");
         RuleFor(command => command.ReasonDetails)
             .NotEmpty().WithMessage(EmergencyTourMessages.ReasonRequired)
             .MaximumLength(EmergencyTourCancellationOperation.ReasonDetailsMaxLength)

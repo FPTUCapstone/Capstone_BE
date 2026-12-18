@@ -139,6 +139,12 @@ public sealed class BookingInvoiceAssembler(IApplicationDbContext dbContext)
         }
 
         var invoiceStatus = ResolveInvoiceStatus(booking.PaymentStatus, paidAmount, booking.TotalAmount);
+        if (refundedAmount > 0m && refundedAmount < paidAmount
+            && booking.Status is BookingStatus.Confirmed or BookingStatus.Completed)
+        {
+            // BR-158: some participants were cancelled and refunded while the rest still travel.
+            invoiceStatus = InvoiceStatusValues.PartiallyRefunded;
+        }
         var bookingCode = string.IsNullOrWhiteSpace(booking.BookingCode)
             ? $"BK-{booking.Id:D6}"
             : booking.BookingCode.Trim();
@@ -229,7 +235,10 @@ public sealed class BookingInvoiceAssembler(IApplicationDbContext dbContext)
                 .OrderBy(g => g.Key)
                 .Select(group =>
                 {
-                    var unitPrice = schedule.GetEffectivePrice(group.Key, tour.BasePrice);
+                    // The seat price snapshotted at booking time wins over today's schedule price,
+                    // which the operator may have changed after the Traveler paid.
+                    var unitPrice = group.Select(p => p.ListPrice).FirstOrDefault(price => price.HasValue)
+                        ?? schedule.GetEffectivePrice(group.Key, tour.BasePrice);
                     var count = group.Count();
                     return new InvoiceLineItemDto(
                         Description: FormatParticipantDescription(group.Key),
