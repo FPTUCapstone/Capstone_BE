@@ -21,7 +21,7 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
         var candidates = await db.ServiceBookings.AsNoTracking()
             .Where(booking => booking.RequestSubmittedAtUtc != null
                 && ((booking.Status == ServiceBooking.PendingConfirmation && booking.RequestSubmittedAtUtc <= responseCutoff)
-                    || (booking.Status == ServiceBooking.Confirmed && booking.StartAtUtc < serviceCutoff)
+                    || (booking.Status == ServiceBooking.Confirmed && booking.FulfilmentJson == null && booking.StartAtUtc < serviceCutoff)
                     // TM-231 plan C7: an accepted prepaid request that was not paid by its deadline.
                     || (booking.Status == ServiceBooking.AwaitingPayment && booking.PaymentDeadlineUtc <= now)))
             .OrderBy(booking => booking.Id).Select(booking => booking.Id).Take(100).ToListAsync(token);

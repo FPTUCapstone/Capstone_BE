@@ -73,7 +73,23 @@ public sealed record TravelerServiceBooking(
     decimal CancelRefundAmount = 0,
     string? CancelledBy = null,
     string? CancellationReason = null,
-    string? RefundReference = null);
+    string? RefundReference = null,
+    decimal RefundSettled = 0, decimal RefundReported = 0,
+    DateTimeOffset? RefundDisputedAt = null, string? RefundVersion = null,
+    // TM-253: what the traveler needs once the provider accepts (confirmation slip). The provider contact is only
+    // filled while the booking is accepted, paid or refundable; public service terms and the traveler's own data always.
+    string? ProviderContactPhone = null,
+    string? ProviderContactEmail = null,
+    string? PickupOrArrivalInstructions = null,
+    string? CancellationPolicySummary = null,
+    decimal? RefundableDepositAmount = null,
+    string? LocationAddress = null,
+    decimal? LocationLatitude = null,
+    decimal? LocationLongitude = null,
+    string? ContactName = null,
+    string? ContactPhone = null,
+    string? ContactEmail = null,
+    string? SpecialRequest = null, bool HasServiceUse = false);
 public sealed record SubmitServiceBookingBody(
     long ServiceId,
     DateTimeOffset StartsAt,
@@ -100,7 +116,7 @@ public sealed record ListTravelerServiceBookings(
     long? ItineraryId = null)
     : IRequest<Result<IReadOnlyList<TravelerServiceBooking>>>;
 public sealed record GetTravelerServiceBooking(long BookingId) : IRequest<Result<TravelerServiceBooking>>;
-public sealed record CancelTravelerServiceBooking(long BookingId)
+public sealed record CancelTravelerServiceBooking(long BookingId, decimal? ExpectedRefund = null)
     : IRequest<Result<CommercialServiceSubmission>>;
 
 public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, ICurrentUserService current,
@@ -359,6 +375,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 body.Quantity, estimatedAmount, now, body.ItineraryId, service.Name, body.SpecialRequest,
                 service.PaymentPolicy, service.DepositPercent);
             booking.SetSubmission(request.Key, hash, body.ContactName!, body.ContactPhone!, body.ContactEmail!);
+            booking.PlanUse(service);
             db.ServiceBookings.Add(booking);
             await db.SaveChangesAsync(ct);
             return Result.Success(Submitted(booking));
@@ -425,9 +442,17 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 ServiceName = item.Service.Name,
                 item.Service.ServiceCategory,
                 item.Service.PoiId,
+                Responder = db.ServiceProviders
+                    .Where(provider => item.RespondedByUserId != null && provider.UserId == item.RespondedByUserId)
+                    .Select(provider => new { provider.Name, provider.ContactPhone, provider.ContactEmail }).FirstOrDefault(),
                 ProviderName = item.Service.Provider.Name,
                 item.Service.PriceUnit,
                 item.Service.FulfilmentLocationLabel,
+                item.Service.PickupOrArrivalInstructions,
+                item.Service.CancellationPolicySummary,
+                item.Service.RefundableDepositAmount,
+                Place = db.PointsOfInterest.Where(poi => poi.Id == item.Service.PoiId)
+                    .Select(poi => new { poi.Address, poi.Latitude, poi.Longitude }).FirstOrDefault(),
             }).ToListAsync(token);
         return raw.Select(item => new TravelerServiceBooking(
             item.Booking.Id,
@@ -439,7 +464,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             item.Booking.TotalPrice,
             item.ServiceCategory,
             item.PoiId,
-            item.ProviderName,
+            item.Responder?.Name ?? item.ProviderName,
             item.Booking.ItineraryId,
             item.Booking.EndAtUtc,
             item.Booking.RejectionReason,
@@ -459,8 +484,29 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             item.Booking.RefundIfCancelledByTraveler(now),
             item.Booking.CancelledBy,
             item.Booking.CancellationReason,
-            item.Booking.RefundReference)).ToList();
+            item.Booking.RefundReference, item.Booking.RefundSettled, item.Booking.RefundReported,
+            item.Booking.RefundDisputedAt, Convert.ToBase64String(item.Booking.RowVersion),
+            ShowsProviderContact(item.Booking) ? item.Responder?.ContactPhone : null,
+            ShowsProviderContact(item.Booking) ? item.Responder?.ContactEmail : null,
+            item.PickupOrArrivalInstructions,
+            item.CancellationPolicySummary,
+            item.Booking.ReadUse() is { Vehicle: true } use ? use.Security / item.Booking.Quantity : item.RefundableDepositAmount,
+            item.Place?.Address,
+            item.Place?.Latitude,
+            item.Place?.Longitude,
+            item.Booking.ContactName,
+            item.Booking.ContactPhone,
+            item.Booking.ContactEmail,
+            item.Booking.SpecialRequest, item.Booking.FulfilmentJson != null)).ToList();
     }
+
+    /// <summary>
+    /// TM-253: the provider's phone and email are shared only once the provider accepted the request (to pay, collect
+    /// the service or settle a refund), never for a request that is pending, rejected or expired.
+    /// </summary>
+    internal static bool ShowsProviderContact(ServiceBooking booking) =>
+        booking.Status is ServiceBooking.AwaitingPayment or ServiceBooking.Confirmed or ServiceBooking.Completed
+        || (booking.Status == ServiceBooking.Cancelled && booking.AmountPaid > 0);
 
     public async Task<Result<CommercialServiceSubmission>> Handle(CancelTravelerServiceBooking request, CancellationToken token)
     {
@@ -482,6 +528,8 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
                 var now = clock.UtcNow;
                 var before = booking.Status;
+                if (request.ExpectedRefund is decimal quote && booking.RefundIfCancelledByTraveler(now) != quote)
+                    return Conflict<CommercialServiceSubmission>("Số tiền hoàn đã thay đổi. Vui lòng kiểm tra lại trước khi hủy.");
                 // TM-231 D1: pending (existing rule), awaiting payment and confirmed-before-start can be cancelled.
                 if (booking.TryCancelByTraveler(now))
                 {
@@ -576,7 +624,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
     private static CommercialServiceSubmission Receipt(ServiceBooking item, string status) =>
         // "+ 0.00m" fixes the scale at 2, so a replay read back from SQL (0.00) serializes like the first answer.
-        new(item.Id, $"SR-{item.Id}", status, item.TotalPrice, item.RefundAmount + 0.00m, item.RefundStatus);
+        new(item.Id, $"SR-{item.Id}", status, item.TotalPrice, item.RefundAmount - item.RefundSettled - item.RefundReported + 0.00m, item.RefundStatus);
 
     /// <summary>
     /// The slot days a request holds, in ascending order: every day of a multi-day Vehicle/PerDay rental

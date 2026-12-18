@@ -106,7 +106,7 @@ public sealed class ProviderRequestMutationService(IApplicationDbContext db,
                 if (operationType == ServiceProviderRequestOperation.Refund)
                 {
                     // D4: repeating the recorded reference is a no-op; anything else needs a Pending refund.
-                    var replay = booking.RefundStatus == ServiceBooking.RefundStatusCompleted
+                    var replay = booking.RefundReference != null
                         && booking.RefundReference == reason?.Trim();
                     if (!replay)
                     {
@@ -247,8 +247,8 @@ public static class ProviderRequestEvents
             })));
 
         var code = $"SR-{booking.Id}";
-        var refund = booking.RefundAmount > 0
-            ? $" Khoản hoàn {Vnd(booking.RefundAmount)} VND sẽ do đối tác chuyển lại cho bạn."
+        var refund = booking.RefundAmount > booking.RefundSettled + booking.RefundReported
+            ? $" Khoản hoàn {Vnd(booking.RefundAmount - booking.RefundSettled - booking.RefundReported)} VND sẽ do đối tác chuyển lại cho bạn."
             : string.Empty;
         if (booking.CancelledBy == ServiceBooking.CancelledByProvider)
         {
@@ -257,8 +257,8 @@ public static class ProviderRequestEvents
         }
         else if (providerUserId is long providerId)
         {
-            var providerRefund = booking.RefundAmount > 0
-                ? $" Vui lòng hoàn {Vnd(booking.RefundAmount)} VND cho khách rồi xác nhận mã giao dịch."
+            var providerRefund = booking.RefundAmount > booking.RefundSettled + booking.RefundReported
+                ? $" Vui lòng hoàn {Vnd(booking.RefundAmount - booking.RefundSettled - booking.RefundReported)} VND cho khách rồi xác nhận mã giao dịch."
                 : string.Empty;
             Notify(db, providerId, "Khách đã hủy đặt dịch vụ", $"Khách đã hủy đặt dịch vụ {code}.{providerRefund}",
                 booking.Id, now);
@@ -277,13 +277,15 @@ public static class ProviderRequestEvents
                 booking.RefundStatus,
                 booking.RefundAmount,
                 booking.RefundReference,
+                booking.RefundReported,
+                booking.RefundSettled,
             })));
-        Notify(db, booking.TravelerUserId, "Đã hoàn tiền đặt dịch vụ",
-            $"Đối tác đã hoàn {Vnd(booking.RefundAmount)} VND cho đặt dịch vụ SR-{booking.Id}. Mã giao dịch: {booking.RefundReference}.",
+        Notify(db, booking.TravelerUserId, "Kiểm tra khoản hoàn dịch vụ",
+            $"Đối tác báo đã chuyển {Vnd(booking.RefundReported)} VND cho đặt dịch vụ SR-{booking.Id}. Mã giao dịch: {booking.RefundReference}. Hãy kiểm tra tài khoản trước khi xác nhận.",
             booking.Id, now);
     }
 
-    private static void Notify(IApplicationDbContext db, long userId, string title, string body, long bookingId,
+    internal static void Notify(IApplicationDbContext db, long userId, string title, string body, long bookingId,
         DateTimeOffset now) =>
         db.Notifications.Add(new Notification
         {
