@@ -181,7 +181,7 @@ public static class ObjectiveCalculator
 
                 Invariant.Check(end - start == ctx.Nodes[node].VisitMinutes, "Evaluator changed visit duration");
 
-                int arrivedAt = prevEnd + travelRaw + ctx.TransitionBuffer;
+                int arrivedAt = prevEnd + travelRaw + ctx.Buffer(prevMatrix, curMatrix);
                 int wait = start - arrivedAt;
                 Invariant.Check(wait >= 0, "Actual schedule started before arrival");
 

@@ -1,7 +1,7 @@
 {
   "TotalScenarios": 55,
   "FeasibleScenarios": 54,
-  "DriftMeasuredScenarios": 24,
+  "DriftMeasuredScenarios": 25,
   "MaxStartDriftOverall": 0,
   "MaxTravelDiffOverall": 0,
   "MeasuredScenarioIds": [
@@ -27,6 +27,7 @@
     "incumbent-valid-c20-m2-none-s10",
     "incumbent-invalid-rejected-s13",
     "budget-tight-exact-mandatory-s21",
+    "budget-limited-optional-s23",
     "boundary-fractional-seconds-s41",
     "boundary-urgent-slack-mrv-s42"
   ],
@@ -427,7 +428,7 @@
       "ScenarioId": "budget-limited-optional-s23",
       "Source": "GroupD_Budget",
       "Feasible": true,
-      "DriftMeasured": false,
+      "DriftMeasured": true,
       "MaxStartDrift": 0,
       "TravelDiff": 0
     },

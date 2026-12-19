@@ -220,12 +220,13 @@ public sealed class ItineraryScheduleEvaluatorTests
         {
             CategoryName = PoiCategoryNames.FoodAndDrink,
         };
-        var candidates = new[] { visitedCafe, museum, cafe };
+        var last = OptionalRouteOptimizationScenarios.CreateCandidate(4, "Park", visitDurationMinutes: 30, cost: 20_000m, effectiveDesirabilityScore: 1.0m);
+        var candidates = new[] { visitedCafe, museum, cafe, last };
         var indexMap = candidates.Select((c, i) => new { c.Id, Index = i + 1 }).ToDictionary(x => x.Id, x => x.Index);
-        var minutes = new int[5, 5];
-        for (var from = 0; from < 5; from++)
+        var minutes = new int[6, 6];
+        for (var from = 0; from < 6; from++)
         {
-            for (var to = 0; to < 5; to++)
+            for (var to = 0; to < 6; to++)
             {
                 minutes[from, to] = from == to ? 0 : 10;
             }
@@ -241,7 +242,7 @@ public sealed class ItineraryScheduleEvaluatorTests
         };
 
         // Dining satisfies Auto rest. Frequent may need a later rest, but must never reuse the explicit meal POI.
-        var evaluated = _evaluator.Evaluate(input, [visitedCafe, museum], matrix, candidates, indexMap);
+        var evaluated = _evaluator.Evaluate(input, [visitedCafe, museum, last], matrix, candidates, indexMap);
 
         evaluated.Should().NotBeNull();
         evaluated!.Plan.Items.Any(it => it.Kind == ItineraryItemKind.Rest).Should().Be(needsLaterRest);
@@ -362,7 +363,7 @@ public sealed class ItineraryScheduleEvaluatorTests
     }
 
     [Fact]
-    public void Evaluate_WhenLastItemIsFreeRest_ComputesReturnLegFromPrecedingStop()
+    public void Evaluate_AfterALongLastVisit_GoesStraightBackWithoutARest()
     {
         var (baseInput, _) = OptionalRouteOptimizationScenarios.CreateZigzagScenario();
         var longStop = OptionalRouteOptimizationScenarios.CreateCandidate(101, "Long Stop", 130, 20_000m, 1.0m);
@@ -394,8 +395,8 @@ public sealed class ItineraryScheduleEvaluatorTests
 
         evaluated.Should().NotBeNull();
         var lastItem = evaluated!.Plan.Items.Last();
-        lastItem.Kind.Should().Be(ItineraryItemKind.Rest);
-        lastItem.PointOfInterestId.Should().BeNull();
+        lastItem.Kind.Should().Be(ItineraryItemKind.Visit);
+        lastItem.PointOfInterestId.Should().Be(101L);
         evaluated.Plan.InitialLeg.Should().Be(new GeneratedBoundaryLeg(7, 2_300, TransportMode.Motorbike));
         evaluated.Plan.ReturnLeg.Should().Be(new GeneratedBoundaryLeg(15, 5_100, TransportMode.Motorbike));
     }

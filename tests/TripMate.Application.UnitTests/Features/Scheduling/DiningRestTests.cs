@@ -30,7 +30,8 @@ public sealed class DiningRestTests
 
     [Theory]
     [InlineData(RestPreference.Auto, 0)]
-    [InlineData(RestPreference.Frequent, 1)]
+    // The museum after the meal is the last visit: the traveler goes back instead of resting (QA 2026-12-18).
+    [InlineData(RestPreference.Frequent, 0)]
     [InlineData(RestPreference.None, 0)]
     public async Task Meal_ResetsContinuousActivity_AndSatisfiesAutoRest(RestPreference preference, int expectedRests)
     {

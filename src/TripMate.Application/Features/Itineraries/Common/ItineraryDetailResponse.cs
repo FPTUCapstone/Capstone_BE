@@ -47,9 +47,7 @@ public sealed record ItineraryOverflowDto(
     {
         var windowEnd = request.StartAtUtc.AddMinutes(request.AvailableMinutes);
         var plannedReturn = itinerary.ValidToUtc;
-        var lateMinutes = plannedReturn is { } end && end > windowEnd
-            ? (int)Math.Ceiling((end - windowEnd).TotalMinutes)
-            : 0;
+        var lateMinutes = LateMinutesOf(plannedReturn, windowEnd);
         var visitIds = itinerary.Items
             .Where(item => item.Kind == ItineraryItemKind.Visit && item.PointOfInterestId.HasValue)
             .Select(item => item.PointOfInterestId!.Value)
@@ -61,6 +59,9 @@ public sealed record ItineraryOverflowDto(
             lateMinutes,
             mandatoryIds.Where(id => !visitIds.Contains(id)).ToArray());
     }
+
+    public static int LateMinutesOf(DateTimeOffset? plannedReturn, DateTimeOffset windowEnd) =>
+        plannedReturn is { } end && end > windowEnd ? (int)Math.Ceiling((end - windowEnd).TotalMinutes) : 0;
 }
 
 public sealed record ItineraryBoundaryLegDto(

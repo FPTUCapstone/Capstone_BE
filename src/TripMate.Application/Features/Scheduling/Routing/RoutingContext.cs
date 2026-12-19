@@ -272,8 +272,6 @@ public sealed class RoutingContext
     /// <summary>Mốc phút phải về tới điểm kết thúc, đã trừ thời gian dự phòng cho điểm nghỉ.</summary>
     public int Horizon { get; }
 
-    public int TransitionBuffer => _transitionBuffer;
-
     /// <summary>
     /// Quy đổi thời điểm DateTimeOffset sang số phút theo gốc mô hình (Input.StartAtUtc).
     /// </summary>
@@ -355,11 +353,17 @@ public sealed class RoutingContext
 
     /// <summary>Phút từ lúc rời một điểm tới lúc đến điểm tham quan kế tiếp (có buffer).</summary>
     public int Travel(int fromMatrixIndex, int toMatrixIndex) =>
-        (_shortcuts?.Time[fromMatrixIndex, toMatrixIndex] ?? _matrix.GetMinutes(fromMatrixIndex, toMatrixIndex)) + _transitionBuffer;
+        _shortcuts?.Time[fromMatrixIndex, toMatrixIndex]
+            ?? _matrix.GetMinutes(fromMatrixIndex, toMatrixIndex) + Buffer(fromMatrixIndex, toMatrixIndex);
+
+    /// <summary>Phút dự phòng của một chặng: theo quãng đường, xem <see cref="RouteDurationMatrix.BufferMinutes"/>.</summary>
+    public int Buffer(int fromMatrixIndex, int toMatrixIndex) =>
+        _matrix.BufferMinutes(fromMatrixIndex, toMatrixIndex, _transitionBuffer);
 
     /// <summary>Phút từ lúc rời một điểm tới lúc về điểm kết thúc (có buffer về đích).</summary>
     public int ReturnTravel(int fromMatrixIndex) =>
-        (_shortcuts?.Time[fromMatrixIndex, EndMatrixIndex] ?? _matrix.GetMinutes(fromMatrixIndex, EndMatrixIndex)) + _finalReturnBuffer;
+        _matrix.GetMinutes(fromMatrixIndex, EndMatrixIndex)
+        + _matrix.BufferMinutes(fromMatrixIndex, EndMatrixIndex, _finalReturnBuffer);
 
     /// <summary>
     /// Giờ bắt đầu tham quan sớm nhất khi đến <paramref name="node"/> lúc <paramref name="arrival"/>,
@@ -484,8 +488,8 @@ public sealed class RoutingContext
 
     /// <summary>
     /// Chặng nới lỏng cho điểm nghỉ là địa điểm thật (R9). <see cref="ItineraryScheduleEvaluator"/> chèn điểm nghỉ R vào
-    /// giữa chặng a → b sau một điểm tham quan, nên lịch thật đi a → R → b: phút di chuyển a → R + R → b, và thời gian
-    /// a → R + buffer + 30 phút nghỉ + R → b. Trên ma trận không metric, đường vòng đó có thể ngắn hơn đi thẳng, tức lịch
+    /// giữa hai điểm tham quan a → b, nên lịch thật đi a → R → b: phút di chuyển a → R + R → b, và thời gian
+    /// a → R + buffer + 30 phút nghỉ + R → b + buffer. Chặng về đích không bao giờ có điểm nghỉ nên giữ nguyên. Trên ma trận không metric, đường vòng đó có thể ngắn hơn đi thẳng, tức lịch
     /// thật tới nơi sớm hơn và đi ít hơn mô hình. Lấy chặng ngắn hơn trong hai cách (bỏ qua giờ mở cửa của điểm nghỉ và
     /// số lần nghỉ cho phép) cho đúng một mô hình nới lỏng: mọi lịch evaluator chấp nhận đều khả thi trên mô hình này, và
     /// phút di chuyển của mô hình không vượt phút của lịch thật. Không có đường vòng nào ngắn hơn thì chặng giữ nguyên.
@@ -495,7 +499,7 @@ public sealed class RoutingContext
         /// <summary>Phút di chuyển thô ngắn nhất (đi thẳng hoặc vòng qua một điểm nghỉ).</summary>
         public int[,] Raw { get; } = raw;
 
-        /// <summary>Thời gian chặng ngắn nhất, chưa gồm buffer của điểm đến (đi vòng thì đã gồm buffer và thời gian nghỉ).</summary>
+        /// <summary>Thời gian chặng ngắn nhất giữa hai điểm tham quan, đã gồm buffer (đi vòng thì gồm cả thời gian nghỉ).</summary>
         public int[,] Time { get; } = time;
 
         public static RestShortcuts Create(
@@ -519,10 +523,10 @@ public sealed class RoutingContext
                 {
                     var direct = matrix.GetMinutes(from, to);
                     raw[from, to] = direct;
-                    time[from, to] = direct;
+                    time[from, to] = direct + matrix.BufferMinutes(from, to, transitionBuffer);
 
-                    // Evaluator chỉ nghỉ sau một điểm tham quan, không bao giờ trên chặng đầu tiên từ điểm xuất phát.
-                    if (from == 0 || from == to)
+                    // Evaluator chỉ nghỉ giữa hai điểm tham quan, không bao giờ trên chặng đầu hay chặng về đích.
+                    if (from == 0 || from == to || to == points - 1)
                     {
                         continue;
                     }
@@ -537,7 +541,10 @@ public sealed class RoutingContext
                         var first = matrix.GetMinutes(from, rest);
                         var second = matrix.GetMinutes(rest, to);
                         raw[from, to] = Math.Min(raw[from, to], first + second);
-                        time[from, to] = Math.Min(time[from, to], first + transitionBuffer + RestDurationMinutes + second);
+                        time[from, to] = Math.Min(
+                            time[from, to],
+                            first + matrix.BufferMinutes(from, rest, transitionBuffer) + RestDurationMinutes
+                                + second + matrix.BufferMinutes(rest, to, transitionBuffer));
                     }
                 }
             }

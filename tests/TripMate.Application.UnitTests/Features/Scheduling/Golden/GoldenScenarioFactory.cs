@@ -194,7 +194,7 @@ public static class GoldenScenarioFactory
             var matrixE2 = RouteDurationMatrix.Create(matrixDataE2);
             var (candsE2, idxE2) = Index(inputE2);
             list.Add(new GoldenScenario("tie-c30-m0-frequent-s32", "GroupE_Tie", true, inputE2, matrixE2, candsE2, idxE2,
-                CspOptions: new CspOptions { MaxNodes = 130_000, TimeLimitMilliseconds = 120_000 }));
+                CspOptions: new CspOptions { MaxNodes = 190_000, TimeLimitMilliseconds = 120_000 }));
 
             // E3: Scenario tự nhiên 40 ứng viên, 1 bắt buộc, Frequent rest
             var (inputE3, matrixE3) = OptionalRouteOptimizationScenarios.CreateSyntheticCorpusScenario(40, 1, seed: 33, RestPreference.Frequent);

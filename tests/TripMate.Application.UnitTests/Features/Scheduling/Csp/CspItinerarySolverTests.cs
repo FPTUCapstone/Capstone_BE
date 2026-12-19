@@ -363,7 +363,7 @@ public class CspItinerarySolverTests
         result.ProvedInfeasible.Should().BeFalse();
         result.Statistics.UsedRelaxedRestModel.Should().BeTrue();
         result.Schedule.Should().NotBeNull();
-        result.Schedule!.Plan.Items.Count(item => item.Kind == ItineraryItemKind.Rest).Should().Be(1);
+        result.Schedule!.Plan.Items.Should().NotContain(item => item.Kind == ItineraryItemKind.Rest, "the only visit is the last one");
         result.Schedule.TotalDurationMinutes.Should().BeLessThanOrEqualTo(input.AvailableMinutes);
     }
 
@@ -1067,7 +1067,7 @@ public class CspItinerarySolverTests
 
     private static (GenerationInput Input, RouteDurationMatrix Matrix) RestReserveScenario()
     {
-        // Một điểm bắt buộc 150 phút, nghỉ thường xuyên, 227 phút: đi 20 + thăm 150 + nghỉ 30 + về 20 = 220 phút.
+        // Một điểm bắt buộc 150 phút, nghỉ thường xuyên, 227 phút: đi 20 + thăm 150 + về 20 = 190 phút (không nghỉ sau điểm cuối).
         // Mô hình có dự phòng nghỉ (40 phút) chỉ còn 187 phút nên tưởng là vô nghiệm.
         var candidate = OptionalRouteOptimizationScenarios.CreateCandidate(1, "Bà Nà Hills", 150, 0m, 0.9m);
         var input = OptionalRouteOptimizationScenarios.CreateInput(
