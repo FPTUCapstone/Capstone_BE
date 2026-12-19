@@ -264,7 +264,7 @@ public sealed class TripPlanner(
             {
                 return DayFailure(
                     frame.DayNo,
-                    day.Plan.ErrorMessage ?? "The selected constraints cannot produce an itinerary.",
+                    day.Plan.ErrorMessage ?? SchedulingMessages.ConstraintsCannotProduceItinerary,
                     day.Plan.ErrorCode);
             }
 

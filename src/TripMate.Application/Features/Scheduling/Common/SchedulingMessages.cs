@@ -32,5 +32,9 @@ internal static class SchedulingMessages
 
     public const string GenerationRateLimited = "Bạn tạo lịch trình quá nhanh. Vui lòng chờ vài giây rồi thử lại.";
 
+    public const string RoutingUnavailable = "Dịch vụ chỉ đường đang tạm thời không khả dụng. Vui lòng thử lại sau.";
+
+    public const string ConstraintsCannotProduceItinerary = "Với các ràng buộc đã chọn, chưa thể tạo lịch trình.";
+
     public const string GenerationTimedOut = "Tạo lịch trình mất quá nhiều thời gian. Vui lòng thử lại.";
 }
