@@ -292,6 +292,7 @@ public sealed class TripPlannerTests
 
         result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
         result.ErrorMetadata!["dayNo"].Should().Be(2);
+        result.ErrorMessage.Should().Be("Ngày 2: Không có địa điểm nào dùng được cho ngày này.");
     }
 
     [Theory]
@@ -325,6 +326,19 @@ public sealed class TripPlannerTests
             .PlanAsync(command, KeepLease, CancellationToken.None);
 
         result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        result.ErrorMessage.Should().Be("Các địa điểm đã chọn vượt quá ngân sách của chuyến đi.");
+    }
+
+    [Fact]
+    public async Task NoPlaceInTheArea_AndNoneChosen_FailsInVietnamese()
+    {
+        await using var dbContext = TestDbContext.Create();
+
+        var result = await Planner(dbContext, new TripTestData.RecordingRouting())
+            .PlanAsync(TripTestData.Command(), KeepLease, CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        result.ErrorMessage.Should().Be("Không tìm thấy địa điểm phù hợp trong khu vực đã chọn.");
     }
 
     [Fact]

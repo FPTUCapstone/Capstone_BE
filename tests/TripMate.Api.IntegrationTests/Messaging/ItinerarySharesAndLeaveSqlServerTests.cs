@@ -68,6 +68,63 @@ public sealed class ItinerarySharesAndLeaveSqlServerTests
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
+    public async Task SharingAGeneratedItinerarySavesAndShowsAVietnameseTitle()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        await using var db = database.CreateDbContext();
+        var alice = User("Alice"); var bob = User("Bob");
+        db.Users.AddRange(alice, bob); await db.SaveChangesAsync();
+        var itinerary = Itinerary.CreateManual(
+            alice.Id, "Generated itinerary - 19 Dec 2026", Itinerary.ActiveStatus, DateTimeOffset.UtcNow);
+        db.Itineraries.Add(itinerary); await db.SaveChangesAsync();
+        // 2026-12-19 18:00 UTC is already 20 Dec in Vietnam.
+        db.Entry(itinerary).Property(row => row.ValidFromUtc).CurrentValue = new DateTimeOffset(2026, 12, 19, 18, 0, 0, TimeSpan.Zero);
+        await db.SaveChangesAsync();
+        var direct = await new DirectChatHandlers(db).Handle(new StartDirectConversation(alice.Id, bob.Id), default);
+        await using var services = SenderServices(db);
+        var sender = services.GetRequiredService<ISender>();
+
+        var sent = await sender.Send(new ShareItinerary(
+            alice.Id, itinerary.Id, ItineraryShare.Direct, direct.Value.ConversationId, Guid.NewGuid()));
+
+        Assert.True(sent.IsSuccess);
+        Assert.Equal("Lịch trình 20/12/2026", (await db.ItineraryShares.SingleAsync()).Title);
+        var visible = await sender.Send(new GetItineraryShare(bob.Id, sent.Value.Receipt.ShareId));
+        Assert.Equal("Lịch trình 20/12/2026", visible.Value.Title);
+        // The stored itinerary keeps the title the clients recognise.
+        Assert.Equal("Generated itinerary - 19 Dec 2026", (await db.Itineraries.SingleAsync(row => row.Id == itinerary.Id)).Title);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task AShareSavedBeforeTheFixStillShowsAVietnameseTitle()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        await using var db = database.CreateDbContext();
+        var alice = User("Alice"); var bob = User("Bob");
+        db.Users.AddRange(alice, bob); await db.SaveChangesAsync();
+        var itinerary = Itinerary.CreateManual(alice.Id, "Original title", Itinerary.ActiveStatus, DateTimeOffset.UtcNow);
+        db.Itineraries.Add(itinerary); await db.SaveChangesAsync();
+        var direct = await new DirectChatHandlers(db).Handle(new StartDirectConversation(alice.Id, bob.Id), default);
+        await using var services = SenderServices(db);
+        var sender = services.GetRequiredService<ISender>();
+        var shareId = Guid.NewGuid();
+        var message = await sender.Send(new SendDirectMessage(
+            alice.Id, direct.Value.ConversationId, ItineraryShare.MessagePrefix + shareId.ToString("D"), shareId));
+        // The table is immutable (trigger), so a snapshot saved with the old title is inserted as such.
+        db.ItineraryShares.Add(new ItineraryShare(shareId, alice.Id, Guid.NewGuid(), itinerary.Id, ItineraryShare.Direct,
+            direct.Value.ConversationId, message.Value.MessageId, "Generated itinerary - 19 Dec 2026",
+            DateTimeOffset.UtcNow, 1, "[]"));
+        await db.SaveChangesAsync();
+
+        var visible = await sender.Send(new GetItineraryShare(bob.Id, shareId));
+
+        Assert.True(visible.IsSuccess);
+        Assert.Equal("Lịch trình", visible.Value.Title);
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
     public async Task FailedSnapshotSaveRollsBackPreviouslySavedChatMessage()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();

@@ -79,7 +79,7 @@ public sealed class ItineraryGenerationServiceSuggestedRestTests
 
         withRestPlace.Result.IsFailure.Should().BeTrue();
         withRestPlace.Result.ErrorCode.Should().Be("planning.constraints_infeasible");
-        withRestPlace.Result.ErrorMessage.Should().Be("A mandatory location has an unknown estimated cost.");
+        withRestPlace.Result.ErrorMessage.Should().Be("Có địa điểm đã chọn chưa có giá vé dự kiến nên chưa tính được ngân sách.");
         withRestPlace.RoutingCalls.Should().Be(0);
         withRestPlace.RoutingCalls.Should().Be(withoutRestPlace.RoutingCalls);
         withRestPlace.Result.ErrorMessage.Should().Be(withoutRestPlace.Result.ErrorMessage);
@@ -91,7 +91,7 @@ public sealed class ItineraryGenerationServiceSuggestedRestTests
         var (result, routingCalls) = await Run(Trip(630) with { AvailableMinutes = 0 });
 
         result.IsFailure.Should().BeTrue();
-        result.ErrorMessage.Should().Be("The itinerary request is invalid.");
+        result.ErrorMessage.Should().Be("Yêu cầu lịch trình không hợp lệ.");
         routingCalls.Should().Be(0);
     }
 
@@ -123,6 +123,7 @@ public sealed class ItineraryGenerationServiceSuggestedRestTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationTimedOut);
+        result.ErrorMessage.Should().Be("Tạo lịch trình mất quá nhiều thời gian. Vui lòng thử lại.");
         evaluations.Should().Be(1);
     }
 
