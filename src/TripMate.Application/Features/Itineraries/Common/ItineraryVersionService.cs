@@ -201,7 +201,7 @@ public sealed class ItineraryVersionService(
         {
             return Result.Failure<Itinerary>(
                 ItineraryErrorCodes.NoAlternative,
-                "No other places fit this trip's time, area and budget. The current itinerary is already the best option.");
+                SchedulingMessages.NoAlternativePlaces);
         }
 
         var title = source.Title ?? $"Generated itinerary - {request.StartAtUtc:dd MMM yyyy}";

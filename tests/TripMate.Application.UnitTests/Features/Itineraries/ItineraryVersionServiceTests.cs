@@ -281,6 +281,9 @@ public sealed class ItineraryVersionServiceTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(ItineraryErrorCodes.NoAlternative);
+        result.ErrorMessage.Should().Be(
+            "Không còn địa điểm nào khác phù hợp với thời gian, khu vực và ngân sách của chuyến đi. "
+            + "Lịch trình hiện tại đã là phương án tốt nhất.");
         dbContext.ChangeTracker.Entries<Itinerary>()
             .Should().NotContain(entry => entry.State == EntityState.Added);
     }

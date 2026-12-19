@@ -7,6 +7,7 @@ using MediatR;
 
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Bookings.Refunds;
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.GetDetail;
 using TripMate.Application.Features.Itineraries.List;
 using TripMate.Application.Features.PointsOfInterest.Common;
@@ -377,9 +378,10 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         foreach (var item in items)
         {
             var id = item.ItineraryId.ToString(CultureInfo.InvariantCulture);
-            actions.Add(new(SelectContext, item.Title ?? "Xem lịch trình", Context: new(TripRecordKinds.Itinerary, id),
+            var title = ItineraryTitle.ForDisplay(item.Title, item.ValidFrom);
+            actions.Add(new(SelectContext, title ?? "Xem lịch trình", Context: new(TripRecordKinds.Itinerary, id),
                 Prompt: "Xem lịch trình này"));
-            actions.Add(new(Navigate, item.Title ?? "Mở lịch trình", $"/itinerary/{id}"));
+            actions.Add(new(Navigate, title ?? "Mở lịch trình", $"/itinerary/{id}"));
         }
         actions.Add(new(Navigate, "Xem tất cả lịch trình", "/itineraries"));
         return Live(new
@@ -392,7 +394,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             items = items.Select(item => new
             {
                 itineraryId = item.ItineraryId.ToString(CultureInfo.InvariantCulture),
-                item.Title,
+                Title = ItineraryTitle.ForDisplay(item.Title, item.ValidFrom),
                 item.Status,
                 item.ValidFrom,
                 item.ValidTo,
@@ -430,7 +432,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         return Live(new
         {
             itineraryId = itineraryId.ToString(CultureInfo.InvariantCulture),
-            itinerary.Title,
+            Title = ItineraryTitle.ForDisplay(itinerary.Title, itinerary.ValidFrom),
             itinerary.Status,
             itinerary.ValidFrom,
             itinerary.ValidTo,
