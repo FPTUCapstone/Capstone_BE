@@ -134,7 +134,7 @@ public sealed class TripPlanner(
             && (chosenIds.Any(id => poisById[id].EstimatedVisitCost is null)
                 || chosenIds.Sum(id => poisById[id].EstimatedVisitCost ?? 0m) > budget))
         {
-            return Infeasible("The chosen places do not fit the trip budget.");
+            return Infeasible(SchedulingMessages.TripBudgetExceeded);
         }
 
         // The search radius only bounds what the system suggests; a place the traveler chose is never too far.
@@ -151,7 +151,7 @@ public sealed class TripPlanner(
             .ToArray();
         if (suggestible.Length == 0 && chosenIds.Length == 0)
         {
-            return Infeasible("No selectable locations were found in the selected area.");
+            return Infeasible(SchedulingMessages.NoSelectableLocation);
         }
 
         var rankingStartedAt = Stopwatch.GetTimestamp();
@@ -237,7 +237,7 @@ public sealed class TripPlanner(
                 .ToArray();
             if (candidates.Length == 0)
             {
-                return DayFailure(frame.DayNo, "No places are available for this day.");
+                return DayFailure(frame.DayNo, SchedulingMessages.NoPlacesForDay);
             }
 
             var dayBudget = TripDayBudget.For(command.BudgetVnd, spent, chosenCost[index..]);
@@ -270,7 +270,7 @@ public sealed class TripPlanner(
 
             if (day.Plan.Value.Items.All(item => item.Kind != ItineraryItemKind.Visit))
             {
-                return DayFailure(frame.DayNo, "No place can be visited on this day.");
+                return DayFailure(frame.DayNo, SchedulingMessages.NoVisitableDay);
             }
 
             spent += day.Plan.Value.TotalEstimatedCost;

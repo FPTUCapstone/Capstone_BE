@@ -22,5 +22,15 @@ internal static class SchedulingMessages
 
     public const string VisitOrderDoesNotFit = "Thứ tự tham quan đã chọn không vừa với các ràng buộc hiện có.";
 
+    public const string TripBudgetExceeded = "Các địa điểm đã chọn vượt quá ngân sách của chuyến đi.";
+
+    public const string NoSelectableLocation = "Không tìm thấy địa điểm phù hợp trong khu vực đã chọn.";
+
+    public const string NoPlacesForDay = "Không có địa điểm nào dùng được cho ngày này.";
+
+    public const string NoVisitableDay = "Không có địa điểm nào ghé được trong ngày này.";
+
+    public const string GenerationRateLimited = "Bạn tạo lịch trình quá nhanh. Vui lòng chờ vài giây rồi thử lại.";
+
     public const string GenerationTimedOut = "Tạo lịch trình mất quá nhiều thời gian. Vui lòng thử lại.";
 }
