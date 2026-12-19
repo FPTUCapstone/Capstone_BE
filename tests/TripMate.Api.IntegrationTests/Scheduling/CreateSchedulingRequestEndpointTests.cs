@@ -430,7 +430,7 @@ public sealed class CreateSchedulingRequestEndpointTests
         problem.RootElement.GetProperty("errorCode").GetString()
             .Should().Be(SchedulingErrorCodes.RoutingProviderUnavailable);
         problem.RootElement.GetProperty("title").GetString()
-            .Should().Be("The routing service is temporarily unavailable. Please try again.");
+            .Should().Be("Dịch vụ chỉ đường đang tạm thời không khả dụng. Vui lòng thử lại sau.");
         responseBody.Should().NotContain("sensitive transport detail");
         responseBody.ToLowerInvariant().Should().NotContain("stacktrace");
         responseBody.ToLowerInvariant().Should().NotContain("api_key");

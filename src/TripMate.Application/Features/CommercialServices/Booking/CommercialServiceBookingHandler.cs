@@ -205,7 +205,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             .Where(slot => slot.ServiceId == request.ServiceId && slot.StartsAtUtc >= from && slot.StartsAtUtc < to)
             .Where(slot => request.ForProvider || slot.Quantity > 0)
             .OrderBy(slot => slot.StartsAtUtc)
-            // Same rule as CountHeldAsync (a subquery cannot call it), so the calendar never offers units a submit refuses.
+            // Snapshot at pickup. A rental's full interval is known only at submission.
             .Select(slot => new CommercialServiceSlot(slot.StartsAtUtc, slot.Quantity,
                 slot.Quantity - db.ServiceBookings.Where(booking => booking.ServiceId == slot.ServiceId
                     && (booking.Status == ServiceBooking.Confirmed || booking.Status == ServiceBooking.AwaitingPayment)
@@ -228,6 +228,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         return await db.ExecuteInTransactionAsync(async ct =>
         {
             db.ClearTrackedEntities();
+            await VehicleAvailability.LockAsync(requestLock, request.ServiceId, ct);
             await requestLock.AcquireAvailabilityAsync(request.ServiceId, startsAt, ct);
             var actor = await ProviderRequestAccess.ActorAsync(db, current, ct);
             if (actor is null) return Forbidden<CommercialServiceSlot>();
@@ -244,6 +245,10 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
             var slot = await db.ServiceAvailability.SingleOrDefaultAsync(
                 item => item.ServiceId == service.Id && item.StartsAtUtc == startsAt, ct);
+            if (service.ServiceCategory == CommercialService.CategoryVehicle && confirmed > 0
+                && (slot is null || request.Quantity < slot.Quantity)
+                && await VehicleAvailability.ExceedsPublishedLimitAsync(db, service, startsAt, request.Quantity, ct))
+                return Conflict<CommercialServiceSlot>("Existing rentals exceed the new quantity during this slot.");
             if (slot is null) db.ServiceAvailability.Add(new ServiceAvailability(service.Id, startsAt, request.Quantity));
             else slot.SetQuantity(request.Quantity);
             await db.SaveChangesAsync(ct);
@@ -293,8 +298,9 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             var now = clock.UtcNow;
             // TM-231 SB-02: a hotel stay is fixed to 14:00 check-in / 12:00 check-out on Vietnam dates, so the
             // lock, the duplicate check and the stored booking all use the normalized instants.
-            var isHotel = await db.CommercialServices.AsNoTracking().AnyAsync(
-                item => item.Id == body.ServiceId && item.ServiceCategory == CommercialService.CategoryHotel, ct);
+            var category = await db.CommercialServices.AsNoTracking().Where(item => item.Id == body.ServiceId)
+                .Select(item => item.ServiceCategory).SingleOrDefaultAsync(ct);
+            var isHotel = category == CommercialService.CategoryHotel;
             if (isHotel)
             {
                 if (body.EndsAt is not DateTimeOffset checkOut)
@@ -312,6 +318,8 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
             if (body.StartsAt <= now)
                 return Result.Failure<CommercialServiceSubmission>(PastDate, "Choose a future time.");
+            if (category == CommercialService.CategoryVehicle)
+                await VehicleAvailability.LockAsync(requestLock, body.ServiceId, ct);
             await requestLock.AcquireAvailabilityAsync(body.ServiceId, body.StartsAt, ct);
             var service = await db.ExecuteWithSerializableReadsAsync(
                 readToken => Services(null).SingleOrDefaultAsync(item => item.Id == body.ServiceId, readToken), ct);
@@ -338,26 +346,28 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             {
                 var duration = requestedEnd - body.StartsAt;
                 if (service.ServiceCategory == CommercialService.CategoryVehicle
-                    && (duration < TimeSpan.FromHours(1) || duration > TimeSpan.FromDays(30)))
+                    && (duration < TimeSpan.FromHours(1) || duration > TimeSpan.FromDays(VehicleAvailability.MaximumRentalDays)))
                     return Invalid<CommercialServiceSubmission>("Vehicle rental duration must be between 1 hour and 30 days.");
                 if (service.ServiceCategory == CommercialService.CategoryRestaurant
                     && (duration < TimeSpan.FromMinutes(30) || duration > TimeSpan.FromHours(6)))
                     return Invalid<CommercialServiceSubmission>("Restaurant reservation duration must be between 30 minutes and 6 hours.");
             }
             var billingUnits = CalculateBillingUnits(service, body.StartsAt, body.EndsAt);
-            // TM-77 finding P2-TM77-2: a multi-day Vehicle/PerDay rental must hold inventory for
-            // every day it occupies, not only the day it starts — otherwise a second rental whose
-            // own StartsAt falls on day 2+ of an already-confirmed multi-day rental could still
-            // book the same vehicle for that day.
-            // TM-231 P8: hotel rooms are not tracked as slots; the provider checks rooms when deciding.
-            var occupiedDays = isHotel ? [] : OccupiedDays(service, body.StartsAt, body.EndsAt);
-            foreach (var day in occupiedDays)
+            if (service.ServiceCategory == CommercialService.CategoryVehicle)
+            {
+                var available = await VehicleAvailability.CheckAsync(db, service, body.StartsAt, body.EndsAt, body.Quantity, ct);
+                if (available == VehicleAvailabilityResult.MissingSlot)
+                    return Result.Failure<CommercialServiceSubmission>(SlotUnavailable, "The selected time is unavailable.");
+                if (available == VehicleAvailabilityResult.Full)
+                    return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable, "The requested quantity exceeds the remaining availability.");
+            }
+            else if (!isHotel)
             {
                 var slot = await db.ServiceAvailability.AsNoTracking().SingleOrDefaultAsync(
-                    item => item.ServiceId == service.Id && item.StartsAtUtc == day, ct);
+                    item => item.ServiceId == service.Id && item.StartsAtUtc == body.StartsAt, ct);
                 if (slot is null || slot.Quantity == 0)
                     return Result.Failure<CommercialServiceSubmission>(SlotUnavailable, "The selected time is unavailable.");
-                var held = await CountHeldAsync(db, service.Id, day, ct);
+                var held = await CountHeldAsync(db, service.Id, body.StartsAt, ct);
                 if (body.Quantity > slot.Quantity - held)
                     return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable, "The requested quantity exceeds the remaining availability.");
             }

@@ -368,7 +368,7 @@ public sealed class CreateTripCommandHandler(
                 "Itinerary generation is temporarily unavailable. Please try again.")
             : Result.Failure<TripResponse>(
                 decision.ErrorCode!,
-                "Too many itinerary generation requests. Please try again later.",
+                SchedulingMessages.GenerationRateLimited,
                 new Dictionary<string, object?> { ["retryAfterSeconds"] = decision.RetryAfterSeconds });
     }
 

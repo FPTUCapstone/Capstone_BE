@@ -365,6 +365,59 @@ public sealed class SupportChatLiveDataReaderTests
         sender.Verify(x => x.Send(It.IsAny<GetItineraryDetailQuery>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    private const string GeneratedTitle = "Generated itinerary - 19 Dec 2026";
+
+    // 2026-12-19 18:00 UTC is already 20 Dec in Vietnam.
+    private static readonly DateTimeOffset GeneratedStart = new(2026, 12, 19, 18, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task ItineraryListShowsAVietnameseTitleForAGeneratedItinerary()
+    {
+        sender.Setup(x => x.Send(new ListMyItinerariesQuery(42, 1, 5), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new ItinerarySummaryPage(
+                [new(9, null, GeneratedTitle, 1, "Draft", GeneratedStart, null, true, 2, null)], 1, 5, 1)));
+
+        var result = await Read(new(ChatIntents.MyItineraries));
+
+        Assert.Contains(result.Value.Actions, a => a.Type == "selectContext" && a.Label == "Lịch trình 20/12/2026");
+        Assert.Contains(result.Value.Actions, a => a.Type == "navigate" && a.Url == "/itinerary/9"
+            && a.Label == "Lịch trình 20/12/2026");
+        using var facts = JsonDocument.Parse(result.Value.Facts);
+        var item = facts.RootElement.GetProperty("items")[0];
+        Assert.Equal("Lịch trình 20/12/2026", item.GetProperty("title").GetString());
+        Assert.DoesNotContain("Generated itinerary", result.Value.Facts);
+        Assert.DoesNotContain(result.Value.Actions, a => a.Label.Contains("Generated itinerary"));
+    }
+
+    [Fact]
+    public async Task ItineraryListKeepsAChosenTitleAndTheFallbackLabelsOfAMissingTitle()
+    {
+        sender.Setup(x => x.Send(new ListMyItinerariesQuery(42, 1, 5), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new ItinerarySummaryPage(
+                [new(9, null, "Đà Nẵng cùng gia đình", 1, "Draft", GeneratedStart, null, true, 2, null),
+                    new(10, null, null, 1, "Draft", null, null, true, 2, null)], 1, 5, 2)));
+
+        var result = await Read(new(ChatIntents.MyItineraries));
+
+        Assert.Contains(result.Value.Actions, a => a.Type == "selectContext" && a.Label == "Đà Nẵng cùng gia đình");
+        Assert.Contains(result.Value.Actions, a => a.Type == "selectContext" && a.Label == "Xem lịch trình");
+        Assert.Contains(result.Value.Actions, a => a.Type == "navigate" && a.Label == "Mở lịch trình");
+    }
+
+    [Fact]
+    public async Task SelectedItineraryShowsAVietnameseTitleForAGeneratedItinerary()
+    {
+        sender.Setup(x => x.Send(new GetItineraryDetailQuery(9, 42), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new ItineraryDetailResponse(9, 100, GeneratedTitle, 1, "Ready",
+                GeneratedStart, null, true, 100000, 90, [])));
+
+        var result = await Read(new(ChatIntents.Itinerary), new("itinerary", "9"));
+
+        using var facts = JsonDocument.Parse(result.Value.Facts);
+        Assert.Equal("Lịch trình 20/12/2026", facts.RootElement.GetProperty("title").GetString());
+        Assert.DoesNotContain("Generated itinerary", result.Value.Facts);
+    }
+
     [Fact]
     public async Task EligibleScheduleBeyondFirstFiveIsIncludedInBothFactsAndActions()
     {
@@ -528,7 +581,7 @@ public sealed class SupportChatLiveDataReaderTests
         Assert.Equal("Lịch trình 19/12/2026", select.Label);
         Assert.Equal("4 điểm · Nháp", select.Description);
         var nav = Assert.Single(result.Value.Actions, a => a.Url == "/itinerary/88");
-        Assert.Equal("Mở Lịch trình 19/12/2026", nav.Label);
+        Assert.Equal("Lịch trình 19/12/2026", nav.Label);
     }
 
     [Fact]

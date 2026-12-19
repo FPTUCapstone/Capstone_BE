@@ -100,8 +100,13 @@ public sealed partial class ServiceBooking : BaseEntity
 
     public DateOnly RequestedDate => DateOnly.FromDateTime(StartAtUtc.ToOffset(VietnamOffset).DateTime);
     public DateTimeOffset? ResponseDeadlineUtc => RequestSubmittedAtUtc?.AddHours(24);
-    public DateTimeOffset OutcomeAvailableAtUtc => VietnamMidnight(RequestedDate.AddDays(1));
-    public DateTimeOffset AutoCompleteAtUtc => VietnamMidnight(RequestedDate.AddDays(4));
+    // Legacy outcomes follow the last day of service. A no-show still concerns the scheduled arrival.
+    public DateOnly RequestedEndDate => VietnamDate(EndAtUtc ?? StartAtUtc);
+    public DateTimeOffset OutcomeAvailableAtUtc => VietnamMidnight(RequestedEndDate.AddDays(1));
+    public DateTimeOffset AutoCompleteAtUtc => VietnamMidnight(RequestedEndDate.AddDays(4));
+    public DateTimeOffset NoShowAvailableAtUtc => ReadUse() is { Vehicle: false }
+        ? VietnamDateAt(RequestedDate.AddDays(1), HotelCheckOutTime)
+        : VietnamMidnight(RequestedDate.AddDays(1));
 
     public static ServiceBooking CreatePendingRequest(long travelerUserId, long serviceId,
         DateTimeOffset startAtUtc, DateTimeOffset? endAtUtc, int quantity,
@@ -495,7 +500,8 @@ public sealed partial class ServiceBooking : BaseEntity
         if (FulfilmentJson != null && (outcome != NoShow || ReadUse()?.Stage is not ("Ready" or "Delivery"))) return false;
         if (RequestSubmittedAtUtc is null || Status != Confirmed || actorUserId <= 0
             || CommissionStatementId is not null
-            || nowUtc < OutcomeAvailableAtUtc || (FulfilmentJson == null && nowUtc >= AutoCompleteAtUtc)
+            || nowUtc < (outcome == NoShow ? NoShowAvailableAtUtc : OutcomeAvailableAtUtc)
+            || (FulfilmentJson == null && nowUtc >= AutoCompleteAtUtc)
             || outcome is not (Completed or NoShow)) return false;
         if (outcome == NoShow && actualAmount is not (null or 0)) return false;
         if (outcome == Completed && RequiresOnlinePayment)

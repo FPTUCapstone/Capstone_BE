@@ -27,7 +27,9 @@ public sealed record ProviderRequestPage(IReadOnlyList<ProviderRequestSummary> I
 
 public sealed record ProviderRequestSummary(long Id, string RequestCode, long ServiceId,
     string ServiceName, string? Option, DateOnly RequestedDate, string RequestedTime,
-    int Quantity, string TravelerName, string Status, DateTimeOffset? SubmittedAtUtc, string RowVersion);
+    int Quantity, string TravelerName, string Status, DateTimeOffset? SubmittedAtUtc, string RowVersion,
+    DateTimeOffset OutcomeAvailableAtUtc, DateTimeOffset AutoCompleteAtUtc, DateTimeOffset? NoShowAvailableAtUtc,
+    string? UseStage, string? ServiceCategory);
 
 public sealed record ProviderRequestDetail(long Id, string RequestCode, long ServiceId,
     string ServiceName, string? Option, long? PoiId, DateOnly RequestedDate, string RequestedTime,
@@ -41,7 +43,8 @@ public sealed record ProviderRequestDetail(long Id, string RequestCode, long Ser
     string PaymentPolicy = CommercialService.PaymentPolicyPayAtVenue, decimal AmountDueOnline = 0, decimal AmountPaid = 0,
     string PaymentStatus = ServiceBooking.PaymentStatusUnpaid, DateTimeOffset? PaymentDeadlineUtc = null,
     string? CancelledBy = null, string? CancellationReason = null, DateTimeOffset? CancelledAtUtc = null,
-    string RefundStatus = ServiceBooking.RefundStatusNone, decimal RefundAmount = 0, string? RefundReference = null, decimal RefundReported = 0, DateTimeOffset? RefundDisputedAt = null, string? UseStage = null)
+    string RefundStatus = ServiceBooking.RefundStatusNone, decimal RefundAmount = 0, string? RefundReference = null, decimal RefundReported = 0, DateTimeOffset? RefundDisputedAt = null, string? UseStage = null,
+    string? ServiceCategory = null, DateTimeOffset? NoShowAvailableAtUtc = null)
 {
     public static ProviderRequestDetail From(ServiceBooking booking, User traveler) => new(
         booking.Id, $"SR-{booking.Id}", booking.ServiceId, booking.Service.Name, booking.ServiceOption, booking.Service.PoiId,
@@ -56,10 +59,12 @@ public sealed record ProviderRequestDetail(long Id, string RequestCode, long Ser
         Convert.ToBase64String(booking.RowVersion),
         booking.PaymentPolicy, booking.AmountDueOnline, booking.AmountPaid, booking.PaymentStatus,
         booking.PaymentDeadlineUtc, booking.CancelledBy, booking.CancellationReason, booking.CancelledAtUtc,
-        booking.RefundStatus, booking.RefundStatus == ServiceBooking.RefundStatusCompleted ? booking.RefundAmount : booking.RefundAmount - booking.RefundSettled, booking.RefundReference, booking.RefundReported, booking.RefundDisputedAt, booking.ReadUse()?.Stage);
+        booking.RefundStatus, booking.RefundStatus == ServiceBooking.RefundStatusCompleted ? booking.RefundAmount : booking.RefundAmount - booking.RefundSettled, booking.RefundReference, booking.RefundReported, booking.RefundDisputedAt, booking.ReadUse()?.Stage,
+        booking.Service.ServiceCategory, booking.NoShowAvailableAtUtc);
 
     public ProviderRequestSummary ToSummary() => new(Id, RequestCode, ServiceId, ServiceName,
-        Option, RequestedDate, RequestedTime, Quantity, TravelerName, Status, SubmittedAtUtc, RowVersion);
+        Option, RequestedDate, RequestedTime, Quantity, TravelerName, Status, SubmittedAtUtc, RowVersion,
+        OutcomeAvailableAtUtc, AutoCompleteAtUtc, NoShowAvailableAtUtc, UseStage, ServiceCategory);
 }
 
 public interface IServiceProviderRequestLock

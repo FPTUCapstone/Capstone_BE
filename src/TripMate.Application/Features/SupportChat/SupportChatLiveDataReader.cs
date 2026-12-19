@@ -7,6 +7,7 @@ using MediatR;
 
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Bookings.Refunds;
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.GetDetail;
 using TripMate.Application.Features.Itineraries.List;
 using TripMate.Application.Features.PointsOfInterest.Common;
@@ -412,12 +413,12 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         foreach (var item in items)
         {
             var id = item.ItineraryId.ToString(CultureInfo.InvariantCulture);
-            var label = FormatItineraryLabel(item.Title, item.ValidFrom);
+            var title = ItineraryTitle.ForDisplay(item.Title, item.ValidFrom);
             var description = FormatItineraryDescription(item.StopCount, item.Status, item.ValidFrom,
                 IsGeneratedItineraryTitle(item.Title));
-            actions.Add(new(SelectContext, label, Context: new(TripRecordKinds.Itinerary, id),
+            actions.Add(new(SelectContext, title ?? "Xem lịch trình", Context: new(TripRecordKinds.Itinerary, id),
                 Prompt: "Xem lịch trình này", Description: description));
-            actions.Add(new(Navigate, $"Mở {label}", $"/itinerary/{id}"));
+            actions.Add(new(Navigate, title ?? "Mở lịch trình", $"/itinerary/{id}"));
         }
         actions.Add(new(Navigate, "Xem tất cả lịch trình", "/itineraries"));
         return Live(new
@@ -431,7 +432,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             items = items.Select(item => new
             {
                 itineraryId = item.ItineraryId.ToString(CultureInfo.InvariantCulture),
-                item.Title,
+                Title = ItineraryTitle.ForDisplay(item.Title, item.ValidFrom),
                 item.Status,
                 item.ValidFrom,
                 item.ValidTo,
@@ -469,7 +470,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         return Live(new
         {
             itineraryId = itineraryId.ToString(CultureInfo.InvariantCulture),
-            itinerary.Title,
+            Title = ItineraryTitle.ForDisplay(itinerary.Title, itinerary.ValidFrom),
             itinerary.Status,
             itinerary.ValidFrom,
             itinerary.ValidTo,
@@ -708,19 +709,6 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
     private static bool IsGeneratedItineraryTitle(string? title) =>
         string.IsNullOrWhiteSpace(title) ||
         title.TrimStart().StartsWith("Generated itinerary", StringComparison.OrdinalIgnoreCase);
-
-    private static string FormatItineraryLabel(string? title, DateTimeOffset? validFrom)
-    {
-        if (!IsGeneratedItineraryTitle(title))
-            return title!.Trim();
-        if (validFrom.HasValue)
-        {
-            var vnDate = TimeZoneInfo.ConvertTime(validFrom.Value,
-                TimeZoneInfo.FindSystemTimeZoneById(VietnamTimeZoneId));
-            return $"Lịch trình {vnDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}";
-        }
-        return "Lịch trình du lịch";
-    }
 
     private static string? FormatItineraryDescription(int stopCount, string? status, DateTimeOffset? validFrom, bool isGenerated)
     {
