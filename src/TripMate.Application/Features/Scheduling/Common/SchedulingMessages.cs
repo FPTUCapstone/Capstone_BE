@@ -36,5 +36,9 @@ internal static class SchedulingMessages
 
     public const string ConstraintsCannotProduceItinerary = "Với các ràng buộc đã chọn, chưa thể tạo lịch trình.";
 
+    public const string NoAlternativePlaces =
+        "Không còn địa điểm nào khác phù hợp với thời gian, khu vực và ngân sách của chuyến đi. "
+        + "Lịch trình hiện tại đã là phương án tốt nhất.";
+
     public const string GenerationTimedOut = "Tạo lịch trình mất quá nhiều thời gian. Vui lòng thử lại.";
 }
