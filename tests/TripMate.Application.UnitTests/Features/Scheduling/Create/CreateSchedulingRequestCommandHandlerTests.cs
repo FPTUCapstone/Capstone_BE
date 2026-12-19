@@ -1544,7 +1544,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
 
         await AssertInfeasibleReplayAsync(handler, command, dbContext);
         (await dbContext.SchedulingRequests.SingleAsync()).FailureMessage
-            .Should().Be("A mandatory location is unavailable.");
+            .Should().Be("Có địa điểm đã chọn hiện không dùng được.");
     }
 
     [Fact]

@@ -53,7 +53,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
 {
     /// <summary>What traveler-facing failures say; the preview answers with the same words and codes.</summary>
     internal const string UnavailableEndPoiMessage = "The selected ending location is unavailable.";
-    internal const string UnavailableMandatoryPoiMessage = "A mandatory location is unavailable.";
+    internal const string UnavailableMandatoryPoiMessage = SchedulingMessages.ChosenPlaceUnavailable;
     internal const string UnsupportedPublicTransitMessage =
         "Public transit routing is not available yet. Choose walking, motorbike, or car.";
     internal const string RoutingUnavailableMessage = "The routing service is temporarily unavailable. Please try again.";

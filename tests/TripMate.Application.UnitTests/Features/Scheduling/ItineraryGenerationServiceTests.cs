@@ -411,7 +411,54 @@ public class ItineraryGenerationServiceTests
             CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
-        result.ErrorMessage.Should().Contain("Mandatory locations");
+        result.ErrorMessage.Should().Be("Không thể bỏ địa điểm bạn đã chọn khỏi lịch trình.");
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+    }
+
+    [Fact]
+    public async Task GenerateFixedOrder_WithNoVisitLocation_ReturnsVietnameseMessageAndKeepsErrorCode()
+    {
+        var service = new ItineraryGenerationService(new ThrowingRouteDurationProvider());
+        var input = CreateInput(
+            availableMinutes: 240,
+            restPreference: RestPreference.None,
+            candidates: [Candidate(12, "Museum", 30, 20_000m)],
+            mandatoryPoiIds: []);
+
+        var result = await service.GenerateFixedOrderAsync(input, [], CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        result.ErrorMessage.Should().Be("Cần ít nhất một địa điểm tham quan khác nhau.");
+    }
+
+    [Fact]
+    public async Task GenerateFixedOrder_WhenTheOrderDoesNotFit_ReturnsVietnameseMessageAndKeepsErrorCode()
+    {
+        var service = new ItineraryGenerationService(new FixedRouteDurationProvider(
+            RouteDurationMatrix.Create(
+            new int[,]
+            {
+                { 0, 10, 10, 10 },
+                { 10, 0, 10, 10 },
+                { 10, 10, 0, 10 },
+                { 10, 10, 10, 0 },
+            })));
+        var input = CreateInput(
+            availableMinutes: 60,
+            restPreference: RestPreference.None,
+            candidates:
+            [
+                Candidate(12, "First museum", 45, 20_000m),
+                Candidate(28, "Second museum", 45, 20_000m),
+            ],
+            mandatoryPoiIds: [12]);
+
+        var result = await service.GenerateFixedOrderAsync(input, [12, 28], CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        result.ErrorMessage.Should().Be("Thứ tự tham quan đã chọn không vừa với các ràng buộc hiện có.");
     }
 
     [Fact]
@@ -1087,7 +1134,7 @@ public class ItineraryGenerationServiceTests
         var result = await service.GenerateAsync(input, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
-        result.ErrorMessage.Should().Be("The itinerary request is invalid.");
+        result.ErrorMessage.Should().Be("Yêu cầu lịch trình không hợp lệ.");
     }
 
     [Fact]
@@ -1100,7 +1147,7 @@ public class ItineraryGenerationServiceTests
         var result = await service.GenerateFixedOrderAsync(input, [12], CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
-        result.ErrorMessage.Should().Be("The itinerary request is invalid.");
+        result.ErrorMessage.Should().Be("Yêu cầu lịch trình không hợp lệ.");
     }
 
     [Fact]
@@ -1121,7 +1168,7 @@ public class ItineraryGenerationServiceTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
-        result.ErrorMessage.Should().Be("A mandatory location is unavailable.");
+        result.ErrorMessage.Should().Be("Có địa điểm đã chọn hiện không dùng được.");
     }
 
     [Fact]
@@ -1142,7 +1189,7 @@ public class ItineraryGenerationServiceTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
-        result.ErrorMessage.Should().Be("A selected visit location is unavailable.");
+        result.ErrorMessage.Should().Be("Có địa điểm đã chọn hiện không dùng được.");
     }
 
     [Fact]
