@@ -184,6 +184,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             limit = RowLimit,
             hasMore = page.TotalCount > items.Length,
             requestedParticipants = plan.RequestedParticipants,
+            availabilityGuidance = "Ngày khởi hành đại diện chỉ mang tính tham khảo; luôn xác nhận lịch đang mở đăng ký trên trang chi tiết tour.",
             capacityGuidance = "Chỉ đề xuất lịch có đủ chỗ cho tổng số người lớn, trẻ em và em bé. Lịch thiếu hoặc chưa rõ chỗ trống không phải lựa chọn phù hợp cho đoàn.",
             selectionRequired = true,
             items = items.Select(item => new
@@ -220,8 +221,13 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         if (plan.MaxPrice.HasValue)
             schedules = schedules.Where(schedule => schedule.AdultPrice <= plan.MaxPrice.Value);
         // Keep the displayed evidence and the offered booking departures together within the same limit.
-        var matchingSchedules = schedules.OrderByDescending(schedule =>
-            plan.RequestedParticipants.HasValue && schedule.Bookable && schedule.RemainingSlots >= plan.RequestedParticipants.Value).ToArray();
+        var matchingSchedules = schedules
+            .OrderByDescending(schedule =>
+                plan.RequestedParticipants.HasValue && schedule.Bookable && schedule.RemainingSlots >= plan.RequestedParticipants.Value)
+            .ThenByDescending(schedule => schedule.Bookable)
+            .ToArray();
+        var openBookableSchedulesCount = matchingSchedules.Count(schedule => schedule.Bookable);
+        var closedSchedulesCount = matchingSchedules.Length - openBookableSchedulesCount;
         var hasEligibleDeparture = matchingSchedules.Any(schedule => schedule.Bookable &&
             (!plan.RequestedParticipants.HasValue || schedule.RemainingSlots >= plan.RequestedParticipants.Value));
         var displayedSchedules = matchingSchedules.Take(RowLimit).ToArray();
@@ -281,29 +287,53 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             requestedParticipants = plan.RequestedParticipants,
             hasEligibleDeparture,
             selectionRequired = true,
-            guidance = plan.RequestedParticipants.HasValue && !hasEligibleDeparture
+            guidance = openBookableSchedulesCount == 0
+                ? "Hiện không có lịch khởi hành nào đang mở đăng ký cho tour này. Không mô tả các lịch đã đóng đăng ký là còn chỗ để đặt."
+                : plan.RequestedParticipants.HasValue && !hasEligibleDeparture
                 ? "Các lịch phù hợp ngày/giá đã yêu cầu hiện không đủ chỗ hoặc chưa mở đặt cho tổng số người trong đoàn. Không đề xuất đặt lịch thiếu chỗ. Hãy chọn ngày hoặc tour khác."
                 : plan.PartySize.HasValue
                 ? "Chọn lịch khởi hành. Giá và chỗ trống sẽ được kiểm tra lại tại biểu mẫu đặt tour."
                 : "Vui lòng nhập số người lớn và chọn lịch khởi hành.",
             scheduleLimit = RowLimit,
             totalMatchingSchedules = matchingSchedules.Length,
+            openBookableSchedulesCount,
+            closedSchedulesCount,
             hasMoreSchedules = matchingSchedules.Length > RowLimit,
-            schedules = displayedSchedules.Select(schedule => new
+            schedules = displayedSchedules.Select(schedule =>
             {
-                schedule.ScheduleId,
-                schedule.StartAtUtc,
-                schedule.EndAtUtc,
-                schedule.AdultPrice,
-                schedule.ChildPrice,
-                schedule.InfantPrice,
-                schedule.RemainingSlots,
-                schedule.AvailabilityStatus,
-                schedule.Bookable,
-                eligibleForRequestedParty = schedule.Bookable && (!plan.RequestedParticipants.HasValue ||
-                    schedule.RemainingSlots >= plan.RequestedParticipants.Value),
-                startAtLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(schedule.StartAtUtc, DateTimeKind.Utc),
-                    TimeZoneInfo.FindSystemTimeZoneById(VietnamTimeZoneId)).ToString("dd/MM/yyyy HH:mm 'GMT+7'", CultureInfo.InvariantCulture),
+                var registrationClosed = !schedule.Bookable &&
+                    schedule.RegistrationDeadlineAtUtc.HasValue &&
+                    schedule.RegistrationDeadlineAtUtc.Value <= tour.AsOfUtc;
+                var bookingStatusLabel = schedule.Bookable
+                    ? "Đang mở đăng ký"
+                    : registrationClosed
+                    ? "Đã đóng đăng ký"
+                    : schedule.AvailabilityStatus == TourAvailability.SoldOut
+                    ? "Đã hết chỗ"
+                    : "Chưa mở đăng ký";
+                var registrationDeadlineLocal = schedule.RegistrationDeadlineAtUtc.HasValue
+                    ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(schedule.RegistrationDeadlineAtUtc.Value, DateTimeKind.Utc),
+                        TimeZoneInfo.FindSystemTimeZoneById(VietnamTimeZoneId)).ToString("dd/MM/yyyy HH:mm 'GMT+7'", CultureInfo.InvariantCulture)
+                    : null;
+                return new
+                {
+                    schedule.ScheduleId,
+                    schedule.StartAtUtc,
+                    schedule.EndAtUtc,
+                    schedule.AdultPrice,
+                    schedule.ChildPrice,
+                    schedule.InfantPrice,
+                    schedule.RemainingSlots,
+                    schedule.AvailabilityStatus,
+                    schedule.Bookable,
+                    registrationClosed,
+                    registrationDeadlineLocal,
+                    bookingStatusLabel,
+                    eligibleForRequestedParty = schedule.Bookable && (!plan.RequestedParticipants.HasValue ||
+                        schedule.RemainingSlots >= plan.RequestedParticipants.Value),
+                    startAtLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(schedule.StartAtUtc, DateTimeKind.Utc),
+                        TimeZoneInfo.FindSystemTimeZoneById(VietnamTimeZoneId)).ToString("dd/MM/yyyy HH:mm 'GMT+7'", CultureInfo.InvariantCulture),
+                };
             }),
         }, actions);
     }
@@ -343,9 +373,14 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             }
         }
         actions.Add(new(Navigate, "Xem các chuyến đi của tôi", "/account/trips"));
+        var hasSelectableItems = choices.Any(item => item.Actions.CanViewRefund);
         return Live(new
         {
-            selectionRequired = true,
+            selectionRequired = hasSelectableItems,
+            hasSelectableItems,
+            guidance = hasSelectableItems
+                ? "Người dùng có thể chọn một đơn đặt tour bên dưới để kiểm tra tiến độ hoàn tiền."
+                : "Hiện không có nút chọn từng đơn riêng lẻ; hãy hướng dẫn người dùng mở trang Chuyến đi của tôi bên dưới để xem chi tiết.",
             limit = RowLimit,
             hasMore = totalCandidates > items.Count || matching.Length > RowLimit,
             scope = "Trang đầu tiên của từng trạng thái chuyến đi. Danh sách lựa chọn tối đa 5 mục.",
@@ -377,14 +412,18 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         foreach (var item in items)
         {
             var id = item.ItineraryId.ToString(CultureInfo.InvariantCulture);
-            actions.Add(new(SelectContext, item.Title ?? "Xem lịch trình", Context: new(TripRecordKinds.Itinerary, id),
-                Prompt: "Xem lịch trình này"));
-            actions.Add(new(Navigate, item.Title ?? "Mở lịch trình", $"/itinerary/{id}"));
+            var label = FormatItineraryLabel(item.Title, item.ValidFrom);
+            var description = FormatItineraryDescription(item.StopCount, item.Status, item.ValidFrom,
+                IsGeneratedItineraryTitle(item.Title));
+            actions.Add(new(SelectContext, label, Context: new(TripRecordKinds.Itinerary, id),
+                Prompt: "Xem lịch trình này", Description: description));
+            actions.Add(new(Navigate, $"Mở {label}", $"/itinerary/{id}"));
         }
         actions.Add(new(Navigate, "Xem tất cả lịch trình", "/itineraries"));
         return Live(new
         {
             selectionRequired = true,
+            scope = "Danh sách lịch trình cá nhân của bạn.",
             page = page.Page,
             limit = RowLimit,
             page.TotalCount,
@@ -474,6 +513,27 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             .OrderByDescending(item => item.AverageRating)
             .Take(RowLimit).ToArray();
         var totalCount = results.Sum(r => r.Value.TotalCount);
+        var fallbackUsed = false;
+        if (items.Length == 0 && !string.IsNullOrWhiteSpace(addressKeyword) &&
+            (nameKeyword is not null || categories.Count > 0))
+        {
+            var fallback = await sender.Send(new ExplorePoisQuery
+            {
+                AddressSearch = addressKeyword,
+                Sort = ExplorePoisQuery.SortRating,
+                PageSize = RowLimit,
+            }, token);
+            if (fallback.IsSuccess && fallback.Value.Items.Count > 0)
+            {
+                items = fallback.Value.Items
+                    .Where(item => item.Id > 0)
+                    .DistinctBy(item => item.Id)
+                    .OrderByDescending(item => item.AverageRating)
+                    .Take(RowLimit).ToArray();
+                totalCount = fallback.Value.TotalCount;
+                fallbackUsed = true;
+            }
+        }
         var actions = new List<ChatAction>();
         foreach (var item in items)
             actions.Add(new(
@@ -492,6 +552,10 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             totalCount,
             limit = RowLimit,
             hasMore = totalCount > items.Length,
+            fallbackUsed,
+            fallbackNote = fallbackUsed
+                ? "Không có địa điểm khớp chính xác bộ lọc ban đầu; đang hiển thị các địa điểm nổi bật tại khu vực này."
+                : null,
             items = items.Select(item => new
             {
                 id = item.Id.ToString(CultureInfo.InvariantCulture),
@@ -639,6 +703,48 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
                 favoritedAt = item.FavoritedAtUtc,
             }),
         }, actions);
+    }
+
+    private static bool IsGeneratedItineraryTitle(string? title) =>
+        string.IsNullOrWhiteSpace(title) ||
+        title.TrimStart().StartsWith("Generated itinerary", StringComparison.OrdinalIgnoreCase);
+
+    private static string FormatItineraryLabel(string? title, DateTimeOffset? validFrom)
+    {
+        if (!IsGeneratedItineraryTitle(title))
+            return title!.Trim();
+        if (validFrom.HasValue)
+        {
+            var vnDate = TimeZoneInfo.ConvertTime(validFrom.Value,
+                TimeZoneInfo.FindSystemTimeZoneById(VietnamTimeZoneId));
+            return $"Lịch trình {vnDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}";
+        }
+        return "Lịch trình du lịch";
+    }
+
+    private static string? FormatItineraryDescription(int stopCount, string? status, DateTimeOffset? validFrom, bool isGenerated)
+    {
+        var parts = new List<string>(3);
+        if (stopCount > 0)
+            parts.Add(FormattableString.Invariant($"{stopCount} điểm"));
+        var statusLabel = status?.Trim() switch
+        {
+            "Draft" => "Nháp",
+            "Confirmed" => "Đã xác nhận",
+            "Completed" => "Hoàn thành",
+            "Cancelled" => "Đã hủy",
+            var other when !string.IsNullOrWhiteSpace(other) => other,
+            _ => null,
+        };
+        if (statusLabel is not null)
+            parts.Add(statusLabel);
+        if (!isGenerated && validFrom.HasValue)
+        {
+            var vnDate = TimeZoneInfo.ConvertTime(validFrom.Value,
+                TimeZoneInfo.FindSystemTimeZoneById(VietnamTimeZoneId));
+            parts.Add(vnDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
+        }
+        return parts.Count > 0 ? string.Join(" · ", parts) : null;
     }
 
     private static string? FormatPoiActionDescription(string? categoryName, bool isOpenNow, decimal? averageRating)
