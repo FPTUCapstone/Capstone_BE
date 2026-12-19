@@ -163,11 +163,6 @@ public static class PoiCategoryNames
             return FoodAndDrink;
         }
 
-        if (IsAccommodation(trimmed))
-        {
-            return Accommodation;
-        }
-
         if (string.Equals(trimmed, "NaturalAttraction", StringComparison.OrdinalIgnoreCase))
         {
             return NaturalAttraction;
@@ -186,7 +181,6 @@ public static class PoiCategoryNames
     {
         var canonical = NormalizeToCanonical(categoryName);
         if (canonical == FoodAndDrink) return FoodAndDrinkAliases.ToArray();
-        if (canonical == Accommodation) return AccommodationAliases.ToArray();
         return VietnameseDisplayAliases.Where(alias => alias.Value == canonical)
             .Select(alias => alias.Key)
             .Prepend(canonical)
