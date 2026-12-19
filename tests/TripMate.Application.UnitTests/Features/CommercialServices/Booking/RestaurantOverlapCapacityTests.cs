@@ -74,6 +74,34 @@ public sealed class RestaurantOverlapCapacityTests
     }
 
     [Fact]
+    public async Task Publishing_cannot_drop_seats_held_by_a_legacy_reservation_until_its_default_end()
+    {
+        var f = await SeedAsync();
+        await HoldAsync(f, Five, null, 4);
+        var handler = new CommercialServiceBookingHandler(f.Db,
+            new FakeCurrentUserService { UserId = f.Provider.Id, Role = nameof(UserRole.ServiceProvider) },
+            new FakeDateTimeProvider { UtcNow = Now }, f.Locks);
+        var reduction = await handler.Handle(new PublishCommercialServiceSlot(f.Service.Id, Six, 3), default);
+        reduction.ErrorCode.Should().Be(ProviderRequestErrors.InvalidState);
+        (await handler.Handle(new PublishCommercialServiceSlot(f.Service.Id, Seven, 0), default)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Calendar_rejects_dates_without_room_for_the_overlap_window()
+    {
+        var f = await SeedAsync();
+        var handler = new CommercialServiceBookingHandler(f.Db,
+            new FakeCurrentUserService { UserId = f.Traveler.Id, Role = nameof(UserRole.Traveler) },
+            new FakeDateTimeProvider { UtcNow = Now }, f.Locks);
+        var first = DateTimeOffset.MinValue;
+        var last = DateTimeOffset.MaxValue;
+        (await handler.Handle(new ListCommercialServiceSlots(f.Service.Id, false, first, first.AddDays(1)), default))
+            .IsFailure.Should().BeTrue();
+        (await handler.Handle(new ListCommercialServiceSlots(f.Service.Id, false, last.AddDays(-31), last), default))
+            .IsFailure.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Earlier_request_overlapping_a_later_held_reservation_is_counted_against_it()
     {
         var f = await SeedAsync();

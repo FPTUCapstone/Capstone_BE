@@ -71,6 +71,21 @@ internal static class SupportChatCorpus
             "Coupon codes must be unique. Operators can activate or deactivate their coupons. An expired " +
             "coupon requires an updated end date before activation. Eligibility and discount amounts come " +
             "from the coupon's actual configuration. " +
-            "Mã giảm giá: nhà điều hành được duyệt quản lý mã của mình, chọn tour đã xuất bản thuộc sở hữu và kiểm tra hiệu lực mã.")
+            "Mã giảm giá: nhà điều hành được duyệt quản lý mã của mình, chọn tour đã xuất bản thuộc sở hữu và kiểm tra hiệu lực mã."),
+        // TripMate core capabilities overview.
+        new(new("features-overview-v1", "Tính năng của TripMate", "/pois"),
+            "TripMate là nền tảng hỗ trợ du lịch thông minh với các tính năng chính: " +
+            "Khám phá địa điểm (/pois) để tìm kiếm, lọc và xem bản đồ các điểm tham quan, ăn uống, bãi biển và lưu trú; " +
+            "Lập lịch trình tự động (/plan) để tạo lịch trình theo thời gian và sở thích cá nhân; " +
+            "Lịch trình của tôi và Nhóm du lịch (/itineraries) để quản lý, chia sẻ lịch trình cùng nhóm; " +
+            "Khám phá và đặt tour du lịch (/tours) kèm theo dõi đơn đặt tour và tiến độ hoàn tiền tại Chuyến đi của tôi (/account/trips); " +
+            "và tùy chỉnh hồ sơ, sở thích du lịch (/account/preferences). " +
+            "TripMate features overview: explore POIs, automated itinerary planning, travel groups, tour discovery and booking, trip history and refund tracking."),
+        // Pilot destination coverage scope.
+        new(new("scope-destinations-v1", "Khu vực hỗ trợ của TripMate", "/pois"),
+            "Hiện tại TripMate đang tập trung hỗ trợ dữ liệu địa điểm, tour và lập lịch trình tại khu vực miền Trung, " +
+            "cụ thể là Đà Nẵng và Hội An. Các điểm đến khác ngoài khu vực này (như Hà Nội, TP.HCM hoặc các tỉnh thành khác) " +
+            "hiện chưa được hỗ trợ đầy đủ để lập lịch trình tự động hoặc tra cứu dữ liệu địa điểm. " +
+            "TripMate currently supports Da Nang and Hoi An in Central Vietnam; Hanoi and other cities are not yet supported for automated itinerary planning.")
     ]).Concat(SupportChatBusinessRules.Passages).ToArray();
 }

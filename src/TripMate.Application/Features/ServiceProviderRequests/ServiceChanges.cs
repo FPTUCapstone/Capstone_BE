@@ -180,7 +180,7 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
 
     private static string? Invalid(string category, TimeSpan duration) => category switch
     {
-        CommercialService.CategoryVehicle when duration < TimeSpan.FromHours(1) || duration > TimeSpan.FromDays(30) =>
+        CommercialService.CategoryVehicle when duration < TimeSpan.FromHours(1) || duration > TimeSpan.FromDays(VehicleAvailability.MaximumRentalDays) =>
             "Thời lượng thuê xe phải từ 1 giờ đến 30 ngày.",
         CommercialService.CategoryRestaurant when duration < TimeSpan.FromMinutes(30) || duration > TimeSpan.FromHours(6) =>
             "Thời lượng đặt bàn phải từ 30 phút đến 6 giờ.",

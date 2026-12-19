@@ -151,8 +151,8 @@ public sealed partial class ServiceBooking : BaseEntity
     public DateTimeOffset OutcomeAvailableAtUtc => VietnamMidnight(RequestedEndDate.AddDays(1));
     public DateTimeOffset AutoCompleteAtUtc => VietnamMidnight(RequestedEndDate.AddDays(4));
     /// <summary>
-    /// When the provider may record a no-show: a restaurant after its hold time; otherwise from the day after the
-    /// start date (unchanged rule).
+    /// When the provider may record a no-show: after the table hold, at the first hotel check-out,
+    /// or at midnight following the scheduled pickup for other bookings.
     /// </summary>
     public DateTimeOffset NoShowAvailableAtUtc => ReadUse() switch
     {
@@ -562,7 +562,7 @@ public sealed partial class ServiceBooking : BaseEntity
     public bool TryRecordOutcome(string outcome, decimal? actualAmount, long actorUserId, DateTimeOffset nowUtc)
     {
         // A restaurant service record closes through its own steps (seat, bill, no-show after the hold time).
-        if (FulfilmentJson != null && (outcome != NoShow || ReadUse() is not { Restaurant: false, Stage: "Ready" or "Delivery" }))
+        if (FulfilmentJson != null && (outcome != NoShow || ReadUse() is not { Restaurant: false, Issue: null, Stage: "Ready" or "Delivery" }))
             return false;
         if (RequestSubmittedAtUtc is null || Status != Confirmed || actorUserId <= 0
             || CommissionStatementId is not null

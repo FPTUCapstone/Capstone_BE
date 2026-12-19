@@ -67,6 +67,30 @@ public sealed class NextServiceHostTests
                 u.EmailVerifiedAtUtc = DateTimeOffset.UtcNow;
             }
             await db.SaveChangesAsync();
+            if (category == "Vehicle" && Environment.GetEnvironmentVariable("TRIPMATE_NEXT_OUTCOMES") == "1")
+            {
+                var today = ServiceBooking.VietnamDate(DateTimeOffset.UtcNow);
+                var submitted = ServiceBooking.VietnamDateAt(today.AddDays(-10), new TimeOnly(9, 0));
+                ServiceBooking Confirmed(int start, int end)
+                {
+                    var booking = ServiceBooking.CreatePendingRequest(seed.TravelerId, seed.ServiceId,
+                        ServiceBooking.VietnamDateAt(today.AddDays(start), new TimeOnly(9, 0)),
+                        ServiceBooking.VietnamDateAt(today.AddDays(end), new TimeOnly(12, 0)), 1, 600_000, submitted);
+                    booking.TryDecide(ServiceBooking.Confirmed, null, seed.ActorId, submitted).Should().BeTrue();
+                    return booking;
+                }
+
+                var upcoming = Confirmed(1, 3);
+                var ongoing = Confirmed(-5, 2);
+                var returned = Confirmed(-7, -1);
+                var handover = Confirmed(-6, -1);
+                handover.PlanUse(await db.CommercialServices.SingleAsync(s => s.Id == seed.ServiceId));
+                db.ServiceBookings.AddRange(upcoming, ongoing, returned, handover);
+                await db.SaveChangesAsync();
+                await File.WriteAllTextAsync(Path.Combine(folder, "outcomes.json"), System.Text.Json.JsonSerializer.Serialize(
+                    new { upcoming = upcoming.Id, ongoing = ongoing.Id, returned = returned.Id, handover = handover.Id }));
+            }
+
             seeds[seed.ServiceId] = seed;
             fixtures.Add(new { category, service = seed.ServiceId, poi, day = start.ToString("yyyy-MM-dd"), traveler = seed.TravelerId });
         }

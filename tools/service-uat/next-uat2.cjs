@@ -175,7 +175,7 @@ async function intruders(cat,id){
 
 const S={
  // ---------------- Restaurant ----------------
- R01:async()=>{ // + R18 (bill above estimate), R29 (special request), R17 (actual guest count)
+ R01:async()=>{ // + R18 (bill above estimate), R17 (actual guest count)
   const id=await bookSlot('Restaurant',{quantity:4,note:'Cần ghế trẻ em; dị ứng hải sản'});
   const pv=page('Restaurant','provider');await go(pv,views.provider(id));await see(pv,/Cần ghế trẻ em/,'provider-special-request');
   const t=page('Restaurant','traveler');await go(t,views.traveler(id));await see(t,/^Phiếu xác nhận dịch vụ$/,'slip');
@@ -200,6 +200,17 @@ const S={
   await check(id,{Status:'Completed',ActualAmount:600000,AmountPaid:800000,RefundAmount:200000,RefundStatus:'Pending'});
   await settleRefund('Restaurant',id,200000);
   await check(id,{RefundStatus:'Completed',RefundSettled:200000});
+ },
+ R29:async()=>{
+  const id=await bookSlot('Restaurant',{skipAccept:true,note:'Cần bàn riêng ở tầng trệt cho người dùng xe lăn'});
+  const pv=page('Restaurant','provider');await go(pv,views.provider(id));
+  await see(pv,/Cần bàn riêng ở tầng trệt/,'special-request');
+  await pv.getByRole('button',{name:'Từ chối yêu cầu'}).first().click();
+  await pv.fill('#w104-rejection-reason','Không còn bàn phù hợp ở tầng trệt');
+  await must(pv,'/decision',()=>pv.getByRole('button',{name:'Xác nhận từ chối'}).click());
+  const t=page('Restaurant','traveler');await go(t,views.traveler(id));
+  await see(t,/Không còn bàn phù hợp ở tầng trệt/,'special-request-rejected');
+  await check(id,{Status:'Rejected',AmountPaid:0});
  },
  R04:async()=>{
   const id=await bookSlot('Restaurant',{skipAccept:true});

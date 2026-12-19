@@ -1,8 +1,12 @@
-# TM-253 · Đồng bộ thời điểm ghi nhận kết quả dịch vụ
+# TM-253 · Thời điểm ghi nhận kết quả dịch vụ
 
-Phần bổ sung cho mục 4 của service-lifecycle-hardening-spec.md, UC-79/80. Giữ nguyên điều kiện nghiệp vụ trong ServiceBooking và ServiceRequestLifecycleProcessor.
+Phạm vi gồm UC-79/80 trong [TM-231](TM-231-spec.md), API yêu cầu đặt dịch vụ của nhà cung cấp, W103, W104 và tác vụ tự hoàn tất.
 
-- Với đơn không có biên bản, ghi hoàn tất từ 00h ngày sau ngày kết thúc tại Việt Nam. Chỉ khi thiếu giờ kết thúc mới dùng ngày bắt đầu. Hết ba ngày trọn vẹn thì dừng ghi tay và cho tác vụ nền tự hoàn tất. Không tính hoa hồng trong lúc dịch vụ chưa kết thúc.
-- Đơn có biên bản không tự hoàn tất. Trả sớm vẫn phải đóng biên bản qua các bước đã có. Vắng mặt là hành động riêng, chỉ áp dụng khi khách chưa nhận dịch vụ theo quy tắc hiện có. Nhà hàng có biên bản dùng luồng riêng.
-- GET /api/v1/provider/service-booking-requests và GET /api/v1/provider/service-booking-requests/{id} cung cấp mốc hoàn tất, tự hoàn tất và báo vắng mặt riêng. Danh sách có thêm loại dịch vụ và trạng thái biên bản. Không thay đổi dữ liệu lưu, lệnh POST hoặc mã lỗi. Các trường thêm vào phản hồi cũ phải tương thích.
-- W103 không đánh dấu sẵn sàng hoàn tất dựa trên ngày nhận. W104 không hiển thị nút hoàn tất khi chỉ được báo vắng. Không mở sớm nếu thiếu mốc từ máy chủ. Không thay đổi quy tắc hủy, tính tiền, giữ xe, gợi ý giờ, thời gian giữ bàn hay PR #360.
+- Với đơn đã xác nhận và chưa có biên bản, lấy ngày kết thúc tại Việt Nam từ `EndAtUtc`. Nếu thiếu giờ kết thúc, dùng `StartAtUtc`. Nhà cung cấp có thể ghi hoàn tất từ 00h ngày hôm sau. Sau ba ngày trọn vẹn, hệ thống đóng thao tác thủ công và có thể tự hoàn tất một lần.
+- Ví dụ trả xe ngày 21/11, thao tác mở lúc 00h ngày 22/11 và đóng lúc 00h ngày 25/11. Trong kỳ thuê, đơn vẫn giữ trạng thái xác nhận và chưa phát sinh hoa hồng.
+- Đơn có biên bản hoàn tất theo các bước giao nhận thực tế. Cả thao tác hoàn tất thủ công dành cho đơn cũ và tác vụ tự hoàn tất đều bỏ qua các đơn này.
+- Khách chưa nhận dịch vụ có thể bị ghi nhận vắng từ 00h sau ngày dự kiến nhận. Riêng phòng có biên bản, chờ đến giờ trả phòng 12h sau đêm đầu tiên để khách có thể đến muộn. Giữ giới hạn trạng thái của biên bản. Hoa hồng khi khách vắng bằng 0.
+- Riêng nhà hàng có biên bản, thời điểm được báo vắng là giờ hẹn cộng thời gian giữ bàn đã lưu khi đặt. Dùng thao tác báo vắng của biên bản nhà hàng. Khi khách đã báo chưa được phục vụ, chờ Staff xử lý trước khi cho phép ghi vắng mặt.
+- API danh sách và chi tiết trả cùng `outcomeAvailableAtUtc`, `autoCompleteAtUtc`, `noShowAvailableAtUtc`, `useStage` và `serviceCategory`. W103 và W104 kiểm tra mốc của từng thao tác. Nếu thiếu mốc hoàn tất, giao diện giữ thao tác này ở trạng thái khóa.
+
+Xem [hướng dẫn kiểm thử trên trình duyệt](../tools/service-uat/README.md). Thay đổi này không cần migration và không sửa lại đơn đã đóng trước khi phát hành.

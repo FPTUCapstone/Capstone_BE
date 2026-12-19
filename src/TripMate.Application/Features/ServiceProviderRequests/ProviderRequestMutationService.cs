@@ -75,7 +75,7 @@ public sealed class ProviderRequestMutationService(IApplicationDbContext db,
                 }
                 var accepting = operationType == ServiceProviderRequestOperation.Decision
                     && targetStatus == ServiceBooking.Confirmed;
-                if (booking.SubmitKey.HasValue && accepting)
+                if (accepting && (booking.SubmitKey.HasValue || booking.Service.ServiceCategory == CommercialService.CategoryVehicle))
                 {
                     if (booking.StartAtUtc <= now)
                         return Failure(ProviderRequestErrors.InvalidState, "MSG71: This time has insufficient availability.");

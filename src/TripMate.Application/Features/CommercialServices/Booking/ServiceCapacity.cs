@@ -32,7 +32,7 @@ public static class ServiceCapacity
     public static readonly DateTimeOffset ServiceWideLockInstant = DateTimeOffset.UnixEpoch;
 
     internal readonly record struct Slot(DateTimeOffset At, int Quantity);
-    internal readonly record struct Hold(DateTimeOffset Start, DateTimeOffset End, int Quantity);
+    internal readonly record struct Hold(DateTimeOffset Start, DateTimeOffset End, int Quantity, int? PickupLimit = null);
 
     /// <summary>
     /// The smallest free capacity over <c>[start, until)</c>. The slot in force at an instant is the latest slot at or
@@ -48,8 +48,16 @@ public static class ServiceCapacity
         {
             var inForce = ordered.LastOrDefault(slot => slot.At <= point);
             var limit = inForce != default ? inForce.Quantity : ordered.FirstOrDefault(slot => slot.At >= start).Quantity;
-            var used = held.Where(item => item.Start <= point && item.End > point).Sum(item => item.Quantity);
-            remaining = Math.Min(remaining, limit - used);
+            // An increase at a later slot cannot expand a fleet already promised at a lower pickup limit.
+            long used = 0;
+            foreach (var item in held)
+            {
+                if (item.Start > point || item.End <= point) continue;
+                used += item.Quantity;
+                if (item.PickupLimit is int pickupLimit) limit = Math.Min(limit, pickupLimit);
+            }
+            remaining = Math.Min(remaining, (int)Math.Max(int.MinValue, limit - used));
+            if (remaining < 0) break;
         }
         return remaining;
     }
@@ -68,6 +76,12 @@ public static class ServiceCapacity
             return ServiceCapacityResult.NoSlot;
         if (slots.Count == 0) return ServiceCapacityResult.NoSlot;
         var held = await HeldAsync(db, service, startsAt, until, excludeBookingId, token);
+        if (service.ServiceCategory == CommercialService.CategoryVehicle)
+        {
+            // Include the requested pickup limits, without subtracting its units a second time.
+            held.AddRange(VehicleAvailability.Segments(days, until, 0));
+            await VehicleAvailability.ApplyPickupLimitsAsync(db, service.Id, held, slots, startsAt, token);
+        }
         return Remaining(slots, held, startsAt, until) >= quantity ? ServiceCapacityResult.Fits : ServiceCapacityResult.Full;
     }
 
@@ -93,6 +107,12 @@ public static class ServiceCapacity
                 && (booking.EndAtUtc != null ? booking.EndAtUtc > start : booking.StartAtUtc >= earliestOpenEnded))
             .Select(booking => new { booking.StartAtUtc, booking.EndAtUtc, booking.Quantity })
             .ToListAsync(token);
+        if (service.ServiceCategory == CommercialService.CategoryVehicle)
+            return rows.SelectMany(row => VehicleAvailability.Segments(
+                    CommercialServiceBookingHandler.OccupiedDays(service, row.StartAtUtc, row.EndAtUtc),
+                    row.EndAtUtc ?? row.StartAtUtc.AddTicks(1), row.Quantity))
+                .Where(hold => hold.Start < until && hold.End > start).ToList();
+
         return rows.Select(row => new Hold(row.StartAtUtc,
                 ServiceBooking.OccupiedUntil(row.StartAtUtc, row.EndAtUtc, service.ServiceCategory), row.Quantity))
             .Where(hold => hold.End > start).ToList();

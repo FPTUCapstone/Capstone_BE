@@ -25,6 +25,17 @@ public class StayServiceUseTests
     }
 
     [Fact]
+    public void Legacy_no_show_cannot_override_an_open_report_of_a_missing_room()
+    {
+        var booking = Stay();
+        booking.ApplyUse("traveler", Traveler, CheckIn.AddHours(1), "unserved", "Lễ tân báo hết phòng", 0)
+            .Should().BeTrue();
+        booking.TryRecordOutcome(ServiceBooking.NoShow, null, Provider, booking.NoShowAvailableAtUtc).Should().BeFalse();
+        booking.Status.Should().Be(ServiceBooking.Confirmed);
+        booking.NeedsReview.Should().BeTrue();
+    }
+
+    [Fact]
     public void Room_can_be_handed_over_early_on_the_arrival_date_only()
     {
         var booking = Stay();

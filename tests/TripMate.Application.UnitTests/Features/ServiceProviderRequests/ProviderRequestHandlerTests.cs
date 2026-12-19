@@ -42,6 +42,10 @@ public sealed class ProviderRequestHandlerTests
             json.GetProperty("useStage").GetString().Should().Be("Ready");
             json.GetProperty("serviceCategory").GetString().Should().Be(CommercialService.CategoryHotel);
         }
+
+        var firstCheckout = DateTimeOffset.Parse("2026-11-16T12:00:00+07:00");
+        stay.TryRecordOutcome(ServiceBooking.NoShow, null, 30, firstCheckout.AddTicks(-1)).Should().BeFalse();
+        stay.TryRecordOutcome(ServiceBooking.NoShow, null, 30, firstCheckout).Should().BeTrue();
     }
 
     [Fact]

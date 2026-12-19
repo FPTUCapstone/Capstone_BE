@@ -21,6 +21,55 @@ public sealed class ProviderRequestAcceptTests
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-12-03T04:00:00Z");
     private static readonly DateTimeOffset Day1 = DateTimeOffset.Parse("2026-12-10T01:00:00Z");
 
+    [Theory]
+    [InlineData(0, 8, 6, 10, false)]
+    [InlineData(6, 10, 0, 8, false)]
+    [InlineData(6, 10, 0, 6, true)]
+    [InlineData(20, 23, 14, 22, false)]
+    [InlineData(30, 34, 0, 32, false)]
+    public async Task Vehicle_accept_checks_the_entire_rental(int a, int b, int c, int d, bool fits)
+    {
+        await using var fixture = await Fixture.Create();
+        fixture.AddSlots(Day1.AddHours(a), 1);
+        fixture.AddSlots(Day1.AddHours(c), 1);
+        if (d - c > 24) fixture.AddSlots(Day1.AddHours(c + 24), 1);
+        var first = await fixture.AddRequestAsync(11, Day1.AddHours(a), Day1.AddHours(b));
+        var second = await fixture.AddRequestAsync(10, Day1.AddHours(c), Day1.AddHours(d));
+        (await fixture.AcceptAsync(first)).IsSuccess.Should().BeTrue();
+
+        var result = await fixture.AcceptAsync(second);
+        result.IsSuccess.Should().Be(fits);
+        if (!fits) (await fixture.StatusAsync(second)).Should().Be(ServiceBooking.PendingConfirmation);
+    }
+
+    [Fact]
+    public async Task Legacy_vehicle_request_without_submission_key_cannot_bypass_a_hold()
+    {
+        await using var fixture = await Fixture.Create();
+        fixture.AddSlots(Day1, 1);
+        fixture.AddSlots(Day1.AddHours(6), 1);
+        var late = await fixture.AddRequestAsync(11, Day1.AddHours(6), Day1.AddHours(10));
+        (await fixture.AcceptAsync(late)).IsSuccess.Should().BeTrue();
+        var early = await fixture.AddRequestAsync(10, Day1, Day1.AddHours(8), legacy: true);
+
+        (await fixture.AcceptAsync(early)).ErrorCode.Should().Be(ProviderRequestErrors.InvalidState);
+    }
+
+    [Fact]
+    public async Task Vehicle_accept_counts_peak_instead_of_sum_of_disjoint_holds()
+    {
+        await using var fixture = await Fixture.Create();
+        fixture.AddSlots(Day1, 2);
+        fixture.AddSlots(Day1.AddHours(4), 2);
+        foreach (var offset in new[] { 0, 4 })
+        {
+            var id = await fixture.AddRequestAsync(11, Day1.AddHours(offset), Day1.AddHours(offset + 4));
+            (await fixture.AcceptAsync(id)).IsSuccess.Should().BeTrue();
+        }
+        var spanning = await fixture.AddRequestAsync(10, Day1, Day1.AddHours(8));
+        (await fixture.AcceptAsync(spanning)).IsSuccess.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Pay_at_venue_request_is_confirmed_on_accept()
     {
@@ -196,14 +245,14 @@ public sealed class ProviderRequestAcceptTests
         }
 
         public async Task<long> AddRequestAsync(long travelerId, DateTimeOffset startsAt, DateTimeOffset? endsAt,
-            long? serviceId = null)
+            long? serviceId = null, bool legacy = false)
         {
             var service = await Database.CommercialServices.AsNoTracking().SingleAsync(item => item.Id == (serviceId ?? Vehicle.Id));
             var units = endsAt is DateTimeOffset end && service.PriceUnit == CommercialService.PriceUnitPerDay
                 ? Math.Max(1, (int)Math.Ceiling((end - startsAt).TotalHours / 24.0)) : 1;
             var booking = ServiceBooking.CreatePendingRequest(travelerId, service.Id, startsAt, endsAt, 1,
                 service.PriceAmount * units, Now, paymentPolicy: service.PaymentPolicy, depositPercent: service.DepositPercent);
-            booking.SetSubmission(Guid.NewGuid(), new string('a', 64), "Traveler", "0905123456", "t@example.test");
+            if (!legacy) booking.SetSubmission(Guid.NewGuid(), new string('a', 64), "Traveler", "0905123456", "t@example.test");
             typeof(ServiceBooking).GetProperty(nameof(ServiceBooking.RowVersion))!.SetValue(booking, new byte[8]);
             Database.ServiceBookings.Add(booking);
             await Database.SaveChangesAsync();
