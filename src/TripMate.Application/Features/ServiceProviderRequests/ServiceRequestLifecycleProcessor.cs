@@ -15,13 +15,14 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
         var now = clock.UtcNow;
         var responseCutoff = now.AddHours(-24);
         var today = DateOnly.FromDateTime(now.ToOffset(ServiceBooking.VietnamOffset).DateTime);
-        // Three full Vietnam dates following the requested date must have elapsed.
+        // Three full Vietnam dates following the final service date must have elapsed.
         var serviceCutoff = new DateTimeOffset(today.AddDays(-3).ToDateTime(TimeOnly.MinValue),
             ServiceBooking.VietnamOffset).ToUniversalTime();
         var candidates = await db.ServiceBookings.AsNoTracking()
             .Where(booking => booking.RequestSubmittedAtUtc != null
                 && ((booking.Status == ServiceBooking.PendingConfirmation && booking.RequestSubmittedAtUtc <= responseCutoff)
-                    || (booking.Status == ServiceBooking.Confirmed && booking.FulfilmentJson == null && booking.StartAtUtc < serviceCutoff)
+                    || (booking.Status == ServiceBooking.Confirmed && booking.FulfilmentJson == null
+                        && (booking.EndAtUtc ?? booking.StartAtUtc) < serviceCutoff)
                     // TM-231 plan C7: an accepted prepaid request that was not paid by its deadline.
                     || (booking.Status == ServiceBooking.AwaitingPayment && booking.PaymentDeadlineUtc <= now)))
             .OrderBy(booking => booking.Id).Select(booking => booking.Id).Take(100).ToListAsync(token);
