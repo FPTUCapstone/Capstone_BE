@@ -116,6 +116,11 @@ public sealed class SendSupportChatMessageHandler(
 
             var plan = await planner.PlanAsync(request.Message.Trim(), request.History ?? [], request.Context, token);
             if (!new ChatQueryPlanValidator().Validate(plan).IsValid) return Unavailable();
+            if (plan.Intent == ChatIntents.OffTopic)
+                return Result.Success(new SupportChatResponse(
+                    "Xin lỗi, mình chỉ có thể hỗ trợ các câu hỏi liên quan đến du lịch và các tính năng của TripMate. Bạn có cần tìm tour, địa điểm tham quan hay hỗ trợ đặt chỗ không?",
+                    [], request.Context));
+
             if (plan.Intent != ChatIntents.General)
             {
                 var live = await liveData.ReadAsync(plan, userId, currentUser.Role!, request.Context, token);

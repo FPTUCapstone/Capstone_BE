@@ -2,6 +2,7 @@ using System.Numerics;
 
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Application.Features.Scheduling.Csp.Objectives;
 
 namespace TripMate.Application.Features.Scheduling.Create;
 
@@ -85,6 +86,50 @@ internal static class OvertimeDraft
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// QA 2026-12-18 (BUG-08): a draft can be late only because a place opens late (a night market), with empty hours
+    /// before it. When the traveler would wait an hour or more for an opening, the day is planned once more with the
+    /// suggested places, inside the time the draft already takes: the traveler is never back later.
+    /// </summary>
+    public static async Task<GeneratedItineraryPlan> FillWaitsAsync(
+        Outcome draft,
+        GenerationInput input,
+        WeightedRequestInputs? weighted,
+        IRouteDurationProvider routing,
+        SchedulingGenerationOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (LongestWaitMinutes(draft.Plan, input) < SpareTimeFill.MinSpareMinutes)
+        {
+            return draft.Plan;
+        }
+
+        var filled = await new ItineraryGenerationService(routing, options).GenerateAsync(
+            input with
+            {
+                AvailableMinutes = draft.Plan.TotalDurationMinutes,
+                MandatoryPoiIds = input.MandatoryPoiIds.Except(draft.UnplacedPoiIds).ToArray(),
+                Candidates = input.Candidates.Where(candidate => !draft.UnplacedPoiIds.Contains(candidate.Id)).ToArray(),
+            },
+            weighted,
+            cancellationToken);
+        return filled.IsSuccess ? filled.Value : draft.Plan;
+    }
+
+    /// <summary>The longest time between reaching a stop and starting it, buffer included.</summary>
+    private static int LongestWaitMinutes(GeneratedItineraryPlan plan, GenerationInput input)
+    {
+        var longest = 0d;
+        var readyAt = input.StartAtUtc.AddMinutes(plan.InitialLeg?.DurationMinutes ?? 0);
+        foreach (var item in plan.Items.OrderBy(item => item.SequenceNo))
+        {
+            longest = Math.Max(longest, (item.PlannedArrivalUtc - readyAt).TotalMinutes);
+            readyAt = item.PlannedDepartureUtc.AddMinutes(item.TravelDurationToNextMinutes ?? 0);
+        }
+
+        return (int)longest;
     }
 
     /// <summary>

@@ -192,6 +192,7 @@ public sealed class CreateTripCommandHandlerTests
         var result = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
 
         result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationRateLimited);
+        result.ErrorMessage.Should().Be("Bạn tạo lịch trình quá nhanh. Vui lòng chờ vài giây rồi thử lại.");
         (await harness.DbContext.Trips.CountAsync()).Should().Be(0);
         harness.Routing.PointCounts.Should().BeEmpty();
     }

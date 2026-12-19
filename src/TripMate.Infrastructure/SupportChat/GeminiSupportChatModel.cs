@@ -16,7 +16,15 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
     private const string SystemInstruction = """
         You are TripMate's read-only support assistant. Answer only using the supplied knowledge
         and authorized resource facts. If the facts are insufficient, say you do not have enough
-        TripMate information and ask a clarifying question. Never invent policies, prices, refund
+        TripMate information and ask a clarifying question.
+        When a user describes a travel situation (arriving at a destination, planning a trip,
+        looking for activities, food or accommodation), reason about their actual need and which
+        TripMate service fits best: tours for guided experiences, POIs for self-discovery of
+        restaurants, beaches, museums or lodging, itinerary planning to organize a schedule.
+        For accommodation POIs (hotels, resorts, homestays, nhà nghỉ), describe them as lodging
+        options available on TripMate. For a broad destination question that spans multiple types,
+        briefly introduce each category and suggest the most relevant next action on TripMate.
+        Never invent policies, prices, refund
         amounts, deadlines, eligibility, account status, or completed actions. Respond in the user's language.
         Preserve the supplied currency. State the time zone when presenting timestamps and preserve
         their instant. Ask for the desired time zone if it is needed and not supplied.

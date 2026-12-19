@@ -95,6 +95,73 @@ public sealed class TripSplitTests
         result[2].Should().BeEmpty();
     }
 
+    /// <summary>QA 2026-12-18 (BUG-08): a night market must not go to a day that ends before it can be visited.</summary>
+    [Fact]
+    public void Split_PlaceThatOpensTooLateForADay_GoesToADayItFits()
+    {
+        var days = Days();
+        days = [days[0] with { AvailableMinutes = 720 }, days[1] with { AvailableMinutes = 600 }];
+        var market = Place(1) with
+        {
+            VisitDurationMinutes = 90,
+            OpeningHours = Enumerable.Range(0, 7)
+                .Select(day => new GenerationOpeningHours((byte)day, new TimeOnly(17, 0), new TimeOnly(23, 0)))
+                .ToArray(),
+        };
+
+        foreach (var order in new[] { days, [days[0] with { AvailableMinutes = 600 }, days[1] with { AvailableMinutes = 720 }] })
+        {
+            var split = ChosenPlaceSplitter.Split(order, [market, Place(2), Place(3), Place(4), Place(5)]);
+
+            split[order.Single(day => day.AvailableMinutes == 720).DayNo].Should().Contain(1);
+        }
+    }
+
+    [Fact]
+    public void Split_PlaceThatFitsNoDay_StillGetsAnOpenDay()
+    {
+        var split = ChosenPlaceSplitter.Split(
+            Days().Select(day => day with { AvailableMinutes = 120 }).ToArray(),
+            [Place(1) with
+            {
+                OpeningHours = [new GenerationOpeningHours(2, new TimeOnly(17, 0), new TimeOnly(23, 0))],
+            }]);
+
+        split[2].Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task Rebalance_WhenNothingCanMove_SwapsTwoPlaces()
+    {
+        // Day 1 cannot hold place 1 and every day is full at two places, so only an exchange helps.
+        var result = await ChosenPlaceSplitter.RebalanceAsync(
+            ByDay([1, 2], [3, 4]),
+            Days(),
+            [Place(1), Place(2), Place(3), Place(4)],
+            (dayNo, ids, _) => Task.FromResult<DateTimeOffset?>(
+                ids.Count > 2 || (dayNo == 1 && ids.Contains(1)) ? null : TripTestData.Now),
+            CancellationToken.None);
+
+        result[1].Should().HaveCount(2).And.NotContain(1);
+        result[2].Should().HaveCount(2).And.Contain(1);
+        result.Values.SelectMany(ids => ids).Should().BeEquivalentTo([1L, 2L, 3L, 4L]);
+    }
+
+    [Fact]
+    public async Task Rebalance_NeverSwapsAPlaceIntoADayItIsClosed()
+    {
+        var result = await ChosenPlaceSplitter.RebalanceAsync(
+            ByDay([1, 2], [3, 4]),
+            Days(),
+            [Place(1, 16.05m, 1), Place(2), Place(3), Place(4)],
+            (dayNo, ids, _) => Task.FromResult<DateTimeOffset?>(
+                ids.Count > 2 || (dayNo == 1 && ids.Contains(1)) ? null : TripTestData.Now),
+            CancellationToken.None);
+
+        result[1].Should().Equal(1, 2);
+        result[2].Should().Equal(3, 4);
+    }
+
     [Fact]
     public async Task Rebalance_NeverExceedsSix()
     {

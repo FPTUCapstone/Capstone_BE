@@ -180,6 +180,16 @@ lunch break:
 - `recommendationReason` is `"Nghỉ ăn trưa"`. The solver's internal code is `Lunch break`, translated before the plan is
   saved or returned, like the other rest items (`Điểm nghỉ gợi ý`, `Nghỉ tự do`).
 - A food-and-drink visit that touches 11:00 to 14:00 counts as the traveler's own lunch.
+- When a free rest that is due would push the next visit past the lunch hour, the lunch break takes the place of that rest.
+
+Free and suggested rests are also only between two visits: no rest follows the last one.
+
+## Buffer of a leg
+
+Every leg, the first and the last included, has spare minutes after the drive: `0` when both points are the same place,
+at most `5` under one kilometre, otherwise the configured buffer (`CSP.BufferTimeMinutes`). Creating, editing and
+regenerating use the same value. No field carries it: a client shows it as next arrival − departure − travel minutes
+(that gap also holds a wait for opening time, if any).
 
 The field that holds the kind has a different name per response (same values, `Visit` and `Rest`):
 

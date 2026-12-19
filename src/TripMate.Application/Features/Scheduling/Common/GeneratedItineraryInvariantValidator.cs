@@ -172,9 +172,9 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                 var candidateIndex = candidateMatrixIndices[candidate.Id];
                 locationIndices[i] = candidateIndex;
 
-                var legTravel = matrix.GetMinutes(previousIndex, candidateIndex);
-                var minArrival = currentTime.AddMinutes(legTravel + _options.TransitionBufferMinutes);
-                continuousMinutes += legTravel + _options.TransitionBufferMinutes;
+                var travelMinutes = evaluator.MinutesWithBuffer(matrix, previousIndex, candidateIndex);
+                var minArrival = currentTime.AddMinutes(travelMinutes);
+                continuousMinutes += travelMinutes;
                 var expectedArrival = ItineraryScheduleEvaluator.AlignToOpeningHours(
                     minArrival,
                     candidate,
@@ -220,22 +220,15 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                 var nextVisitCandidate = nextVisitItem?.PointOfInterestId is { } lunchNextPoiId
                     ? candidateMap[lunchNextPoiId]
                     : null;
+                var minutesToNext = nextVisitCandidate is null
+                    ? 0
+                    : evaluator.MinutesWithBuffer(matrix, previousIndex, candidateMatrixIndices[nextVisitCandidate.Id]);
+                var restIsDue = evaluator.RestIsDueBefore(
+                    nextVisitCandidate, input, continuousMinutes, restCount, currentTime, minutesToNext);
                 lunchDueAt = lunchDone
                     ? null
-                    : evaluator.LunchStartAfterVisit(
-                        input,
-                        currentTime,
-                        nextVisitCandidate,
-                        nextVisitCandidate is null ? 0 : matrix.GetMinutes(previousIndex, candidateMatrixIndices[nextVisitCandidate.Id]));
-                restRequired = lunchDueAt is null && ItineraryScheduleEvaluator.NeedsRest(input, continuousMinutes, restCount);
-                if (restRequired && i + 1 < itemsList.Count
-                    && itemsList[i + 1].Kind == ItineraryItemKind.Visit
-                    && itemsList[i + 1].PointOfInterestId is { } nextPoiIdForDining
-                    && evaluator.CanDeferRestToDining(candidateMap[nextPoiIdForDining], currentTime,
-                        matrix.GetMinutes(previousIndex, candidateMatrixIndices[nextPoiIdForDining]), input))
-                {
-                    restRequired = false;
-                }
+                    : evaluator.LunchStartAfterVisit(input, currentTime, nextVisitCandidate, minutesToNext, restIsDue);
+                restRequired = lunchDueAt is null && restIsDue;
             }
             else if (item.Kind == ItineraryItemKind.Rest)
             {
@@ -302,8 +295,7 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                         throw new InvalidOperationException("Invariant violation: rest POI metadata mismatch.");
                     }
 
-                    var restLegTravel = matrix.GetMinutes(previousIndex, restIndex);
-                    var minRestArrival = currentTime.AddMinutes(restLegTravel + _options.TransitionBufferMinutes);
+                    var minRestArrival = currentTime.AddMinutes(evaluator.MinutesWithBuffer(matrix, previousIndex, restIndex));
 
                     if (item.PlannedArrivalUtc != minRestArrival)
                     {
@@ -365,7 +357,8 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
 
         // Final leg back to requested End point
         var finalLeg = matrix.GetMinutes(previousIndex, matrix.PointCount - 1);
-        var expectedEndTime = currentTime.AddMinutes(finalLeg + _options.FinalReturnBufferMinutes);
+        var expectedEndTime = currentTime.AddMinutes(
+            finalLeg + matrix.BufferMinutes(previousIndex, matrix.PointCount - 1, _options.FinalReturnBufferMinutes));
 
         if (plan.EndAtUtc != expectedEndTime)
         {

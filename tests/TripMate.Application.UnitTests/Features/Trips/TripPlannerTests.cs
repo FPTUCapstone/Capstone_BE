@@ -223,6 +223,48 @@ public sealed class TripPlannerTests
             .Should().Equal(brief);
     }
 
+    /// <summary>
+    /// QA 2026-12-18 (BUG-08): a day late only because its place opens at 17:00 had seven empty hours before it. They are
+    /// filled with suggestions, and the traveler is not back any later.
+    /// </summary>
+    [Fact]
+    public async Task OvertimeDraftWaitingForAPlaceToOpen_FillsTheWait_WithoutEndingLater()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var market = await SeedLateMarketAsync(dbContext);
+        await SeedAsync(dbContext, 12);
+        var hours = new TripDayHours(new TimeOnly(8, 0), new TimeOnly(18, 0));
+        var command = TripTestData.Command() with { Days = [hours, hours], MandatoryPoiIds = [market] };
+
+        var result = await Planner(dbContext, new TripTestData.RecordingRouting())
+            .PlanAsync(command, KeepLease, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var day = result.Value.Days.Single(item => item.ChosenIds.Contains(market)).Plan;
+        var visits = day.Items.Where(item => item.Kind == ItineraryItemKind.Visit).ToArray();
+        visits.Should().HaveCountGreaterThan(1);
+        day.EndAtUtc.Should().BeAfter(result.Value.Days[0].Frame.StartAtUtc.AddMinutes(600), "the market alone ends after 18:00");
+        // Opens 17:00, 90 minutes, 10 minutes of road and the 15-minute return buffer: 18:55 local, as without suggestions.
+        day.EndAtUtc.TimeOfDay.Should().BeLessThanOrEqualTo(new TimeSpan(11, 55, 0));
+        visits.Single(item => item.PointOfInterestId == market).IsMandatory.Should().BeTrue();
+    }
+
+    private static async Task<long> SeedLateMarketAsync(TestDbContext dbContext)
+    {
+        var category = PoiCategory.Create("Shopping", null);
+        var market = PointOfInterest.Create(
+            category, "Chợ đêm", 16.05m, 108.21m, 1, TripTestData.Now, averageVisitDurationMinutes: 90);
+        market.ConfigurePlanningMetadata(0m, "https://example.com/poi", TripTestData.Now);
+        foreach (var day in Enumerable.Range(0, 7))
+        {
+            market.AddOpeningHour(PoiOpeningHour.Create((byte)day, new TimeOnly(17, 0), new TimeOnly(23, 0), false));
+        }
+
+        dbContext.PointsOfInterest.Add(market);
+        await dbContext.SaveChangesAsync();
+        return market.Id;
+    }
+
     [Fact]
     public async Task ChosenPlaceClosedAllDays_IsOnNoDay()
     {
@@ -250,6 +292,7 @@ public sealed class TripPlannerTests
 
         result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
         result.ErrorMetadata!["dayNo"].Should().Be(2);
+        result.ErrorMessage.Should().Be("Ngày 2: Không có địa điểm nào dùng được cho ngày này.");
     }
 
     [Theory]
@@ -283,6 +326,19 @@ public sealed class TripPlannerTests
             .PlanAsync(command, KeepLease, CancellationToken.None);
 
         result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        result.ErrorMessage.Should().Be("Các địa điểm đã chọn vượt quá ngân sách của chuyến đi.");
+    }
+
+    [Fact]
+    public async Task NoPlaceInTheArea_AndNoneChosen_FailsInVietnamese()
+    {
+        await using var dbContext = TestDbContext.Create();
+
+        var result = await Planner(dbContext, new TripTestData.RecordingRouting())
+            .PlanAsync(TripTestData.Command(), KeepLease, CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        result.ErrorMessage.Should().Be("Không tìm thấy địa điểm phù hợp trong khu vực đã chọn.");
     }
 
     [Fact]

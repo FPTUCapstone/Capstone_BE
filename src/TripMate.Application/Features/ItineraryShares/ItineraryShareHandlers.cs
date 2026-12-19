@@ -8,6 +8,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.ChatGroups;
 using TripMate.Application.Features.DirectChat;
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.TravelGroups.Chat;
 using TripMate.Application.Features.TravelGroups.Chat.SendGroupMessage;
 using TripMate.Domain.Entities;
@@ -68,7 +69,7 @@ public sealed class ItineraryShareHandlers(IApplicationDbContext db, IDateTimePr
                     // Project only the owner header and the public POI/timeline whitelist. No entity
                     // serialization and no booking, payment, customer, cost or note joins.
                     var header = await db.Itineraries.Where(i => i.Id == r.ItineraryId && i.TravelerUserId == r.ActorId)
-                        .Select(i => new { i.Title, i.Version }).SingleOrDefaultAsync(token);
+                        .Select(i => new { i.Title, i.Version, i.ValidFromUtc }).SingleOrDefaultAsync(token);
                     if (header is null) return Missing<ItineraryShareSent>();
                     var items = await db.ItineraryItems.Where(i => i.ItineraryId == r.ItineraryId)
                         .OrderBy(i => i.SequenceNo).ThenBy(i => i.Id)
@@ -104,7 +105,8 @@ public sealed class ItineraryShareHandlers(IApplicationDbContext db, IDateTimePr
                             break;
                     }
                     var snapshot = new ItineraryShare(shareId, r.ActorId, r.ClientRequestId, r.ItineraryId,
-                        r.ConversationKind!, r.ConversationId, messageId, header.Title ?? ItineraryShare.DefaultTitle,
+                        r.ConversationKind!, r.ConversationId, messageId,
+                        ItineraryTitle.ForDisplay(header.Title, header.ValidFromUtc) ?? ItineraryShare.DefaultTitle,
                         sharedAt, header.Version, JsonSerializer.Serialize(items, SnapshotJson));
                     db.ItineraryShares.Add(snapshot);
                     await db.SaveChangesAsync(token);
@@ -149,7 +151,12 @@ public sealed class ItineraryShareHandlers(IApplicationDbContext db, IDateTimePr
                 _ => false
             };
             if (!inHistory) return Missing<ItineraryShareDto>();
-            return Result.Success(new ItineraryShareDto(snapshot.ShareId, snapshot.Title, snapshot.SharedAtUtc,
-                snapshot.ItineraryVersion, JsonSerializer.Deserialize<ItineraryShareItemDto[]>(snapshot.ItemsJson, SnapshotJson)!));
+            var items = JsonSerializer.Deserialize<ItineraryShareItemDto[]>(snapshot.ItemsJson, SnapshotJson)!;
+            // A share saved before titles were localised still holds "Generated itinerary - …": show it in Vietnamese,
+            // dated by the first stop (the snapshot has no other date).
+            var title = ItineraryTitle.ForDisplay(snapshot.Title, items.Min(item => item.ArrivalUtc))
+                ?? ItineraryShare.DefaultTitle;
+            return Result.Success(new ItineraryShareDto(snapshot.ShareId, title, snapshot.SharedAtUtc,
+                snapshot.ItineraryVersion, items));
         }, ct);
 }

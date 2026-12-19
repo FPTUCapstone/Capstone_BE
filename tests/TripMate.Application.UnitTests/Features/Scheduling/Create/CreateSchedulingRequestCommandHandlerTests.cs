@@ -906,7 +906,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(SchedulingErrorCodes.RoutingProviderUnavailable);
-        result.ErrorMessage.Should().Be("The routing service is temporarily unavailable. Please try again.");
+        result.ErrorMessage.Should().Be("Dịch vụ chỉ đường đang tạm thời không khả dụng. Vui lòng thử lại sau.");
         dbContext.SaveChangesAsyncCallCount.Should().Be(savesBeforeHandle + 2);
         var releasedRequest = await dbContext.SchedulingRequests.SingleAsync();
         releasedRequest.Status.Should().Be(SchedulingRequestStatus.Pending);
@@ -1544,7 +1544,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
 
         await AssertInfeasibleReplayAsync(handler, command, dbContext);
         (await dbContext.SchedulingRequests.SingleAsync()).FailureMessage
-            .Should().Be("A mandatory location is unavailable.");
+            .Should().Be("Có địa điểm đã chọn hiện không dùng được.");
     }
 
     [Fact]
@@ -1555,6 +1555,9 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         var command = CreateCommand(Guid.NewGuid());
 
         await AssertInfeasibleReplayAsync(handler, command, dbContext);
+
+        (await dbContext.SchedulingRequests.SingleAsync()).FailureMessage
+            .Should().Be("Không tìm thấy địa điểm phù hợp trong khu vực đã chọn.");
     }
 
     [Fact]
@@ -2933,6 +2936,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationRateLimited);
+        result.ErrorMessage.Should().Be("Bạn tạo lịch trình quá nhanh. Vui lòng chờ vài giây rồi thử lại.");
         rankingProvider.CallCount.Should().Be(0);
         routeProvider.CallCount.Should().Be(0);
         (await dbContext.SchedulingRequests.CountAsync()).Should().Be(0);

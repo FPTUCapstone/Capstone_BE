@@ -339,8 +339,8 @@ public sealed class PlanFeasibilityAnalyzerTests
         var result = await new PlanFeasibilityAnalyzer(new Roads(5), options, DayBefore)
             .AnalyzeAsync(Trip(270, Poi(1, 120), Poi(2, 120)), CancellationToken.None);
 
-        // 25 + 120 + 25 + 120 + 30 (rest) + 20 = 340.
-        result.RequiredMinutes.Should().Be(345);
+        // 25 + 120 + 25 + 120 + 25; no rest after the last visit.
+        result.RequiredMinutes.Should().Be(315);
         result.Options.Should().Contain(option => option.Kind == PlanOptionKind.EndLater);
     }
 

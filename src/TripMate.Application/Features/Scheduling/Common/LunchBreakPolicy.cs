@@ -41,11 +41,14 @@ public static class LunchBreakPolicy
     /// Called after each visit: the time the lunch break starts if it must come now, otherwise null.
     /// <paramref name="readyAtUtc"/> is when the visit ends; <paramref name="nextVisitDepartureUtc"/> is when the next
     /// visit would end if the traveler went straight to it; when there is none the result is always null.
+    /// <paramref name="restMinutes"/> is the free rest that is due before that visit, already counted in its end: lunch may
+    /// replace it, so the traveler may also wait that much longer for the lunch window to open.
     /// </summary>
     public static DateTimeOffset? StartAt(
         GenerationInput input,
         DateTimeOffset readyAtUtc,
-        DateTimeOffset? nextVisitDepartureUtc)
+        DateTimeOffset? nextVisitDepartureUtc,
+        int restMinutes = 0)
     {
         if (!Applies(input))
         {
@@ -74,7 +77,7 @@ public static class LunchBreakPolicy
 
         var windowOpensUtc = LocalToUtc(startDate + WindowOpens, input.TimeZone);
         var start = readyAtUtc > windowOpensUtc ? readyAtUtc : windowOpensUtc;
-        return start - readyAtUtc > TimeSpan.FromMinutes(MaxWaitMinutes) ? null : start;
+        return start - readyAtUtc > TimeSpan.FromMinutes(MaxWaitMinutes + restMinutes) ? null : start;
     }
 
     /// <summary>A food and drink visit that touches 11:00 to 14:00 is the traveler's own lunch.</summary>

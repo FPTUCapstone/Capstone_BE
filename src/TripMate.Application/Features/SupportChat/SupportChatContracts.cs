@@ -54,11 +54,12 @@ public static class ChatIntents
     public const string PoiDetail = "poiDetail";
     public const string RecommendedPois = "recommendedPois";
     public const string FavoritePois = "favoritePois";
+    public const string OffTopic = "offTopic";
     public static readonly string[] Navigation = [OpenPlanner, BrowsePois, AccountProfile,
         TravelPreferences, AccountSecurity];
     public static readonly string[] All = [General, SearchTours, TourDetail, PrepareBooking,
         MyBookings, MyItineraries, Refund, Itinerary, SearchPois, PoiDetail, RecommendedPois,
-        FavoritePois, .. Navigation];
+        FavoritePois, OffTopic, .. Navigation];
 }
 
 public sealed record ChatQueryPlan(string Intent, string? Search = null, string? Destination = null,
