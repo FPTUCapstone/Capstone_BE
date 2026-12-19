@@ -77,7 +77,7 @@
     ]
   ],
   "BestTravelMinutes": 130,
-  "BestFinish": 595,
+  "BestFinish": 565,
   "NodesExpanded": 200000,
   "PrunedByConstraints": 11987,
   "PrunedByForwardChecking": 0,

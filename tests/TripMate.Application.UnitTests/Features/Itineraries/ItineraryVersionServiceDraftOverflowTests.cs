@@ -1,5 +1,6 @@
 using FluentAssertions;
 
+using TripMate.Application.Features.Admin.SystemConfigs.Common;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.UnitTests.TestUtilities;
@@ -301,6 +302,47 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
         Visit(result.Value, added.Id).AddedByFill.Should().BeTrue();
         Visit(result.Value, museum.Id).AddedByFill.Should().BeFalse();
+    }
+
+    /// <summary>QA 2026-12-18: an over-time draft could never be regenerated (422), although creating one works.</summary>
+    [Fact]
+    public async Task CreateRegeneratedVersion_OfAnOverTimeDraft_GivesAnOverTimeDraft()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var market = await AddPoiAsync(
+            dbContext, "Shopping", "Night Market", visitMinutes: 90, openFrom: new TimeOnly(17, 0), openUntil: new TimeOnly(23, 0));
+        _ = await AddPoiAsync(dbContext, "Nature", "Riverside Park", 16.0480m, 108.2070m);
+        // Starts at 09:00 local and should be back at 18:00; the market opens at 17:00, so it ends at 18:30.
+        var request = await AddRequestAsync(dbContext, availableMinutes: 540, mandatoryPoiIdsJson: $"[{market.Id}]");
+        var original = await AddItineraryAsync(dbContext, request, (market.Id, 90, false));
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
+            .CreateRegeneratedVersionAsync(original, request, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Visit(result.Value, market.Id).IsMandatory.Should().BeTrue();
+        result.Value.ValidToUtc.Should().Be(request.StartAtUtc.AddMinutes(580));
+        result.Value.Items.Count(item => item.Kind == ItineraryItemKind.Visit).Should().Be(2);
+    }
+
+    /// <summary>
+    /// QA 2026-12-18: creating uses the buffer an admin set, editing used the one of the configuration file, so changing
+    /// one stay moved every other stop.
+    /// </summary>
+    [Fact]
+    public async Task CreateAdjustedVersion_UsesTheBufferTheAdminSet()
+    {
+        await using var dbContext = TestDbContext.Create();
+        dbContext.SystemConfigs.Add(new SystemConfig(AlgorithmParameterDefinitions.BufferTimeMinutesKey, "20", null, null, Now));
+        var museum = await AddPoiAsync(dbContext, "Culture", "Cham Museum");
+        var request = await AddRequestAsync(dbContext, availableMinutes: 480);
+        var original = await AddItineraryAsync(dbContext, request, (museum.Id, 60, false));
+
+        var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider(), NoBufferOptions)
+            .CreateAdjustedVersionAsync(original, request, [new ItineraryStop(museum.Id)], CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Visit(result.Value, museum.Id).PlannedArrivalUtc.Should().Be(request.StartAtUtc.AddMinutes(30));
     }
 
     [Fact]
@@ -756,7 +798,8 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         decimal latitude = StartLatitude,
         decimal longitude = StartLongitude,
         int visitMinutes = 60,
-        TimeOnly? openUntil = null)
+        TimeOnly? openUntil = null,
+        TimeOnly? openFrom = null)
     {
         var poi = PointOfInterest.Create(
             PoiCategory.Create(categoryName, null),
@@ -770,7 +813,7 @@ public sealed class ItineraryVersionServiceDraftOverflowTests
         // Both trip days: Monday (a 06:00 start in UTC) and Tuesday.
         foreach (byte day in new byte[] { 1, 2 })
         {
-            poi.AddOpeningHour(PoiOpeningHour.Create(day, new TimeOnly(5, 0), openUntil ?? new TimeOnly(20, 0), false));
+            poi.AddOpeningHour(PoiOpeningHour.Create(day, openFrom ?? new TimeOnly(5, 0), openUntil ?? new TimeOnly(20, 0), false));
         }
 
         dbContext.PointsOfInterest.Add(poi);

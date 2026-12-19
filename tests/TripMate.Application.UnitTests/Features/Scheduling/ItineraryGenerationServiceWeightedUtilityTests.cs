@@ -50,7 +50,7 @@ public class ItineraryGenerationServiceWeightedUtilityTests
         var candidatesList = new List<GenerationCandidate>
         {
             CreateCandidate(1, "Museum", "Culture", 0.80m, visitDurationMinutes: includeRestPoi ? 120 : 60),
-            CreateCandidate(2, "Nature Park", "Nature", 0.60m, visitDurationMinutes: 60)
+            CreateCandidate(2, "Nature Park", "Nature", 0.60m, visitDurationMinutes: includeRestPoi ? 120 : 60)
         };
 
         if (includeRestPoi)

@@ -13,6 +13,28 @@ internal static class TripGeography
     public static bool IsOpenOn(GenerationCandidate place, DateOnly date) =>
         place.OpeningHours.Any(hours => hours.DayOfWeek == (byte)date.DayOfWeek);
 
+    /// <summary>
+    /// True when the place can be visited inside the day's hours: it is open that weekday and a whole visit fits between
+    /// the later of both openings and the earlier of both ends. Roads are not counted, so it is only a first sieve.
+    /// </summary>
+    public static bool FitsDay(GenerationCandidate place, TripDayFrame day) =>
+        place.OpeningHours.Any(hours =>
+        {
+            if (hours.DayOfWeek != (byte)day.Date.DayOfWeek)
+            {
+                return false;
+            }
+
+            var dayEnd = day.StartTime.ToTimeSpan() + TimeSpan.FromMinutes(day.AvailableMinutes);
+            var from = Max(hours.OpenTime.ToTimeSpan(), day.StartTime.ToTimeSpan());
+            var to = Min(hours.CloseTime.ToTimeSpan(), dayEnd);
+            return to - from >= TimeSpan.FromMinutes(place.VisitDurationMinutes);
+        });
+
+    private static TimeSpan Max(TimeSpan first, TimeSpan second) => first > second ? first : second;
+
+    private static TimeSpan Min(TimeSpan first, TimeSpan second) => first < second ? first : second;
+
     public static RoutePoint Centre(IReadOnlyCollection<RoutePoint> points) =>
         new(points.Average(point => point.Latitude), points.Average(point => point.Longitude));
 

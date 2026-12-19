@@ -124,6 +124,16 @@ public sealed class GetItineraryDetailQueryHandlerTests
     }
 
     [Fact]
+    public void ToResponse_KeepsTheStoredGeneratedTitle_ForTheClientsToRecognise()
+    {
+        var itinerary = Itinerary.CreateManual(1, "Generated itinerary - 24 Nov 2026", Itinerary.ActiveStatus, StartAtUtc);
+
+        var response = GetItineraryDetailQueryHandler.ToResponse(itinerary, true, 1);
+
+        response.Title.Should().Be("Generated itinerary - 24 Nov 2026");
+    }
+
+    [Fact]
     public async Task ToResponse_WithEndPoi_UsesItsLocationAndAddress()
     {
         await using var dbContext = TestDbContext.Create();

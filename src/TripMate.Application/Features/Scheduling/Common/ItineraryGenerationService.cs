@@ -97,13 +97,13 @@ public sealed class ItineraryGenerationService(
     {
         if (HasInvalidRequestConstraints(input))
         {
-            return Infeasible("The itinerary request is invalid.");
+            return Infeasible(SchedulingMessages.InvalidRequest);
         }
 
         if (!TryBuildCandidateMap(input.Candidates, out var candidatesById)
             || input.MandatoryPoiIds.Any(id => !candidatesById.ContainsKey(id)))
         {
-            return Infeasible("A mandatory location is unavailable.");
+            return Infeasible(SchedulingMessages.ChosenPlaceUnavailable);
         }
 
         var mandatoryCandidates = input.MandatoryPoiIds
@@ -112,7 +112,7 @@ public sealed class ItineraryGenerationService(
         if (input.BudgetVnd.HasValue && mandatoryCandidates.Any(candidate =>
                 candidate.EstimatedVisitCost is null))
         {
-            return Infeasible("A mandatory location has an unknown estimated cost.");
+            return Infeasible(SchedulingMessages.ChosenPlaceWithoutCost);
         }
 
         var routePoints = new List<RoutePoint> { input.Start };
@@ -176,7 +176,7 @@ public sealed class ItineraryGenerationService(
                     RecordOutcome(solverMode, SchedulingSolverOutcomes.CspTimeLimitWithoutPlan, cspStatistics, objectiveMode);
                     return Result.Failure<GeneratedItineraryPlan>(
                         SchedulingErrorCodes.GenerationTimedOut,
-                        "The itinerary could not be generated in time. Please try again.");
+                        SchedulingMessages.GenerationTimedOut);
                 }
 
                 if (heuristic is not null && ReferenceEquals(fallback, heuristic.Schedule))
@@ -219,7 +219,7 @@ public sealed class ItineraryGenerationService(
                 RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, !attempt.RetriesWhenNoFit);
                 return Infeasible(csp.ProvedInfeasible
                     ? DescribeCspInfeasibility(csp, candidatesById)
-                    : "The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
+                    : SchedulingMessages.ChosenPlacesDoNotFit);
             }
         }
         else if (solverMode == SchedulingSolverMode.MiniRouting)
@@ -248,7 +248,7 @@ public sealed class ItineraryGenerationService(
         {
             attempt.SolverFoundNoFit = true;
             RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, !attempt.RetriesWhenNoFit);
-            return Infeasible("The mandatory locations cannot fit within the selected time, hours, budget, and end point.");
+            return Infeasible(SchedulingMessages.ChosenPlacesDoNotFit);
         }
 
         OnOptimizationCompleted?.Invoke(optimizationResult);
@@ -322,24 +322,24 @@ public sealed class ItineraryGenerationService(
     {
         if (HasInvalidRequestConstraints(input))
         {
-            return Infeasible("The itinerary request is invalid.");
+            return Infeasible(SchedulingMessages.InvalidRequest);
         }
 
         if (orderedVisitPoiIds.Count == 0
             || orderedVisitPoiIds.Distinct().Count() != orderedVisitPoiIds.Count)
         {
-            return Infeasible("At least one distinct visit location is required.");
+            return Infeasible(SchedulingMessages.NoDistinctVisit);
         }
 
         if (!TryBuildCandidateMap(input.Candidates, out var candidates)
             || orderedVisitPoiIds.Any(id => !candidates.ContainsKey(id)))
         {
-            return Infeasible("A selected visit location is unavailable.");
+            return Infeasible(SchedulingMessages.ChosenPlaceUnavailable);
         }
 
         if (input.MandatoryPoiIds.Any(id => !orderedVisitPoiIds.Contains(id)))
         {
-            return Infeasible("Mandatory locations cannot be removed from an itinerary.");
+            return Infeasible(SchedulingMessages.ChosenPlaceCannotBeRemoved);
         }
 
         var matrixCandidates = input.Candidates.ToArray();
@@ -373,7 +373,7 @@ public sealed class ItineraryGenerationService(
 
         if (schedule is null)
         {
-            return Infeasible("The selected visit order cannot fit within the selected constraints.");
+            return Infeasible(SchedulingMessages.VisitOrderDoesNotFit);
         }
 
         _validator.Validate(input, matrix, matrixCandidates, schedule.Plan);
@@ -479,15 +479,14 @@ public sealed class ItineraryGenerationService(
         CspResult result,
         IReadOnlyDictionary<long, GenerationCandidate> candidatesById)
     {
-        const string baseMessage = "The mandatory locations cannot fit within the selected time, hours, budget, and end point.";
         var names = result.ConflictingMandatoryPoiIds
             .Where(candidatesById.ContainsKey)
             .Select(id => candidatesById[id].Name)
             .ToArray();
 
         return names.Length == 0
-            ? baseMessage
-            : $"{baseMessage} Most conflicting: {string.Join(", ", names)}.";
+            ? SchedulingMessages.ChosenPlacesDoNotFit
+            : $"{SchedulingMessages.ChosenPlacesDoNotFit} Vướng nhất: {string.Join(", ", names)}.";
     }
 
     /// <summary>
@@ -516,7 +515,7 @@ public sealed class ItineraryGenerationService(
         var endIndex = candidates.Length + 1;
         if (!matrix.IsReachable(0, endIndex))
         {
-            failure = "The end point cannot be reached by road from the starting point.";
+            failure = "Không có đường bộ từ điểm xuất phát tới điểm kết thúc.";
             return false;
         }
 
@@ -555,7 +554,7 @@ public sealed class ItineraryGenerationService(
             .ToArray();
         if (unreachableRequired.Length > 0)
         {
-            failure = $"No road route reaches {string.Join(", ", unreachableRequired)}. Choose another place.";
+            failure = $"Không có đường bộ tới {string.Join(", ", unreachableRequired)}. Vui lòng chọn địa điểm khác.";
             return false;
         }
 

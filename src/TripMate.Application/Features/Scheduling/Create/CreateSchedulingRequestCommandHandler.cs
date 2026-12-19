@@ -53,10 +53,10 @@ public sealed class CreateSchedulingRequestCommandHandler(
 {
     /// <summary>What traveler-facing failures say; the preview answers with the same words and codes.</summary>
     internal const string UnavailableEndPoiMessage = "The selected ending location is unavailable.";
-    internal const string UnavailableMandatoryPoiMessage = "A mandatory location is unavailable.";
+    internal const string UnavailableMandatoryPoiMessage = SchedulingMessages.ChosenPlaceUnavailable;
     internal const string UnsupportedPublicTransitMessage =
         "Public transit routing is not available yet. Choose walking, motorbike, or car.";
-    internal const string RoutingUnavailableMessage = "The routing service is temporarily unavailable. Please try again.";
+    internal const string RoutingUnavailableMessage = SchedulingMessages.RoutingUnavailable;
 
     private readonly SchedulingGenerationOptions _generationOptions =
         generationOptions ?? new SchedulingGenerationOptions();
@@ -176,7 +176,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
 
                     return Result.Failure<SchedulingResponseDto>(
                         rateLimit.ErrorCode!,
-                        "Too many itinerary generation requests. Please try again later.",
+                        SchedulingMessages.GenerationRateLimited,
                         new Dictionary<string, object?>
                         {
                             ["retryAfterSeconds"] = rateLimit.RetryAfterSeconds,
@@ -516,7 +516,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 snapshot.Hash,
                 preferenceTokens,
                 explanationMetadata,
-                "No selectable locations were found in the selected area.");
+                SchedulingMessages.NoSelectableLocation);
         }
 
         if (canonical.TransportMode == TransportMode.PublicTransit
@@ -676,7 +676,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 snapshot.Hash,
                 preferenceTokens,
                 explanationMetadata,
-                plan.ErrorMessage ?? "The selected constraints cannot produce an itinerary.",
+                plan.ErrorMessage ?? SchedulingMessages.ConstraintsCannotProduceItinerary,
                 ranking,
                 plan.ErrorCode == SchedulingErrorCodes.GenerationTimedOut
                     ? SchedulingErrorCodes.GenerationTimedOut
@@ -1228,7 +1228,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
         {
             return Result.Failure<SchedulingResponseDto>(
                 previousRequest.FailureCode ?? SchedulingErrorCodes.ConstraintsInfeasible,
-                previousRequest.FailureMessage ?? "The selected constraints cannot produce an itinerary.");
+                previousRequest.FailureMessage ?? SchedulingMessages.ConstraintsCannotProduceItinerary);
         }
 
         var itinerary = await dbContext.Itineraries

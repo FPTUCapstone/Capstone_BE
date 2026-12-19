@@ -97,8 +97,11 @@ public sealed class ExplorePoisQueryHandler(
 
         if (!string.IsNullOrWhiteSpace(request.CategorySearch))
         {
-            var canonical = PoiCategoryNames.NormalizeToCanonical(request.CategorySearch.Trim());
-            var accepted = PoiCategoryNames.GetAcceptedNames(canonical)
+            var categorySearch = request.CategorySearch.Trim();
+            string[] acceptedNames = PoiCategoryNames.IsAccommodation(categorySearch)
+                ? PoiCategoryNames.AccommodationAliases
+                : PoiCategoryNames.GetAcceptedNames(PoiCategoryNames.NormalizeToCanonical(categorySearch));
+            var accepted = acceptedNames
                 .Select(n => PoiCatalogCache.NormalizeSearch(n))
                 .Where(n => n.Length > 0)
                 .ToHashSet(StringComparer.Ordinal);

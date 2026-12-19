@@ -303,13 +303,16 @@ public sealed class CreateTripCommandHandler(
             DayMetadata(trip.FailureMessage!));
     }
 
-    /// <summary>A day failure is stored as "Day n: ..."; its number goes back into the metadata.</summary>
+    /// <summary>
+    /// A day failure is stored as "Ngày n: ..." ("Day n: ..." before 2026-12-18); its number goes back into the metadata.
+    /// </summary>
     private static Dictionary<string, object?>? DayMetadata(string message)
     {
         var colon = message.IndexOf(':', StringComparison.Ordinal);
-        return message.StartsWith("Day ", StringComparison.Ordinal)
-            && colon > 4
-            && int.TryParse(message.AsSpan(4, colon - 4), NumberStyles.None, CultureInfo.InvariantCulture, out var day)
+        var space = message.IndexOf(' ', StringComparison.Ordinal);
+        return (message.StartsWith("Ngày ", StringComparison.Ordinal) || message.StartsWith("Day ", StringComparison.Ordinal))
+            && colon > space
+            && int.TryParse(message.AsSpan(space + 1, colon - space - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var day)
                 ? new Dictionary<string, object?> { ["dayNo"] = day }
                 : null;
     }
@@ -365,7 +368,7 @@ public sealed class CreateTripCommandHandler(
                 "Itinerary generation is temporarily unavailable. Please try again.")
             : Result.Failure<TripResponse>(
                 decision.ErrorCode!,
-                "Too many itinerary generation requests. Please try again later.",
+                SchedulingMessages.GenerationRateLimited,
                 new Dictionary<string, object?> { ["retryAfterSeconds"] = decision.RetryAfterSeconds });
     }
 

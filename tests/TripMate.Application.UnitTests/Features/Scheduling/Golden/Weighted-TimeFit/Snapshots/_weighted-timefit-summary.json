@@ -964,7 +964,7 @@
       "Source": "GroupE_Tie",
       "Feasible": true,
       "SearchCompleted": false,
-      "NodesExpanded": 130000,
+      "NodesExpanded": 190000,
       "BestModelObjective": 31143,
       "BestEvaluatedObjective": 31785,
       "BestHasTimeFitFactorNotOne": true,

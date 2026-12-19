@@ -281,6 +281,9 @@ public sealed class ItineraryVersionServiceTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be(ItineraryErrorCodes.NoAlternative);
+        result.ErrorMessage.Should().Be(
+            "Không còn địa điểm nào khác phù hợp với thời gian, khu vực và ngân sách của chuyến đi. "
+            + "Lịch trình hiện tại đã là phương án tốt nhất.");
         dbContext.ChangeTracker.Entries<Itinerary>()
             .Should().NotContain(entry => entry.State == EntityState.Added);
     }
@@ -413,16 +416,12 @@ public sealed class ItineraryVersionServiceTests
         var result = await new ItineraryVersionService(dbContext, new FixedRouteDurationProvider())
             .CreateRegeneratedVersionAsync(original, request, CancellationToken.None);
 
-        result.IsSuccess.Should().Be(allowShorterVisits);
-        if (allowShorterVisits)
-        {
-            var item = result.Value.Items.Single(entry => entry.PointOfInterestId == chosen.Id);
-            (item.PlannedDepartureUtc!.Value - item.PlannedArrivalUtc!.Value).TotalMinutes.Should().Be(435);
-        }
-        else
-        {
-            result.ErrorCode.Should().Be(ItineraryErrorCodes.ConstraintsInfeasible);
-        }
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var item = result.Value.Items.Single(entry => entry.PointOfInterestId == chosen.Id);
+        (item.PlannedDepartureUtc!.Value - item.PlannedArrivalUtc!.Value).TotalMinutes
+            .Should().Be(allowShorterVisits ? 435 : 480);
+        // Without the permission the place keeps its time and the draft is late, as when it was created (QA 2026-12-18).
+        (result.Value.ValidToUtc > request.StartAtUtc.AddMinutes(request.AvailableMinutes)).Should().Be(!allowShorterVisits);
     }
 
     /// <summary>ADR-002 (G2): a version saved from the traveler's own order is not presented as a solver result.</summary>

@@ -20,6 +20,7 @@ public static class PoiCategoryNames
     public const string Shopping = "Shopping";
     public const string ThemePark = "Theme park";
     public const string WaterPark = "Water park";
+    public const string Accommodation = "Accommodation";
 
     public const string AdventureGroup = "Adventure";
     public const string CulturalGroup = "Culture & Museum";
@@ -109,10 +110,13 @@ public static class PoiCategoryNames
     public static bool IsFoodAndDrink(string? categoryName) =>
         MatchesAnyAlias(categoryName, FoodAndDrinkAliases);
 
+    public static bool IsAccommodation(string? categoryName) =>
+        MatchesAnyAlias(categoryName, AccommodationAliases);
+
     /// <summary>Recognizes commercial POI categories (food &amp; drink, accommodation, vehicle rental).</summary>
     public static bool IsCommercialCategory(string? categoryName) =>
         IsFoodAndDrink(categoryName)
-        || MatchesAnyAlias(categoryName, AccommodationAliases)
+        || IsAccommodation(categoryName)
         || MatchesAnyAlias(categoryName, VehicleRentalAliases);
 
     private static bool MatchesAnyAlias(string? categoryName, string[] aliases)

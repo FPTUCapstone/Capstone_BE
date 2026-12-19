@@ -17,8 +17,9 @@ public sealed class RestStopSelectionTests
     private const long MuseumId = 12;
     private const long CaveId = 28;
     private const long CafeId = 31;
+    private const long SecondMuseumId = 13;
 
-    private static readonly DateTimeOffset StartAtUtc = new(2026, 11, 10, 1, 0, 0, TimeSpan.Zero); // Tuesday 08:00 +07
+    private static readonly DateTimeOffset StartAtUtc = new(2026, 11, 10, 6, 0, 0, TimeSpan.Zero); // Tuesday 13:00 +07, after lunch
 
     [Theory]
     [InlineData("Food & Drink", true)]
@@ -62,8 +63,8 @@ public sealed class RestStopSelectionTests
     [Fact]
     public async Task Generate_UsesFreeRest_WhenTheOnlyCafeIsMoreThanTenMinutesOffTheRoute()
     {
-        // museum → cafe 15 + cafe → end 15 versus museum → end 5: a 25-minute detour.
-        var plan = await GenerateAsync(SchedulingSolverMode.Heuristic, [Museum(), Cafe()], Matrix(museumToRest: 15, restToEnd: 15));
+        // museum → cafe 15 + cafe → next museum 15 versus museum → next museum 5: a 25-minute detour.
+        var plan = await GenerateAsync(SchedulingSolverMode.Heuristic, [Museum(), Cafe()], Matrix(museumToRest: 15, restToNext: 15));
 
         plan.Items.Should().NotContain(item => item.PointOfInterestId == CafeId);
         plan.Items.Should().Contain(item =>
@@ -73,8 +74,8 @@ public sealed class RestStopSelectionTests
     [Fact]
     public async Task Generate_RestsAtTheCafe_WhenItIsAtMostTenMinutesOffTheRoute()
     {
-        // museum → cafe 5 + cafe → end 8 versus museum → end 5: an 8-minute detour.
-        var plan = await GenerateAsync(SchedulingSolverMode.Heuristic, [Museum(), Cafe()], Matrix(museumToRest: 5, restToEnd: 8));
+        // museum → cafe 5 + cafe → next museum 8 versus museum → next museum 5: an 8-minute detour.
+        var plan = await GenerateAsync(SchedulingSolverMode.Heuristic, [Museum(), Cafe()], Matrix(museumToRest: 5, restToNext: 8));
 
         plan.Items.Should().Contain(item =>
             item.Kind == ItineraryItemKind.Rest && item.PointOfInterestId == CafeId && item.RecommendationReason == "Suggested rest stop");
@@ -91,12 +92,13 @@ public sealed class RestStopSelectionTests
             TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh"),
             new RoutePoint(16.0544m, 108.2022m),
             new RoutePoint(16.0600m, 108.2300m),
-            300,
+            600,
             TransportMode.Motorbike,
             RestPreference.Auto,
             500_000m,
-            candidates,
-            [MuseumId]);
+            // A rest is only planned when something comes after it (QA 2026-12-18).
+            [.. candidates, Candidate(SecondMuseumId, "Next museum", "Museum", 150, hasShelter: true, effectiveDesirability: 0.5m)],
+            [MuseumId, SecondMuseumId]);
 
         var result = await new ItineraryGenerationService(new FixedRouteDurationProvider(matrix), options)
             .GenerateAsync(input, CancellationToken.None);
@@ -105,16 +107,17 @@ public sealed class RestStopSelectionTests
         return result.Value;
     }
 
-    /// <summary>Points: start, museum, rest-or-cave, end. Everything is close: the cave is a 5-minute hop.</summary>
-    private static RouteDurationMatrix NearMatrix() => Matrix(museumToRest: 5, restToEnd: 5);
+    /// <summary>Points: start, museum, rest-or-cave, next museum, end. Everything is close: the cave is a 5-minute hop.</summary>
+    private static RouteDurationMatrix NearMatrix() => Matrix(museumToRest: 5, restToNext: 5);
 
-    private static RouteDurationMatrix Matrix(int museumToRest, int restToEnd) =>
+    private static RouteDurationMatrix Matrix(int museumToRest, int restToNext) =>
         RouteDurationMatrix.Create(new int[,]
         {
-            { 0, 10, 10, 10 },
-            { 10, 0, museumToRest, 5 },
-            { 10, museumToRest, 0, restToEnd },
-            { 10, 5, restToEnd, 0 },
+            { 0, 10, 10, 10, 10 },
+            { 10, 0, museumToRest, 5, 10 },
+            { 10, museumToRest, 0, restToNext, 10 },
+            { 10, 5, restToNext, 0, 10 },
+            { 10, 10, 10, 10, 0 },
         });
 
     private static GenerationCandidate Museum() =>
@@ -139,7 +142,7 @@ public sealed class RestStopSelectionTests
             new RoutePoint(16m + (id / 10_000m), 108m + (id / 10_000m)),
             visitMinutes,
             0m,
-            [new GenerationOpeningHours(2, new TimeOnly(7, 0), new TimeOnly(20, 0))],
+            [new GenerationOpeningHours(2, new TimeOnly(7, 0), new TimeOnly(23, 0))],
             TripMateBaseScore: effectiveDesirability,
             EffectiveDesirabilityScore: effectiveDesirability,
             CategoryName: category,

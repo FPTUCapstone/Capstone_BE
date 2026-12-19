@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -152,6 +153,7 @@ public sealed class ListMyItinerariesQueryHandler(
 
         IReadOnlyDictionary<long, IReadOnlyList<string>> previewLookup =
             new Dictionary<long, IReadOnlyList<string>>();
+        var planFacts = new Dictionary<long, PlanFacts>();
         var finishedIds = new HashSet<long>();
         if (summaries.Count > 0)
         {
@@ -168,6 +170,16 @@ public sealed class ListMyItinerariesQueryHandler(
                 .Select(session => session.ItineraryId)
                 .ToListAsync(cancellationToken))
                 .ToHashSet();
+            planFacts = await dbContext.Itineraries
+                .AsNoTracking()
+                .Where(itinerary => itineraryIds.Contains(itinerary.Id))
+                .Select(itinerary => new PlanFacts(
+                    itinerary.Id,
+                    itinerary.Items.Sum(item => item.EstimatedCost ?? 0m),
+                    itinerary.SchedulingRequest != null ? itinerary.SchedulingRequest.StartAtUtc : null,
+                    itinerary.SchedulingRequest != null ? itinerary.SchedulingRequest.AvailableMinutes : 0,
+                    itinerary.ValidToUtc))
+                .ToDictionaryAsync(facts => facts.ItineraryId, cancellationToken);
             var stopRows = await dbContext.ItineraryItems
                 .AsNoTracking()
                 .Where(item => itineraryIds.Contains(item.ItineraryId)
@@ -204,6 +216,8 @@ public sealed class ListMyItinerariesQueryHandler(
                     PreviewStopNames = previewLookup.TryGetValue(summary.ItineraryId, out var names)
                         ? names
                         : [],
+                    TotalEstimatedCost = planFacts.GetValueOrDefault(summary.ItineraryId)?.EstimatedCost,
+                    LateMinutes = planFacts.GetValueOrDefault(summary.ItineraryId)?.LateMinutes,
                 };
                 return row.TripId is { } tripId && trips.TryGetValue(tripId, out var trip)
                     ? row with
@@ -212,6 +226,8 @@ public sealed class ListMyItinerariesQueryHandler(
                         ValidFrom = trip.ValidFrom,
                         ValidTo = trip.ValidTo,
                         StopCount = trip.StopCount,
+                        TotalEstimatedCost = trip.EstimatedCost,
+                        LateMinutes = trip.LateMinutes,
                     }
                     : row;
             })
@@ -246,7 +262,10 @@ public sealed class ListMyItinerariesQueryHandler(
                 itinerary.Status,
                 itinerary.ValidFromUtc,
                 itinerary.ValidToUtc,
-                itinerary.Items.Count(item => item.Kind == ItineraryItemKind.Visit)))
+                itinerary.Items.Count(item => item.Kind == ItineraryItemKind.Visit),
+                itinerary.Items.Sum(item => item.EstimatedCost ?? 0m),
+                itinerary.SchedulingRequest.StartAtUtc,
+                itinerary.SchedulingRequest.AvailableMinutes))
             .ToListAsync(cancellationToken);
         if (days.Count == 0)
         {
@@ -291,7 +310,10 @@ public sealed class ListMyItinerariesQueryHandler(
                         status,
                         ordered.Min(day => day.ValidFrom),
                         ordered.Max(day => day.ValidTo),
-                        ordered.Sum(day => day.StopCount));
+                        ordered.Sum(day => day.StopCount),
+                        ordered.Sum(day => day.EstimatedCost),
+                        ordered.Max(day => ItineraryOverflowDto.LateMinutesOf(
+                            day.ValidTo, day.StartAt.AddMinutes(day.AvailableMinutes))));
                 });
     }
 
@@ -332,12 +354,30 @@ public sealed class ListMyItinerariesQueryHandler(
         string Status,
         DateTimeOffset? ValidFrom,
         DateTimeOffset? ValidTo,
-        int StopCount);
+        int StopCount,
+        decimal EstimatedCost,
+        DateTimeOffset StartAt,
+        int AvailableMinutes);
+
+    /// <summary>What the plan of a single itinerary costs and when it should have ended.</summary>
+    private sealed record PlanFacts(
+        long ItineraryId,
+        decimal EstimatedCost,
+        DateTimeOffset? StartAt,
+        int AvailableMinutes,
+        DateTimeOffset? ValidTo)
+    {
+        public int? LateMinutes => StartAt is { } start
+            ? ItineraryOverflowDto.LateMinutesOf(ValidTo, start.AddMinutes(AvailableMinutes))
+            : null;
+    }
 
     private sealed record GroupedTrip(
         long[] HiddenItineraryIds,
         string Status,
         DateTimeOffset? ValidFrom,
         DateTimeOffset? ValidTo,
-        int StopCount);
+        int StopCount,
+        decimal EstimatedCost,
+        int LateMinutes);
 }
