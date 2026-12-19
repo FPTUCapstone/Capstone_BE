@@ -57,6 +57,8 @@ public sealed class ListMyItinerariesQueryHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         var generatedSummary = result.Value.Items.Single(item => item.ItineraryId == generated.Id);
+        // The list keeps the stored title: Web and Mobile recognise it and build a route title from it.
+        generatedSummary.Title.Should().Be("Generated itinerary - 24 Nov 2026");
         generatedSummary.CreatedAt.Should().Be(request.RequestedAtUtc);
         generatedSummary.TransportMode.Should().Be(TransportMode.Car);
         generatedSummary.StopCount.Should().Be(4);
