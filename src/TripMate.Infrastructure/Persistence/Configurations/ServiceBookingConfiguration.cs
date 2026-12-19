@@ -65,11 +65,16 @@ public sealed class ServiceBookingConfiguration : IEntityTypeConfiguration<Servi
         builder.Property(booking => booking.RefundReference).HasColumnName("refund_reference").HasMaxLength(100);
         builder.Property(booking => booking.RefundedAtUtc).HasColumnName("refunded_at").AsUtcDateTime2();
         builder.Property(booking => booking.OfferId).HasColumnName("offer_id");
+        builder.Ignore(booking => booking.SuggestedStartAtUtc);
+        builder.Ignore(booking => booking.NetPrepaid);
+        builder.Ignore(booking => booking.SuggestionValidUntilUtc);
         builder.Ignore(booking => booking.RequiresOnlinePayment);
         builder.Ignore(booking => booking.RequestedDate);
         builder.Ignore(booking => booking.ResponseDeadlineUtc);
         builder.Ignore(booking => booking.OutcomeAvailableAtUtc);
         builder.Ignore(booking => booking.AutoCompleteAtUtc);
+        builder.Ignore(booking => booking.RequestedEndDate);
+        builder.Ignore(booking => booking.NoShowAvailableAtUtc);
         builder.HasOne<User>().WithMany().HasForeignKey(booking => booking.RespondedByUserId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne<User>().WithMany().HasForeignKey(booking => booking.OutcomeByUserId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne<Itinerary>().WithMany().HasForeignKey(booking => booking.ItineraryId).OnDelete(DeleteBehavior.NoAction);

@@ -207,6 +207,12 @@ public sealed partial class StayInquiryHandler
                     return Result.Failure<CommercialServiceSubmission>(CommercialServiceErrorCodes.ChannelNotReady,
                         "Cơ sở chưa sẵn sàng nhận thanh toán trực tuyến. Vui lòng liên hệ cơ sở.");
 
+                // H06/H07: an accepted offer must still fit every night of the stay for its room count.
+                if (await ServiceCapacity.CheckStayAsync(db, requestLock, service,
+                        offer.StartAtUtc, offer.EndAtUtc, offer.Quantity, ct) != ServiceCapacityResult.Fits)
+                    return Result.Failure<CommercialServiceSubmission>(CommercialServiceBookingHandler.QuantityUnavailable,
+                        "Cơ sở không còn đủ phòng cho toàn bộ thời gian lưu trú. Vui lòng liên hệ cơ sở.");
+
                 var (phone, email) = SplitContact(inquiry.Contact);
                 var booking = ServiceBooking.CreateFromOffer(offer, travelerId, inquiry.ItineraryId, service.Name,
                     inquiry.Note, inquiry.ContactName, phone, email, service.PaymentPolicy, service.DepositPercent, now);

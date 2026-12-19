@@ -12,7 +12,7 @@ public sealed record ListServiceProviderRequests(
 
 public sealed record GetServiceProviderRequest(long Id) : IRequest<Result<ProviderRequestDetail>>;
 public sealed record DecideServiceProviderRequest(long Id, string Decision, string? Reason,
-    string RowVersion, Guid IdempotencyKey) : IRequest<Result<ProviderRequestDetail>>;
+    string RowVersion, Guid IdempotencyKey, DateTimeOffset? SuggestedStartsAt = null) : IRequest<Result<ProviderRequestDetail>>;
 public sealed record RecordServiceProviderOutcome(long Id, string Outcome, decimal? ActualAmount,
     string RowVersion, Guid IdempotencyKey) : IRequest<Result<ProviderRequestDetail>>;
 /// <summary>TM-231 §12.4 D3: the provider cancels an accepted or confirmed booking; a paid one is refunded in full.</summary>
@@ -44,7 +44,7 @@ public sealed record ProviderRequestDetail(long Id, string RequestCode, long Ser
     string PaymentStatus = ServiceBooking.PaymentStatusUnpaid, DateTimeOffset? PaymentDeadlineUtc = null,
     string? CancelledBy = null, string? CancellationReason = null, DateTimeOffset? CancelledAtUtc = null,
     string RefundStatus = ServiceBooking.RefundStatusNone, decimal RefundAmount = 0, string? RefundReference = null, decimal RefundReported = 0, DateTimeOffset? RefundDisputedAt = null, string? UseStage = null,
-    string? ServiceCategory = null, DateTimeOffset? NoShowAvailableAtUtc = null)
+    string? ServiceCategory = null, DateTimeOffset? SuggestedStartAtUtc = null, DateTimeOffset? NoShowAvailableAtUtc = null)
 {
     public static ProviderRequestDetail From(ServiceBooking booking, User traveler) => new(
         booking.Id, $"SR-{booking.Id}", booking.ServiceId, booking.Service.Name, booking.ServiceOption, booking.Service.PoiId,
@@ -60,7 +60,7 @@ public sealed record ProviderRequestDetail(long Id, string RequestCode, long Ser
         booking.PaymentPolicy, booking.AmountDueOnline, booking.AmountPaid, booking.PaymentStatus,
         booking.PaymentDeadlineUtc, booking.CancelledBy, booking.CancellationReason, booking.CancelledAtUtc,
         booking.RefundStatus, booking.RefundStatus == ServiceBooking.RefundStatusCompleted ? booking.RefundAmount : booking.RefundAmount - booking.RefundSettled, booking.RefundReference, booking.RefundReported, booking.RefundDisputedAt, booking.ReadUse()?.Stage,
-        booking.Service.ServiceCategory, booking.NoShowAvailableAtUtc);
+        booking.Service.ServiceCategory, booking.SuggestedStartAtUtc, booking.NoShowAvailableAtUtc);
 
     public ProviderRequestSummary ToSummary() => new(Id, RequestCode, ServiceId, ServiceName,
         Option, RequestedDate, RequestedTime, Quantity, TravelerName, Status, SubmittedAtUtc, RowVersion,

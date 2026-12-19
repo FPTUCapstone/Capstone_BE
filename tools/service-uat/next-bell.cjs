@@ -3,9 +3,9 @@ const assert=require('node:assert/strict');
 (async()=>{
   const browser=await dep('playwright').chromium.launch({executablePath:process.env.UAT_BROWSER});
   try{
-    for(const category of ['Vehicle','Hotel']){
+    for(const category of (process.argv[2]?[process.argv[2]]:['Vehicle','Hotel','Restaurant'])){
       const p=await login(browser,category,'traveler',console.log);
-      await p.goto(origin+'/services/requests?tab='+(category==='Vehicle'?'Vehicle':'stays'),{waitUntil:'domcontentloaded'});
+      await p.goto(origin+'/services/requests?tab='+(category==='Hotel'?'stays':category),{waitUntil:'domcontentloaded'});
       await p.getByRole('button',{name:'Thông báo',exact:true}).first().click();
       const msg=p.locator('li button[aria-label]').filter({hasText:/SR-\d+/}).first();
       await msg.waitFor({timeout:16000});
@@ -14,7 +14,7 @@ const assert=require('node:assert/strict');
       await p.waitForURL(u=>u.searchParams.get('booking')===id);
       const card=p.locator('#service-booking-'+id+'[aria-current=true]');
       await card.waitFor();
-      if(category==='Vehicle')assert.equal(new URL(p.url()).searchParams.get('tab'),'Vehicle');
+      if(category!=='Hotel')assert.equal(new URL(p.url()).searchParams.get('tab'),category);
       await p.screenshot({path:dir+'/'+category+'-notification.png'});
       console.log('BELL PASS',category,id,p.url());
       const otherCategory=category==='Vehicle'?'Hotel':'Vehicle';

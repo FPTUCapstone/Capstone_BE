@@ -59,6 +59,7 @@ public sealed partial class CommercialServiceBookingHandlerTests
 
     [Theory]
     [InlineData(6, 10, 1, 1, 1, 1, false)]
+    [InlineData(6, 10, 1, 2, 1, 1, false)]
     [InlineData(6, 10, 2, 1, 1, 1, false)]
     [InlineData(6, 10, 2, 2, 1, 1, true)]
     [InlineData(8, 10, 1, 1, 1, 1, true)]

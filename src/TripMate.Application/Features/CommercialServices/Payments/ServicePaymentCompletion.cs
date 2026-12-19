@@ -118,20 +118,8 @@ public sealed class ServicePaymentCompletion(
         if (booking.Status != ServiceBooking.PaymentExpired || booking.PaymentStatus != ServiceBooking.PaymentStatusUnpaid
             || booking.PaymentDeadlineUtc is not DateTimeOffset deadline || paidAtUtc > deadline)
             return false;
-        if (booking.Service.ServiceCategory == CommercialService.CategoryHotel) return true;
-        if (booking.Service.ServiceCategory == CommercialService.CategoryVehicle)
-            return await VehicleAvailability.CanHoldAsync(db, locks, booking, token);
-
-        foreach (var day in CommercialServiceBookingHandler.OccupiedDays(booking.Service, booking.StartAtUtc, booking.EndAtUtc))
-        {
-            await locks.AcquireAvailabilityAsync(booking.ServiceId, day, token);
-            var slot = await db.ServiceAvailability.AsNoTracking()
-                .SingleOrDefaultAsync(item => item.ServiceId == booking.ServiceId && item.StartsAtUtc == day, token);
-            var held = await CommercialServiceBookingHandler.CountHeldAsync(db, booking.ServiceId, day, token);
-            if (slot is null || booking.Quantity > slot.Quantity - held) return false;
-        }
-
-        return true;
+        return await ServiceCapacity.CheckAnyAsync(db, locks, booking.Service, booking.StartAtUtc, booking.EndAtUtc,
+            booking.Quantity, token) == ServiceCapacityResult.Fits;
     }
 
     private void Notify(ServiceBooking booking, ServicePaymentOutcome outcome, long amountVnd, long? providerUserId,

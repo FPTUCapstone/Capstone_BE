@@ -95,18 +95,82 @@ public sealed partial class ServiceBooking : BaseEntity
     public DateTimeOffset? RefundedAtUtc { get; private set; }
     public long? OfferId { get; private set; }
 
+    /// <summary>
+    /// A rejection can come with another start the provider can serve (e.g. a later table). It lives in the service
+    /// record (no schema change). The traveler may accept it while it is valid; it is never applied to this booking,
+    /// a new booking is made at the current price the traveler saw and confirmed.
+    /// </summary>
+    public DateTimeOffset? SuggestedStartAtUtc => ReadUse()?.Suggested;
+    public static readonly TimeSpan SuggestionValidity = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Until when the suggestion can be accepted: 24 hours after the rejection, and no later than the payment window
+    /// before the suggested start (so a prepaid booking can still be paid).
+    /// </summary>
+    public DateTimeOffset? SuggestionValidUntilUtc => SuggestedStartAtUtc is DateTimeOffset start && RespondedAtUtc is DateTimeOffset at
+        ? (at + SuggestionValidity < start - MinimumPaymentWindow ? at + SuggestionValidity : start - MinimumPaymentWindow)
+        : null;
+
+    public bool HasOpenSuggestion(DateTimeOffset nowUtc) =>
+        Status == Rejected && SuggestionValidUntilUtc is DateTimeOffset until && nowUtc < until;
+
+    /// <summary>Attaches another start to a rejection just recorded. It must lie in the future and differ from the request.</summary>
+    public bool TrySuggest(DateTimeOffset suggestedStartUtc, DateTimeOffset nowUtc)
+    {
+        var start = suggestedStartUtc.ToUniversalTime();
+        var use = ReadUse();
+        if (use == null || Status != Rejected || use.Suggested != null || start - MinimumPaymentWindow <= nowUtc
+            || start == StartAtUtc) return false;
+        FulfilmentJson = System.Text.Json.JsonSerializer.Serialize(use with { Suggested = start });
+        return true;
+    }
+
+    /// <summary>The traveler answered the suggestion (accepted into a new booking, or declined); it cannot be used again.</summary>
+    public void CloseSuggestion()
+    {
+        if (ReadUse() is { Suggested: not null } use)
+            FulfilmentJson = System.Text.Json.JsonSerializer.Serialize(use with { Suggested = null });
+    }
+
     /// <summary>True when something must be paid online before the booking is confirmed.</summary>
     public bool RequiresOnlinePayment => AmountDueOnline > 0;
 
+    // Restaurant table holds (PO to confirm; see artifacts/tripmate-services/AUDIT.md §4): a reservation without an end
+    // time holds the table for two hours, the party may be seated up to an hour early, and a no-show can only be
+    // recorded once the table was kept 15 minutes past the reserved time.
+    public static readonly TimeSpan RestaurantDefaultDuration = TimeSpan.FromHours(2);
+    public static readonly TimeSpan RestaurantEarlySeating = TimeSpan.FromHours(1);
+    public static readonly TimeSpan RestaurantHoldTime = TimeSpan.FromMinutes(15);
+
     public DateOnly RequestedDate => DateOnly.FromDateTime(StartAtUtc.ToOffset(VietnamOffset).DateTime);
-    public DateTimeOffset? ResponseDeadlineUtc => RequestSubmittedAtUtc?.AddHours(24);
-    // Legacy outcomes follow the last day of service. A no-show still concerns the scheduled arrival.
+    /// <summary>The Vietnam date the service ends (the start date when no end was recorded).</summary>
     public DateOnly RequestedEndDate => VietnamDate(EndAtUtc ?? StartAtUtc);
+    public DateTimeOffset? ResponseDeadlineUtc => RequestSubmittedAtUtc?.AddHours(24);
+    // A completion is recorded, or defaulted, from the day after the service ends, so a rental or stay still in
+    // progress is never closed (and billed for commission) early.
     public DateTimeOffset OutcomeAvailableAtUtc => VietnamMidnight(RequestedEndDate.AddDays(1));
     public DateTimeOffset AutoCompleteAtUtc => VietnamMidnight(RequestedEndDate.AddDays(4));
-    public DateTimeOffset NoShowAvailableAtUtc => ReadUse() is { Vehicle: false }
-        ? VietnamDateAt(RequestedDate.AddDays(1), HotelCheckOutTime)
-        : VietnamMidnight(RequestedDate.AddDays(1));
+    /// <summary>
+    /// When the provider may record a no-show: after the table hold, at the first hotel check-out,
+    /// or at midnight following the scheduled pickup for other bookings.
+    /// </summary>
+    public DateTimeOffset NoShowAvailableAtUtc => ReadUse() switch
+    {
+        // The hold time stored with the reservation (the terms the traveler booked under).
+        { Restaurant: true } use => StartAtUtc + TimeSpan.FromMinutes(use.HoldMinutes),
+        // A hotel guest may arrive after midnight: the first night ends at check-out time the next day.
+        { Vehicle: false } => VietnamDateAt(RequestedDate.AddDays(1), HotelCheckOutTime),
+        _ => VietnamMidnight(RequestedDate.AddDays(1)),
+    };
+
+    /// <summary>
+    /// The instant a held booking stops occupying capacity. A restaurant reservation without an end holds its table
+    /// for <see cref="RestaurantDefaultDuration"/>; any other booking without an end holds only its exact start.
+    /// </summary>
+    public static DateTimeOffset OccupiedUntil(DateTimeOffset startAtUtc, DateTimeOffset? endAtUtc, string category) =>
+        endAtUtc ?? (category == CommercialService.CategoryRestaurant
+            ? startAtUtc + RestaurantDefaultDuration
+            : startAtUtc.AddTicks(1));
 
     public static ServiceBooking CreatePendingRequest(long travelerUserId, long serviceId,
         DateTimeOffset startAtUtc, DateTimeOffset? endAtUtc, int quantity,
@@ -497,7 +561,9 @@ public sealed partial class ServiceBooking : BaseEntity
 
     public bool TryRecordOutcome(string outcome, decimal? actualAmount, long actorUserId, DateTimeOffset nowUtc)
     {
-        if (FulfilmentJson != null && (outcome != NoShow || ReadUse()?.Stage is not ("Ready" or "Delivery"))) return false;
+        // A restaurant service record closes through its own steps (seat, bill, no-show after the hold time).
+        if (FulfilmentJson != null && (outcome != NoShow || ReadUse() is not { Restaurant: false, Issue: null, Stage: "Ready" or "Delivery" }))
+            return false;
         if (RequestSubmittedAtUtc is null || Status != Confirmed || actorUserId <= 0
             || CommissionStatementId is not null
             || nowUtc < (outcome == NoShow ? NoShowAvailableAtUtc : OutcomeAvailableAtUtc)
@@ -515,6 +581,9 @@ public sealed partial class ServiceBooking : BaseEntity
             || actualAmount > MaximumAmount || decimal.Round(actualAmount.Value, 2) != actualAmount)) return false;
 
         SetOutcome(outcome, outcome == NoShow ? 0 : actualAmount!.Value, actorUserId, nowUtc, false);
+        // A stay or rental record shows the no-show too, so the traveler can contest it.
+        if (outcome == NoShow && ReadUse() is { } use)
+            FulfilmentJson = System.Text.Json.JsonSerializer.Serialize(use with { Stage = "NoShow" });
         return true;
     }
 
@@ -538,11 +607,11 @@ public sealed partial class ServiceBooking : BaseEntity
     }
 
     private void SetOutcome(string outcome, decimal actualAmount, long? actorUserId,
-        DateTimeOffset nowUtc, bool automatic)
+        DateTimeOffset nowUtc, bool automatic, decimal? commissionBase = null)
     {
         Status = outcome;
         ActualAmount = actualAmount;
-        CommissionAmount = outcome == NoShow ? 0 : decimal.Floor(actualAmount * 0.10m);
+        CommissionAmount = outcome == NoShow ? 0 : decimal.Floor((commissionBase ?? actualAmount) * CommissionRate);
         OutcomeByUserId = actorUserId;
         OutcomeAtUtc = nowUtc.ToUniversalTime();
         IsAutoCompleted = automatic;
