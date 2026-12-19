@@ -89,7 +89,18 @@ public sealed record TravelerServiceBooking(
     string? ContactName = null,
     string? ContactPhone = null,
     string? ContactEmail = null,
-    string? SpecialRequest = null, bool HasServiceUse = false);
+    string? SpecialRequest = null, bool HasServiceUse = false,
+    // A rejection may come with another start the provider can serve; open until SuggestionValidUntilUtc.
+    DateTimeOffset? SuggestedStartAtUtc = null, DateTimeOffset? SuggestionValidUntilUtc = null,
+    decimal? SuggestedAmount = null);
+
+/// <summary>
+/// The traveler answers a provider's suggested time. Accepting makes a new booking at the suggested start with the same
+/// party, duration, contact and notes, at the current price, already accepted by the provider who suggested it
+/// (Confirmed, or AwaitingPayment for a prepaid service). Declining closes the suggestion and tells the provider.
+/// </summary>
+public sealed record AnswerServiceSuggestion(long BookingId, bool Accept, Guid Key, decimal? ExpectedAmount = null)
+    : IRequest<Result<CommercialServiceSubmission>>;
 public sealed record SubmitServiceBookingBody(
     long ServiceId,
     DateTimeOffset StartsAt,
@@ -127,7 +138,8 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
       IRequestHandler<SubmitCommercialServiceBooking, Result<CommercialServiceSubmission>>,
       IRequestHandler<ListTravelerServiceBookings, Result<IReadOnlyList<TravelerServiceBooking>>>,
       IRequestHandler<GetTravelerServiceBooking, Result<TravelerServiceBooking>>,
-      IRequestHandler<CancelTravelerServiceBooking, Result<CommercialServiceSubmission>>
+      IRequestHandler<CancelTravelerServiceBooking, Result<CommercialServiceSubmission>>,
+      IRequestHandler<AnswerServiceSuggestion, Result<CommercialServiceSubmission>>
 {
     public const string SlotUnavailable = "MSG70";
     public const string QuantityUnavailable = "MSG71";
@@ -201,22 +213,18 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         if (to <= from || to - from > TimeSpan.FromDays(90))
             return Invalid<IReadOnlyList<CommercialServiceSlot>>("Choose a valid availability date range.");
 
-        var slots = await db.ServiceAvailability.AsNoTracking()
-            .Where(slot => slot.ServiceId == request.ServiceId && slot.StartsAtUtc >= from && slot.StartsAtUtc < to)
-            .Where(slot => request.ForProvider || slot.Quantity > 0)
-            .OrderBy(slot => slot.StartsAtUtc)
-            // Same rule as CountHeldAsync (a subquery cannot call it), so the calendar never offers units a submit refuses.
-            .Select(slot => new CommercialServiceSlot(slot.StartsAtUtc, slot.Quantity,
-                slot.Quantity - db.ServiceBookings.Where(booking => booking.ServiceId == slot.ServiceId
-                    && (booking.Status == ServiceBooking.Confirmed || booking.Status == ServiceBooking.AwaitingPayment)
-                    && booking.StartAtUtc <= slot.StartsAtUtc
-                    && (booking.EndAtUtc == null
-                        ? booking.StartAtUtc == slot.StartsAtUtc
-                        : booking.EndAtUtc > slot.StartsAtUtc))
-                    .Sum(booking => booking.Quantity)))
-            .ToListAsync(token);
-        return Result.Success<IReadOnlyList<CommercialServiceSlot>>(slots.Select(slot =>
-            slot with { RemainingQuantity = Math.Max(0, slot.RemainingQuantity) }).ToList());
+        // G11: the calendar uses the same rule as submit and accept (ServiceCapacity): a slot's remaining units are the
+        // smallest free capacity over the time a booking starting there would hold (2 hours for a restaurant table).
+        var service = await db.CommercialServices.AsNoTracking().SingleAsync(item => item.Id == request.ServiceId, token);
+        var horizon = ServiceBooking.OccupiedUntil(to, null, service.ServiceCategory);
+        var all = await ServiceCapacity.SlotsAsync(db, service.Id, from, horizon, token);
+        var held = await ServiceCapacity.HeldAsync(db, service, from, horizon, null, token);
+        var slots = all.Where(slot => slot.At >= from && slot.At < to && (request.ForProvider || slot.Quantity > 0))
+            .OrderBy(slot => slot.At)
+            .Select(slot => new CommercialServiceSlot(slot.At, slot.Quantity, Math.Max(0, ServiceCapacity.Remaining(all, held,
+                slot.At, ServiceBooking.OccupiedUntil(slot.At, null, service.ServiceCategory)))))
+            .ToList();
+        return Result.Success<IReadOnlyList<CommercialServiceSlot>>(slots);
     }
 
     public async Task<Result<CommercialServiceSlot>> Handle(PublishCommercialServiceSlot request, CancellationToken token)
@@ -228,6 +236,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         return await db.ExecuteInTransactionAsync(async ct =>
         {
             db.ClearTrackedEntities();
+            await requestLock.AcquireAvailabilityAsync(request.ServiceId, ServiceCapacity.ServiceWideLockInstant, ct);
             await requestLock.AcquireAvailabilityAsync(request.ServiceId, startsAt, ct);
             var actor = await ProviderRequestAccess.ActorAsync(db, current, ct);
             if (actor is null) return Forbidden<CommercialServiceSlot>();
@@ -312,7 +321,8 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
             if (body.StartsAt <= now)
                 return Result.Failure<CommercialServiceSubmission>(PastDate, "Choose a future time.");
-            await requestLock.AcquireAvailabilityAsync(body.ServiceId, body.StartsAt, ct);
+            // Overlapping bookings can start at different slots, so capacity is serialised per service.
+            await requestLock.AcquireAvailabilityAsync(body.ServiceId, ServiceCapacity.ServiceWideLockInstant, ct);
             var service = await db.ExecuteWithSerializableReadsAsync(
                 readToken => Services(null).SingleOrDefaultAsync(item => item.Id == body.ServiceId, readToken), ct);
             if (service is null)
@@ -334,6 +344,9 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable,
                     "The requested number of rooms exceeds what the hotel offers.");
 
+            // A table is held for a known time so overlapping reservations are counted (the Web used to send no end).
+            if (service.ServiceCategory == CommercialService.CategoryRestaurant && body.EndsAt is null)
+                body = body with { EndsAt = body.StartsAt + ServiceBooking.RestaurantDefaultDuration };
             if (!isHotel && body.EndsAt is DateTimeOffset requestedEnd)
             {
                 var duration = requestedEnd - body.StartsAt;
@@ -350,15 +363,13 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             // own StartsAt falls on day 2+ of an already-confirmed multi-day rental could still
             // book the same vehicle for that day.
             // TM-231 P8: hotel rooms are not tracked as slots; the provider checks rooms when deciding.
-            var occupiedDays = isHotel ? [] : OccupiedDays(service, body.StartsAt, body.EndsAt);
-            foreach (var day in occupiedDays)
+            if (!isHotel)
             {
-                var slot = await db.ServiceAvailability.AsNoTracking().SingleOrDefaultAsync(
-                    item => item.ServiceId == service.Id && item.StartsAtUtc == day, ct);
-                if (slot is null || slot.Quantity == 0)
+                var capacity = await ServiceCapacity.CheckAsync(db, requestLock, service, body.StartsAt, body.EndsAt,
+                    body.Quantity, ct);
+                if (capacity == ServiceCapacityResult.NoSlot)
                     return Result.Failure<CommercialServiceSubmission>(SlotUnavailable, "The selected time is unavailable.");
-                var held = await CountHeldAsync(db, service.Id, day, ct);
-                if (body.Quantity > slot.Quantity - held)
+                if (capacity == ServiceCapacityResult.Full)
                     return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable, "The requested quantity exceeds the remaining availability.");
             }
             var estimatedAmount = service.PriceAmount * body.Quantity * billingUnits;
@@ -447,6 +458,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                     .Select(provider => new { provider.Name, provider.ContactPhone, provider.ContactEmail }).FirstOrDefault(),
                 ProviderName = item.Service.Provider.Name,
                 item.Service.PriceUnit,
+                item.Service.PriceAmount,
                 item.Service.FulfilmentLocationLabel,
                 item.Service.PickupOrArrivalInstructions,
                 item.Service.CancellationPolicySummary,
@@ -497,7 +509,11 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             item.Booking.ContactName,
             item.Booking.ContactPhone,
             item.Booking.ContactEmail,
-            item.Booking.SpecialRequest, item.Booking.FulfilmentJson != null)).ToList();
+            item.Booking.SpecialRequest, item.Booking.FulfilmentJson != null,
+            item.Booking.HasOpenSuggestion(now) ? item.Booking.SuggestedStartAtUtc : null,
+            item.Booking.HasOpenSuggestion(now) ? item.Booking.SuggestionValidUntilUtc : null,
+            item.Booking.HasOpenSuggestion(now) ? SuggestionPrice(item.ServiceCategory, item.PriceUnit, item.PriceAmount,
+                item.Booking) : null)).ToList();
     }
 
     /// <summary>
@@ -561,6 +577,84 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             db.ClearTrackedEntities();
             return Result.Failure<CommercialServiceSubmission>(ProviderRequestErrors.VersionConflict,
                 "The request changed. Reload its details.");
+        }
+    }
+
+    public async Task<Result<CommercialServiceSubmission>> Handle(AnswerServiceSuggestion request, CancellationToken token)
+    {
+        if (current.UserId is not long travelerId || current.Role != nameof(UserRole.Traveler) || request.Key == Guid.Empty)
+            return Forbidden<CommercialServiceSubmission>();
+        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { request.BookingId, request.Accept })));
+        try
+        {
+            return await db.ExecuteInTransactionAsync(async ct =>
+            {
+                db.ClearTrackedEntities();
+                await requestLock.AcquireOperationAsync(travelerId, request.Key, ct);
+                await requestLock.AcquireBookingAsync(request.BookingId, ct);
+                if (!await IsActiveTravelerAsync(travelerId, ct)) return Forbidden<CommercialServiceSubmission>();
+                var replay = await db.ServiceBookings.AsNoTracking().SingleOrDefaultAsync(
+                    item => item.TravelerUserId == travelerId && item.SubmitKey == request.Key, ct);
+                if (replay is not null)
+                    return replay.SubmitHash == hash ? Result.Success(Receipt(replay, replay.Status))
+                        : Conflict<CommercialServiceSubmission>("The idempotency key was used for a different request.");
+
+                var original = await TravelerRequests(travelerId).Include(item => item.Service)
+                    .SingleOrDefaultAsync(item => item.Id == request.BookingId, ct);
+                if (original is null) return NotFound<CommercialServiceSubmission>();
+                var now = clock.UtcNow;
+                if (!original.HasOpenSuggestion(now) || original.RespondedByUserId is not long providerUserId)
+                    return Conflict<CommercialServiceSubmission>("Đề xuất này không còn hiệu lực.");
+                var suggested = original.SuggestedStartAtUtc!.Value;
+                original.CloseSuggestion();
+                var code = $"SR-{original.Id}";
+                if (!request.Accept)
+                {
+                    ProviderRequestEvents.Notify(db, providerUserId, "Khách không nhận giờ đề xuất",
+                        $"Khách đã từ chối giờ {ProviderRequestEvents.VietnamTime(suggested)} bạn đề xuất cho {code}.", original.Id, now);
+                    await db.SaveChangesAsync(ct);
+                    return Result.Success(Receipt(original, original.Status));
+                }
+
+                await requestLock.AcquireAvailabilityAsync(original.ServiceId, ServiceCapacity.ServiceWideLockInstant, ct);
+                var service = await Services(null).SingleOrDefaultAsync(item => item.Id == original.ServiceId, ct);
+                if (service is null)
+                    return Result.Failure<CommercialServiceSubmission>(ServiceUnavailable, "The service is no longer open for booking.");
+                DateTimeOffset? end = original.EndAtUtc is DateTimeOffset previousEnd ? suggested + (previousEnd - original.StartAtUtc) : null;
+                if (await ServiceCapacity.CheckAnyAsync(db, requestLock, service, suggested, end, original.Quantity, ct) != ServiceCapacityResult.Fits)
+                    return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable, "The suggested time is no longer available.");
+                var amount = service.PriceAmount * original.Quantity * CalculateBillingUnits(service, suggested, end);
+                // The traveler confirms the price they were shown; a price list change in between needs a new look.
+                if (request.ExpectedAmount is decimal expected && expected != amount)
+                    return Conflict<CommercialServiceSubmission>("Giá đã thay đổi. Vui lòng xem lại giá mới trước khi đồng ý.");
+                if (amount > ServiceBooking.MaximumAmount)
+                    return Invalid<CommercialServiceSubmission>("The estimated amount exceeds the supported limit.");
+                if (service.RequiresOnlinePayment
+                    && (!await HasReadyChannelAsync(db, service, ct) || !ServiceBooking.PaymentWindowAvailable(suggested, now)
+                        || ServiceBooking.IsBelowOnlineMinimum(ServiceBooking.AmountDueOnlineFor(service.PaymentPolicy, service.DepositPercent, amount))))
+                    return Result.Failure<CommercialServiceSubmission>(CommercialServiceErrorCodes.ChannelNotReady,
+                        "This service cannot take the suggested booking online right now. Contact the provider.");
+
+                var booking = ServiceBooking.CreatePendingRequest(travelerId, service.Id, suggested, end, original.Quantity,
+                    amount, now, original.ItineraryId, service.Name, original.SpecialRequest, service.PaymentPolicy, service.DepositPercent);
+                booking.SetSubmission(request.Key, hash, original.ContactName ?? "Khách", original.ContactPhone ?? "-",
+                    original.ContactEmail ?? "-");
+                booking.PlanUse(service);
+                if (!booking.TryAccept(providerUserId, now))
+                    return Conflict<CommercialServiceSubmission>("Đề xuất này không còn hiệu lực.");
+                db.ServiceBookings.Add(booking);
+                await db.SaveChangesAsync(ct);
+                ProviderRequestEvents.Record(db, booking, travelerId, ServiceBooking.PendingConfirmation, now);
+                ProviderRequestEvents.Notify(db, providerUserId, "Khách đồng ý giờ đề xuất",
+                    $"Khách đã đồng ý giờ {ProviderRequestEvents.VietnamTime(suggested)} cho {code}. Đơn mới SR-{booking.Id} đã được tạo.", booking.Id, now);
+                await db.SaveChangesAsync(ct);
+                return Result.Success(Receipt(booking, booking.Status));
+            }, token);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ClearTrackedEntities();
+            return Result.Failure<CommercialServiceSubmission>(ProviderRequestErrors.VersionConflict, "The request changed. Reload its details.");
         }
     }
 
@@ -639,15 +733,26 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             : [startsAt];
     }
 
-    internal static int CalculateBillingUnits(CommercialService service, DateTimeOffset startsAt, DateTimeOffset? endsAt)
+    /// <summary>The price of a suggested time: the current list price for the same party and duration.</summary>
+    internal static decimal SuggestionPrice(string category, string priceUnit, decimal priceAmount, ServiceBooking booking)
+    {
+        var start = booking.SuggestedStartAtUtc!.Value;
+        DateTimeOffset? end = booking.EndAtUtc is DateTimeOffset previous ? start + (previous - booking.StartAtUtc) : null;
+        return priceAmount * booking.Quantity * CalculateBillingUnits(category, priceUnit, start, end);
+    }
+
+    internal static int CalculateBillingUnits(CommercialService service, DateTimeOffset startsAt, DateTimeOffset? endsAt) =>
+        CalculateBillingUnits(service.ServiceCategory, service.PriceUnit, startsAt, endsAt);
+
+    internal static int CalculateBillingUnits(string category, string priceUnit, DateTimeOffset startsAt, DateTimeOffset? endsAt)
     {
         // TM-231 SB-02: a hotel stay is billed per night between the normalized Vietnam dates.
-        if (service.ServiceCategory == CommercialService.CategoryHotel
-            && service.PriceUnit == CommercialService.PriceUnitPerNight && endsAt is DateTimeOffset checkOut)
+        if (category == CommercialService.CategoryHotel
+            && priceUnit == CommercialService.PriceUnitPerNight && endsAt is DateTimeOffset checkOut)
             return Math.Max(1, ServiceBooking.VietnamDate(checkOut).DayNumber - ServiceBooking.VietnamDate(startsAt).DayNumber);
 
-        if (service.ServiceCategory == CommercialService.CategoryVehicle
-            && service.PriceUnit == CommercialService.PriceUnitPerDay
+        if (category == CommercialService.CategoryVehicle
+            && priceUnit == CommercialService.PriceUnitPerDay
             && endsAt is DateTimeOffset returnAt && returnAt > startsAt)
         {
             return Math.Max(1, (int)Math.Ceiling((returnAt - startsAt).TotalHours / 24.0));

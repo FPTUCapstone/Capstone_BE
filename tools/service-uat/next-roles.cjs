@@ -84,7 +84,8 @@ async function run(){
         const card=page.locator('[data-use="'+id+'"]');
         await card.locator('[data-action="'+a+'"]').click();
         if(note)await card.locator('textarea').fill(note);
-        if(amount!==undefined)await card.locator('input').fill(String(amount));
+        // A stay's check-out charges are itemised (one line here); other amounts use the single amount field.
+        if(amount!==undefined)await (a==='finish'&&hotel?card.getByLabel('Đơn giá 1'):card.locator('input[type=number]')).fill(String(amount));
         await post('/service-ops/',()=>card.locator('[data-save]').click());
         log('PASS',a,role,amount??'')
       };
@@ -103,11 +104,15 @@ async function run(){
       }else await act('traveler','receive');
       const damage=!hotel&&policy!=='Full';
 
-      await act('provider','finish',damage?'Trầy gương trái, ảnh đối chiếu số 001':'Đủ vật dụng, không tổn thất',hotel?undefined:damage?100000:0);
+      // H12/H19: the prepaid stay is checked out late with a published surcharge the traveler agrees to.
+      const extra=hotel&&policy==='Full'?200000:0;
+      await act('provider','finish',damage?'Trầy gương trái, ảnh đối chiếu số 001':extra?'Trả phòng 15:00, phụ thu trả muộn 3 giờ':'Đủ vật dụng, không tổn thất',damage?100000:extra);
       if(damage){
         await act('traveler','dispute','Gương đã có vết trầy trước đó');
         await act('staff','assess','Biên bản hai bên đồng ý chia đôi',50000);
       }else await act('traveler','agree');
+      // Agreeing to the late fee is not proof of payment: the provider confirms it collected the amount.
+      if(extra)await act('provider','collect');
       if(!hotel){
         const back=damage?450000:500000;
         await act('provider','repay','SEC-001',back);
@@ -162,7 +167,7 @@ async function run(){
  assert.equal(b.PaymentPolicy,policy);
  assert.equal(b.Status,i<3?'Completed':'Cancelled');
  assert.equal(b.NeedsReview,false);
- if(i<3){assert.equal(b.Use.Stage,'Resolved');assert.equal(b.ActualAmount,b.TotalPrice);assert.equal(b.Use.Balance,b.TotalPrice-b.AmountPaid);assert.equal(b.Use.Deduction,hotel||policy==='Full'?0:50000)}
+ if(i<3){assert.equal(b.Use.Stage,'Resolved');assert.equal(b.ActualAmount,b.TotalPrice+(hotel&&policy==='Full'?200000:0));assert.equal(b.Use.Balance,b.TotalPrice-b.AmountPaid);assert.equal(b.Use.Deduction,hotel||policy==='Full'?0:50000)}
  else assert.equal(b.RefundSettled,b.AmountPaid);
  log('SUCCESS',id,b.Status,b.TotalPrice,b.AmountPaid,b.RefundSettled);
  }

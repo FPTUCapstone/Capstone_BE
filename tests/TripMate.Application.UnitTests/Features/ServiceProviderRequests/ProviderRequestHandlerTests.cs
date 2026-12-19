@@ -17,6 +17,63 @@ public sealed class ProviderRequestHandlerTests
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-14T04:00:00Z");
 
     [Fact]
+    public async Task List_and_detail_expose_the_same_separate_outcome_windows_for_a_six_night_stay()
+    {
+        await using var fixture = await Fixture.Create();
+        var stay = ServiceBooking.CreatePendingRequest(10, fixture.Booking.ServiceId,
+            DateTimeOffset.Parse("2026-11-15T14:00:00+07:00"), DateTimeOffset.Parse("2026-11-21T12:00:00+07:00"),
+            1, 600_000, Now);
+        stay.TryDecide(ServiceBooking.Confirmed, null, 30, Now).Should().BeTrue();
+        stay.PlanUse(await fixture.Database.CommercialServices.SingleAsync());
+        typeof(ServiceBooking).GetProperty(nameof(ServiceBooking.RowVersion))!.SetValue(stay, new byte[8]);
+        fixture.Database.ServiceBookings.Add(stay);
+        await fixture.Database.SaveChangesAsync();
+
+        var list = new ListServiceProviderRequestsHandler(fixture.Port.Object, fixture.Current.Object);
+        var detail = new GetServiceProviderRequestHandler(fixture.Port.Object, fixture.Current.Object);
+        var page = await list.Handle(new ListServiceProviderRequests(Status: ServiceBooking.Confirmed), default);
+        var item = await detail.Handle(new GetServiceProviderRequest(stay.Id), default);
+        foreach (var response in new object[] { page.Value.Items.Single(), item.Value })
+        {
+            var json = System.Text.Json.JsonSerializer.SerializeToElement(response, System.Text.Json.JsonSerializerOptions.Web);
+            json.GetProperty("outcomeAvailableAtUtc").GetDateTimeOffset().Should().Be(DateTimeOffset.Parse("2026-11-21T17:00:00Z"));
+            json.GetProperty("autoCompleteAtUtc").GetDateTimeOffset().Should().Be(DateTimeOffset.Parse("2026-11-24T17:00:00Z"));
+            json.GetProperty("noShowAvailableAtUtc").GetDateTimeOffset().Should().Be(DateTimeOffset.Parse("2026-11-16T05:00:00Z"));
+            json.GetProperty("useStage").GetString().Should().Be("Ready");
+            json.GetProperty("serviceCategory").GetString().Should().Be(CommercialService.CategoryHotel);
+        }
+    }
+
+    [Fact]
+    public async Task Worker_waits_three_full_Vietnam_days_after_checkout_and_charges_once()
+    {
+        await using var fixture = await Fixture.Create();
+        fixture.Database.ServiceBookings.Remove(fixture.Booking);
+        var stay = ServiceBooking.CreatePendingRequest(10, fixture.Booking.ServiceId,
+            DateTimeOffset.Parse("2026-11-15T14:00:00+07:00"), DateTimeOffset.Parse("2026-11-21T12:00:00+07:00"),
+            1, 600_000, Now);
+        stay.TryDecide(ServiceBooking.Confirmed, null, 30, Now).Should().BeTrue();
+        fixture.Database.ServiceBookings.Add(stay);
+        await fixture.Database.SaveChangesAsync();
+        var worker = new ServiceRequestLifecycleProcessor(fixture.Port.Object, fixture.Lock.Object, fixture.Clock.Object);
+        var due = DateTimeOffset.Parse("2026-11-25T00:00:00+07:00");
+        foreach (var instant in new[] { stay.StartAtUtc.AddDays(4), due.AddTicks(-1) })
+        {
+            fixture.Clock.SetupGet(clock => clock.UtcNow).Returns(instant);
+            (await worker.ProcessAsync(default)).Should().Be(0);
+            stay.Status.Should().Be(ServiceBooking.Confirmed);
+            stay.CommissionAmount.Should().Be(0);
+            stay.OutcomeAtUtc.Should().BeNull();
+        }
+        fixture.Clock.SetupGet(clock => clock.UtcNow).Returns(due);
+        (await worker.ProcessAsync(default)).Should().Be(1);
+        (await worker.ProcessAsync(default)).Should().Be(0);
+        stay.Status.Should().Be(ServiceBooking.Completed);
+        stay.CommissionAmount.Should().Be(60_000);
+        (await fixture.Database.Notifications.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Direct_handler_call_denies_temporary_password_accounts()
     {
         await using var fixture = await Fixture.Create();
