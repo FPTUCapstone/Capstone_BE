@@ -9,11 +9,13 @@ using TripMate.Application.Features.Bookings.Refunds;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Itineraries.GetDetail;
 using TripMate.Application.Features.Itineraries.List;
+using TripMate.Application.Features.PointsOfInterest.Explore;
 using TripMate.Application.Features.SupportChat;
 using TripMate.Application.Features.Tours.GetDetail;
 using TripMate.Application.Features.Tours.Search;
 using TripMate.Application.Features.TripHistory.Common;
 using TripMate.Application.Features.TripHistory.List;
+using TripMate.Domain.Enums;
 
 namespace TripMate.Application.UnitTests.Features.SupportChat;
 
@@ -456,6 +458,91 @@ public sealed class SupportChatLiveDataReaderTests
         Assert.Equal(5, root.GetProperty("itinerary").GetArrayLength());
         Assert.True(root.GetProperty("hasMoreItineraryItems").GetBoolean());
         Assert.Contains("Điểm 1", result.Value.Facts);
+    }
+
+    [Fact]
+    public async Task TourDetailReportsClosedRegistrationStatusAndSortsOpenSchedulesFirst()
+    {
+        var asOf = new DateTime(2026, 12, 19, 4, 0, 0, DateTimeKind.Utc);
+        var closedSchedule = new TourDetailScheduleDto("10", new DateTime(2026, 12, 21, 1, 0, 0, DateTimeKind.Utc),
+            new DateTime(2026, 12, 21, 10, 0, 0, DateTimeKind.Utc), null,
+            new DateTime(2026, 12, 18, 10, 0, 0, DateTimeKind.Utc), 100000, 70000, 0, 20, "available", false);
+        var openSchedule = new TourDetailScheduleDto("11", new DateTime(2026, 12, 25, 1, 0, 0, DateTimeKind.Utc),
+            new DateTime(2026, 12, 25, 10, 0, 0, DateTimeKind.Utc), null,
+            new DateTime(2026, 12, 24, 10, 0, 0, DateTimeKind.Utc), 100000, 70000, 0, 12, "available", true);
+        sender.Setup(x => x.Send(new GetTourDetailQuery(7), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new TourDetailDto("7", "Tour Đà Nẵng", "Description", "Đà Nẵng", ["Đà Nẵng"], 1,
+                100000, "VND", new("Operator", null), [], null, null, new([]), [], [closedSchedule, openSchedule],
+                true, new(null, 0), [], asOf)));
+
+        var result = await Read(new(ChatIntents.TourDetail, ResourceId: "7"));
+
+        Assert.True(result.IsSuccess);
+        using var facts = JsonDocument.Parse(result.Value.Facts);
+        Assert.Equal(1, facts.RootElement.GetProperty("openBookableSchedulesCount").GetInt32());
+        Assert.Equal(1, facts.RootElement.GetProperty("closedSchedulesCount").GetInt32());
+        var schedules = facts.RootElement.GetProperty("schedules");
+        Assert.Equal("11", schedules[0].GetProperty("scheduleId").GetString());
+        Assert.Equal("Đang mở đăng ký", schedules[0].GetProperty("bookingStatusLabel").GetString());
+        Assert.False(schedules[0].GetProperty("registrationClosed").GetBoolean());
+        Assert.Equal("10", schedules[1].GetProperty("scheduleId").GetString());
+        Assert.Equal("Đã đóng đăng ký", schedules[1].GetProperty("bookingStatusLabel").GetString());
+        Assert.True(schedules[1].GetProperty("registrationClosed").GetBoolean());
+        Assert.Contains("18/12/2026 17:00 GMT+7", schedules[1].GetProperty("registrationDeadlineLocal").GetString());
+    }
+
+    [Fact]
+    public async Task SearchPoisFallsBackToTopRatedDestinationPoisWhenFilteredSearchIsEmpty()
+    {
+        var fallbackPoi = new PoiListItemDto(99, "Cầu Rồng", 1, "Danh lam & Di sản", 16.061m, 108.227m,
+            "Đà Nẵng", IndoorOutdoorType.Outdoor, 45, false, 4.8m, 120, "https://cdn.example.test/cau-rong.jpg", null, true);
+        sender.Setup(x => x.Send(It.Is<ExplorePoisQuery>(q => q.Search == "chụp hình" && q.AddressSearch == "Đà Nẵng"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new PagedPoiResponseDto(1, 5, 0, 0, [])));
+        sender.Setup(x => x.Send(It.Is<ExplorePoisQuery>(q => q.Search == null && q.CategorySearch == null && q.AddressSearch == "Đà Nẵng"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new PagedPoiResponseDto(1, 5, 1, 1, [fallbackPoi])));
+
+        var result = await Read(new(ChatIntents.SearchPois, Search: "chụp hình", Destination: "Đà Nẵng"));
+
+        Assert.True(result.IsSuccess);
+        using var facts = JsonDocument.Parse(result.Value.Facts);
+        Assert.True(facts.RootElement.GetProperty("fallbackUsed").GetBoolean());
+        Assert.Equal(1, facts.RootElement.GetProperty("items").GetArrayLength());
+        Assert.Contains(result.Value.Actions, a => a.Url == "/pois/99" && a.Label == "Cầu Rồng");
+    }
+
+    [Fact]
+    public async Task ItinerariesFormatsGeneratedTitlesWithDateAndIncludesPersonalScope()
+    {
+        var validFrom = new DateTimeOffset(2026, 12, 19, 2, 0, 0, TimeSpan.Zero);
+        sender.Setup(x => x.Send(new ListMyItinerariesQuery(42, 1, 5), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new ItinerarySummaryPage(
+                [new(88, null, "Generated itinerary - 19 Dec 2026", 1, "Draft", validFrom, validFrom.AddHours(6), true, 4, null)],
+                1, 5, 1)));
+
+        var result = await Read(new(ChatIntents.MyItineraries));
+
+        Assert.True(result.IsSuccess);
+        using var facts = JsonDocument.Parse(result.Value.Facts);
+        Assert.Contains("cá nhân của bạn", facts.RootElement.GetProperty("scope").GetString());
+        var select = Assert.Single(result.Value.Actions, a => a.Type == "selectContext");
+        Assert.Equal("Lịch trình 19/12/2026", select.Label);
+        Assert.Equal("4 điểm · Nháp", select.Description);
+        var nav = Assert.Single(result.Value.Actions, a => a.Url == "/itinerary/88");
+        Assert.Equal("Mở Lịch trình 19/12/2026", nav.Label);
+    }
+
+    [Fact]
+    public async Task BookingsWithoutRefundActionsSetsHasSelectableItemsFalse()
+    {
+        SetupTrips([Trip(101, refund: false)]);
+
+        var result = await Read(new(ChatIntents.MyBookings));
+
+        Assert.True(result.IsSuccess);
+        using var facts = JsonDocument.Parse(result.Value.Facts);
+        Assert.False(facts.RootElement.GetProperty("hasSelectableItems").GetBoolean());
+        Assert.False(facts.RootElement.GetProperty("selectionRequired").GetBoolean());
+        Assert.Contains("Chuyến đi của tôi", facts.RootElement.GetProperty("guidance").GetString());
     }
 
     [Fact]

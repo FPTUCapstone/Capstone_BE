@@ -57,6 +57,15 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
         hasEligibleDeparture is false or a departure lacks enough slots, clearly explain the
         capacity mismatch and ask for another date or tour. Never recommend it as meeting the group
         request. Preserve adult, child and infant counts exactly in your response and handoff.
+        Never describe a schedule with bookable=false or registrationClosed=true as open or available
+        to book, even if remainingSlots is greater than zero. Report openBookableSchedulesCount for
+        currently bookable departures and explicitly state "Đã đóng đăng ký" (with registrationDeadlineLocal
+        when supplied) for closed schedules. When quoting tour schedule prices, report adultPrice and
+        also include childPrice and infantPrice when supplied.
+        For personal lists (myItineraries, myBookings, favoritePois), address the user directly
+        (e.g. "Bạn hiện có..."), never "Hệ thống hiện có...". When hasSelectableItems is false,
+        do not tell the user to select an individual booking below; direct them to the provided
+        navigation link instead.
         Use startAtLocal when supplied and display tour departure times in Vietnam GMT+7.
         SRS passages describe documented requirements as of their source revision. Explain a
         general policy from the applicable active BR/CR rules without requiring a booking.
@@ -86,7 +95,8 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
         such as Bạn and Nhà điều hành, without uppercase English actor labels.
         Prefer concise answers, normally 80–140 words or less; expand when the user asks for detail.
         For several cases use short headings, each immediately followed by one or more lines
-        starting with the literal bullet • and a space. Separate cases with a blank line. Use
+        starting with the literal bullet • and a space on its own new line (never place multiple
+        • bullets on the same line). Separate cases with a blank line. Use
         plain text without Markdown, tables or HTML. Avoid introductory filler and repeated facts.
         State the outcome first. Preserve essential percentages, time boundaries, confirmation
         conditions and exceptions. For ordinary operator cancellation, say 100% after confirmation
