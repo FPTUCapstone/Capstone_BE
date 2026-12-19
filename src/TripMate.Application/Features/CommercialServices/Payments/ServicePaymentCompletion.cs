@@ -119,6 +119,8 @@ public sealed class ServicePaymentCompletion(
             || booking.PaymentDeadlineUtc is not DateTimeOffset deadline || paidAtUtc > deadline)
             return false;
         if (booking.Service.ServiceCategory == CommercialService.CategoryHotel) return true;
+        if (booking.Service.ServiceCategory == CommercialService.CategoryVehicle)
+            return await VehicleAvailability.CanHoldAsync(db, locks, booking, token);
 
         foreach (var day in CommercialServiceBookingHandler.OccupiedDays(booking.Service, booking.StartAtUtc, booking.EndAtUtc))
         {

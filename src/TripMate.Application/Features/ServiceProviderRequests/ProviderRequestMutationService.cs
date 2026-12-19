@@ -70,13 +70,16 @@ public sealed class ProviderRequestMutationService(IApplicationDbContext db,
                 }
                 var accepting = operationType == ServiceProviderRequestOperation.Decision
                     && targetStatus == ServiceBooking.Confirmed;
-                if (booking.SubmitKey.HasValue && accepting)
+                if (accepting && (booking.SubmitKey.HasValue || booking.Service.ServiceCategory == CommercialService.CategoryVehicle))
                 {
                     if (booking.StartAtUtc <= now)
                         return Failure(ProviderRequestErrors.InvalidState, "MSG71: This time has insufficient availability.");
-                    // TM-231 P8: hotel rooms are not slots. TM-231 §12.2 B7: every other request re-checks
-                    // Confirmed + AwaitingPayment on every day it occupies, locking days in ascending order.
-                    if (booking.Service.ServiceCategory != CommercialService.CategoryHotel)
+                    if (booking.Service.ServiceCategory == CommercialService.CategoryVehicle)
+                    {
+                        if (!await VehicleAvailability.CanHoldAsync(db, mutationLock, booking, transactionToken))
+                            return Failure(ProviderRequestErrors.InvalidState, "MSG71: This time has insufficient availability.");
+                    }
+                    else if (booking.Service.ServiceCategory != CommercialService.CategoryHotel)
                     {
                         foreach (var day in CommercialServiceBookingHandler.OccupiedDays(
                                      booking.Service, booking.StartAtUtc, booking.EndAtUtc))
