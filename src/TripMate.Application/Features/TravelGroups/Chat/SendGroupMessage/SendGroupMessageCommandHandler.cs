@@ -12,7 +12,7 @@ namespace TripMate.Application.Features.TravelGroups.Chat.SendGroupMessage;
 
 public sealed class SendGroupMessageCommandHandler(
     IApplicationDbContext dbContext,
-    IDateTimeProvider dateTimeProvider)
+    IDateTimeProvider dateTimeProvider, IChatMessageActions? actions = null)
     : IRequestHandler<SendGroupMessageCommand, Result<GroupMessageDto>>
 {
     public async Task<Result<GroupMessageDto>> Handle(
@@ -154,7 +154,7 @@ public sealed class SendGroupMessageCommandHandler(
         var member = await dbContext.GroupMembers.AsNoTracking().AnyAsync(m => m.GroupId == request.GroupId
             && m.UserId == request.SenderUserId && m.Status == GroupMemberStatus.Active, ct);
         if (!member) return Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.ActiveMembershipRequired, "Active membership is required to read messages.");
-        var items = await GroupMessageReader.ReadAsync(dbContext, request.GroupId, request.SenderUserId, [message.Id], ct);
+        var items = await GroupMessageReader.ReadAsync(dbContext, request.GroupId, request.SenderUserId, [message.Id], ct, actions);
         var item = items.SingleOrDefault();
         return item is null ? Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.MessageNotFound, "Message not found.") : Result.Success(item);
     }

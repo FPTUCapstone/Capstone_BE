@@ -14,10 +14,10 @@ public static class DirectChatErrors
 
 public sealed record DirectUserDto(long UserId, string DisplayName, string? AvatarUrl);
 public sealed record DirectConversationDto(long ConversationId, long OtherUserId, string DisplayName,
-    string? AvatarUrl, string? LastMessage, DateTimeOffset? LastMessageAtUtc, int UnreadCount, DateTimeOffset? CreatedAtUtc = null);
+    string? AvatarUrl, string? LastMessage, DateTimeOffset? LastMessageAtUtc, int UnreadCount, DateTimeOffset? CreatedAtUtc = null, [property: System.Text.Json.Serialization.JsonIgnore] long? LastMessageId = null);
 public sealed record DirectConversationPage(IReadOnlyList<DirectConversationDto> Items, long? NextBeforeConversationId);
 public sealed record DirectMessageDto(long MessageId, long ConversationId, long SenderUserId,
-    string SenderName, string Content, DateTimeOffset CreatedAtUtc, string ClientMessageId, bool IsReadByOther);
+    string SenderName, string Content, DateTimeOffset CreatedAtUtc, string ClientMessageId, bool IsReadByOther, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool Recalled = false);
 public sealed record SearchDirectUsers(long ActorId, string? Phone) : IRequest<Result<IReadOnlyList<DirectUserDto>>>;
 public sealed record StartDirectConversation(long ActorId, long OtherUserId) : IRequest<Result<DirectConversationDto>>;
 public sealed record ListDirectConversations(long ActorId, int Limit = 50, long? BeforeConversationId = null) : IRequest<Result<DirectConversationPage>>;

@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
+using TripMate.Api.Common;
+using TripMate.Api.Realtime;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Domain.Enums;
 
@@ -11,8 +13,8 @@ namespace TripMate.Api.Controllers.V1;
 [Authorize]
 [Route("api/v1/{kind}/{groupId:long}/chat-images")]
 public sealed class GroupChatImagesController(
-    IApplicationDbContext db, ICurrentUserService user, IConfiguration configuration,
-    IWebHostEnvironment environment) : ControllerBase
+    IApplicationDbContext db, ICurrentUserService user, FileChatMessageActions actions,
+    SignalRChatActionNotifier notifier) : ControllerBase
 {
     private const int MaxBytes = 2 * 1024 * 1024;
 
@@ -115,7 +117,7 @@ public sealed class GroupChatImagesController(
     }
 
     public sealed record ReactionRequest(string? Emoji);
-    private static readonly string[] ReactionChoices = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+    private static readonly string[] ReactionChoices = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "👏", "🎉", "😍", "🤝", "💯"];
 
     [HttpGet("actions/{messageId:long}")]
     public async Task<IActionResult> MessageDetails(string kind, long groupId, long messageId, CancellationToken ct)
@@ -124,18 +126,32 @@ public sealed class GroupChatImagesController(
         if (!await CanAccess(kind, groupId, actor, false, ct)) return Forbid();
         var message = await FindMessage(kind, groupId, messageId, ct);
         if (message is null) return NotFound();
-        var directory = ReactionDirectory(kind, groupId, messageId);
-        var recalled = System.IO.File.Exists(Path.Combine(directory, "recalled"));
-        var edit = recalled ? null : ReadEdit(directory);
-        return Ok(new
+        return Ok(ReadDetails(kind, groupId, message, actor));
+    }
+
+    [HttpGet("actions/batch")]
+    public async Task<IActionResult> BatchDetails(string kind, long groupId, [FromQuery] long[] messageIds, CancellationToken ct)
+    {
+        if (user.UserId is not { } actor) return Unauthorized();
+        if (!await CanAccess(kind, groupId, actor, false, ct)) return Forbid();
+        if (messageIds.Length is < 1 or > 100 || messageIds.Any(id => id <= 0)) return BadRequest();
+        var messages = await FindMessages(kind, groupId, messageIds.Distinct().ToArray(), ct);
+        return Ok(messages.ToDictionary(message => message.Id, message => ReadDetails(kind, groupId, message, actor)));
+    }
+
+    private object ReadDetails(string kind, long groupId, MessageInfo message, long actor)
+    {
+        var directory = ReactionDirectory(kind, groupId, message.Id);
+        var state = actions.Read(kind, groupId, message.Id, message.Content);
+        return new
         {
             message.SenderName,
-            Content = recalled ? "Tin nhắn đã được thu hồi" : edit ?? message.Content,
-            recalled,
-            edited = edit is not null,
-            pinned = !recalled && System.IO.File.Exists(Path.Combine(directory, "pinned")),
-            reactions = ReadReactions(kind, groupId, messageId, actor)
-        });
+            state.Content,
+            state.Recalled,
+            state.Edited,
+            pinned = !state.Recalled && System.IO.File.Exists(Path.Combine(directory, "pinned")),
+            reactions = state.Recalled ? new { counts = new Dictionary<string, int>(), mine = (string?)null } : ReadReactions(kind, groupId, message.Id, actor)
+        };
     }
 
     [HttpPut("actions/{messageId:long}/reaction")]
@@ -147,6 +163,7 @@ public sealed class GroupChatImagesController(
         if (await FindMessage(kind, groupId, messageId, ct) is null) return NotFound();
 
         var directory = ReactionDirectory(kind, groupId, messageId);
+        if (System.IO.File.Exists(Path.Combine(directory, "recalled"))) return Conflict();
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, actor.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (request.Emoji is null)
@@ -167,6 +184,7 @@ public sealed class GroupChatImagesController(
             }
         }
 
+        await notifier.MessageChanged(kind, groupId, messageId);
         return Ok(ReadReactions(kind, groupId, messageId, actor));
     }
 
@@ -225,6 +243,7 @@ public sealed class GroupChatImagesController(
                 System.IO.File.Delete(staging);
             }
         }
+        await notifier.MessageChanged(kind, groupId, messageId);
         return NoContent();
     }
 
@@ -246,34 +265,33 @@ public sealed class GroupChatImagesController(
             if (!long.TryParse(Path.GetFileName(path), out var id)) continue;
             var message = await FindMessage(kind, groupId, id, ct);
             if (message is not null)
-                result.Add(new { id, message.SenderName, content = ReadEdit(path) ?? message.Content });
+            {
+                var state = actions.Read(kind, groupId, message.Id, message.Content);
+                if (!state.Recalled) result.Add(new { id, message.SenderName, content = state.Content });
+            }
         }
         return Ok(result);
     }
 
-    private static string? ReadEdit(string directory)
-    {
-        try { return System.IO.File.ReadAllText(Path.Combine(directory, "edited")); }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
-    }
+    private sealed record MessageInfo(long Id, string SenderName, string Content, long SenderId, bool IsText);
 
-    private sealed record MessageInfo(string SenderName, string Content, long SenderId, bool IsText);
+    private async Task<MessageInfo?> FindMessage(string kind, long groupId, long messageId, CancellationToken ct) =>
+        (await FindMessages(kind, groupId, [messageId], ct)).SingleOrDefault();
 
-    private Task<MessageInfo?> FindMessage(string kind, long groupId, long messageId, CancellationToken ct) =>
+    private Task<List<MessageInfo>> FindMessages(string kind, long groupId, long[] messageIds, CancellationToken ct) =>
         kind switch
         {
-            "direct-conversations" => db.DirectMessages.Where(m => m.ConversationId == groupId && m.Id == messageId)
-                .Select(m => new MessageInfo(db.Users.Where(u => u.Id == m.SenderUserId).Select(u => u.FullName).FirstOrDefault() ?? "", m.Content, m.SenderUserId, true)).SingleOrDefaultAsync(ct),
-            "chat-groups" => db.ChatGroupMessages.Where(m => m.GroupId == groupId && m.Id == messageId)
-                .Select(m => new MessageInfo(db.Users.Where(u => u.Id == m.SenderUserId).Select(u => u.FullName).FirstOrDefault() ?? "", m.Content, m.SenderUserId, true)).SingleOrDefaultAsync(ct),
-            "travel-groups" => db.GroupMessages.Where(m => m.GroupId == groupId && m.Id == messageId)
-                .Select(m => new MessageInfo(m.SenderUser.FullName, m.Content, m.SenderUserId, m.MessageType == "text")).SingleOrDefaultAsync(ct),
-            _ => Task.FromResult<MessageInfo?>(null)
+            ChatMessagePresentation.Direct => db.DirectMessages.Where(m => m.ConversationId == groupId && messageIds.Contains(m.Id))
+                .Select(m => new MessageInfo(m.Id, db.Users.Where(u => u.Id == m.SenderUserId).Select(u => u.FullName).FirstOrDefault() ?? "", m.Content, m.SenderUserId, true)).ToListAsync(ct),
+            ChatMessagePresentation.ChatGroup => db.ChatGroupMessages.Where(m => m.GroupId == groupId && messageIds.Contains(m.Id))
+                .Select(m => new MessageInfo(m.Id, db.Users.Where(u => u.Id == m.SenderUserId).Select(u => u.FullName).FirstOrDefault() ?? "", m.Content, m.SenderUserId, true)).ToListAsync(ct),
+            ChatMessagePresentation.TravelGroup => db.GroupMessages.Where(m => m.GroupId == groupId && messageIds.Contains(m.Id))
+                .Select(m => new MessageInfo(m.Id, m.SenderUser.FullName, m.Content, m.SenderUserId, m.MessageType == "text")).ToListAsync(ct),
+            _ => Task.FromResult(new List<MessageInfo>())
         };
 
     private string ReactionDirectory(string kind, long groupId, long messageId) =>
-        Path.Combine(GroupDirectory(kind, groupId), "reactions", messageId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        actions.ReactionDirectory(kind, groupId, messageId);
 
     private object ReadReactions(string kind, long groupId, long messageId, long actor)
     {
@@ -309,8 +327,7 @@ public sealed class GroupChatImagesController(
         };
 
     private string GroupDirectory(string kind, long groupId) =>
-        Path.Combine(configuration["ChatImages:Root"] ?? Path.Combine(environment.ContentRootPath, "App_Data", "chat-images"),
-            kind, groupId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        actions.GroupDirectory(kind, groupId);
 
     private string ImagePath(string kind, long groupId, Guid imageId) =>
         Path.Combine(GroupDirectory(kind, groupId), imageId.ToString("N"));

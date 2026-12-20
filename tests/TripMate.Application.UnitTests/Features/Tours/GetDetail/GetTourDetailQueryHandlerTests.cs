@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using TripMate.Application.Features.Tours.GetDetail;
 using TripMate.Application.Features.Tours.Shared;
+using TripMate.Application.Features.Traveler.Bookings.Common;
 using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -250,15 +251,49 @@ public sealed class GetTourDetailQueryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_SeparatesRemainingCapacityFromBookingCutoff()
+    {
+        await using var db = await CreateDatabaseAsync();
+        var tour = await PublicTourTestData.AddTourAsync(db, 7, TourStatus.Published,
+            departures: [(Now.AddHours(69), 20, 1_000_000m)], stops: [(1, 1, 100L)]);
+        var handler = new GetTourDetailQueryHandler(db, new FakeDateTimeProvider { UtcNow = Now.AddHours(-3) }, NullLogger<GetTourDetailQueryHandler>.Instance);
+        var dto = (await handler.Handle(new GetTourDetailQuery(tour.Id), CancellationToken.None)).Value;
+        dto.Schedules.Single().RemainingSlots.Should().Be(20);
+        dto.Schedules.Single().Bookable.Should().BeFalse();
+        dto.Schedules.Single().BookingBlockedReason.Should().Be(TourBookingErrorCodes.BookingCutoffReached);
+    }
+
+    [Fact]
+    public async Task Handle_OverdueRefundSuspendsBookingDespiteRemainingSlots()
+    {
+        await using var db = await CreateDatabaseAsync();
+        var tour = await PublicTourTestData.AddTourAsync(db, 7, TourStatus.Published,
+            departures: [(Now.AddDays(10).AddHours(-3), 20, 1_000_000m)], stops: [(1, 1, 100L)]);
+        var booking = Booking.Create(99, tour.Schedules.Single().Id, 1, 10_000, BookingStatus.Confirmed, PaymentStatus.Paid);
+        db.Bookings.Add(booking);
+        await db.SaveChangesAsync();
+        var confirmed = Now.AddHours(-73);
+        var refund = DirectRefundCase.Create(booking.Id, DirectRefundCase.SourcePolicyCancellation, 10_000, 10_000, confirmed);
+        refund.ConfirmRecipient("VCB", "1234", "Traveler", confirmed);
+        db.DirectRefundCases.Add(refund);
+        await db.SaveChangesAsync();
+
+        var dto = (await CreateHandler(db).Handle(new GetTourDetailQuery(tour.Id), CancellationToken.None)).Value;
+        dto.Schedules.Single().RemainingSlots.Should().Be(20);
+        dto.Schedules.Single().Bookable.Should().BeFalse();
+        dto.Schedules.Single().BookingBlockedReason.Should().Be(TourBookingErrorCodes.OperatorBookingsSuspended);
+    }
+
+    [Fact]
     public async Task Handle_ClassifiesAvailabilityAndBookability()
     {
         await using var db = await CreateDatabaseAsync();
         var tour = await PublicTourTestData.AddTourAsync(db, 7, TourStatus.Published, departures:
         [
-            (Now.AddDays(1).AddHours(-3), 10, 1_000_000m),
-            (Now.AddDays(2).AddHours(-3), 10, 1_000_000m),
-            (Now.AddDays(3).AddHours(-3), 10, 1_000_000m),
             (Now.AddDays(4).AddHours(-3), 10, 1_000_000m),
+            (Now.AddDays(5).AddHours(-3), 10, 1_000_000m),
+            (Now.AddDays(6).AddHours(-3), 10, 1_000_000m),
+            (Now.AddDays(7).AddHours(-3), 10, 1_000_000m),
         ], stops: [(1, 1, 100L)]);
         var schedules = tour.Schedules.ToList();
         SetSchedule(schedules[0], reserved: 3);

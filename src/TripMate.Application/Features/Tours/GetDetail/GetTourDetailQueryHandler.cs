@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
+using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
 using TripMate.Application.Features.Tours.Search;
 using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Bookings.Common;
@@ -44,6 +45,7 @@ public sealed class GetTourDetailQueryHandler(
                     .Select(candidate => new
                     {
                         candidate.Id,
+                        candidate.OperatorUserId,
                         candidate.Title,
                         candidate.Description,
                         candidate.DestinationSummary,
@@ -160,6 +162,8 @@ public sealed class GetTourDetailQueryHandler(
                 var timelineStops = stops.Select(stop => new BookedTourStopInput(
                     stop.DayNo, stop.SequenceNo, stop.PoiId, stop.PlannedTime,
                     stop.StayDurationMinutes, stop.Notes)).ToArray();
+                var operatorSuspended = await OverdueRefundTransfers.HasUnsettledAsync(
+                    dbContext, tour.OperatorUserId, now, transactionCancellationToken);
                 var schedules = departures
                     .Select(departure =>
                     {
@@ -174,6 +178,17 @@ public sealed class GetTourDetailQueryHandler(
 
                         var registrationOpen = departure.RegistrationDeadlineAtUtc is null
                             || now < departure.RegistrationDeadlineAtUtc.Value;
+                        string? blockedReason = null;
+                        if (now >= departure.StartAtUtc - TourSchedule.BookingCutoffBeforeDeparture)
+                            blockedReason = TourBookingErrorCodes.BookingCutoffReached;
+                        else if (!registrationOpen)
+                            blockedReason = TourBookingErrorCodes.ScheduleNotOpen;
+                        else if (operatorSuspended)
+                            blockedReason = TourBookingErrorCodes.OperatorBookingsSuspended;
+                        else if (availability == TourAvailability.Available
+                            && BookedTourItineraryTimeline.Plan(timelineStops, tour.TimeZoneId,
+                                departure.StartAtUtc, departure.EndAtUtc).Stops is null)
+                            blockedReason = TourBookingErrorCodes.TourItineraryNotBookable;
                         return new TourDetailScheduleDto(
                             departure.Id.ToString(CultureInfo.InvariantCulture),
                             departure.StartAtUtc.UtcDateTime,
@@ -185,10 +200,9 @@ public sealed class GetTourDetailQueryHandler(
                             departure.InfantPrice.HasValue ? ToVnd(departure.InfantPrice.Value) : null,
                             TourAvailability.RemainingSlots(departure.TotalCapacity, departure.ReservedCapacity),
                             availability,
-                            availability == TourAvailability.Available && registrationOpen
-                                && BookedTourItineraryTimeline.Plan(timelineStops, tour.TimeZoneId,
-                                    departure.StartAtUtc, departure.EndAtUtc).Stops is not null)
+                            availability == TourAvailability.Available && blockedReason is null)
                         {
+                            BookingBlockedReason = blockedReason,
                             MinimumCapacity = departure.MinimumCapacity,
                             IsDepartureGuaranteed = TourSchedule.IsGuaranteed(
                                 committedByDeparture.GetValueOrDefault(departure.Id), departure.MinimumCapacity),

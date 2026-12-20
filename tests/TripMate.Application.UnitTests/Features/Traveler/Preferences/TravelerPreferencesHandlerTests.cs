@@ -19,6 +19,20 @@ public sealed class TravelerPreferencesHandlerTests
     private static readonly DateTimeOffset Now = new(2026, 10, 13, 6, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task Interests_KeepEntertainmentDistinctFromAdventure()
+    {
+        await using var db = CreateDbContext();
+        db.Tags.AddRange(Tag.Create("Giải trí"), Tag.Create("Phiêu lưu"));
+        await db.SaveChangesAsync();
+
+        var catalog = await InterestOptionCatalog.LoadAsync(db, default);
+        catalog.Options.Select(option => option.Key).Should().BeEquivalentTo("adventure", "Giải trí");
+        catalog.Canonicalize("Phiêu lưu").Should().Be("adventure");
+        catalog.Canonicalize("giai tri").Should().Be("Giải trí");
+        catalog.Canonicalize("Trong nhà").Should().Be("Giải trí");
+    }
+
+    [Fact]
     public async Task GetOptions_ReturnsOnlyGeneralDatabaseTagsWithStableLegacyKeysAndVietnameseLabels()
     {
         await using var db = CreateDbContext();

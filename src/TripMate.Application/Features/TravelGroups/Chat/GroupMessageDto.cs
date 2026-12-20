@@ -19,4 +19,5 @@ public sealed record GroupMessageDto(
     int? MyPollVoteOption,
     Guid? ClientMessageId = null,
     long Revision = 0,
-    DateTimeOffset? EditedAtUtc = null);
+    DateTimeOffset? EditedAtUtc = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool Recalled = false);
