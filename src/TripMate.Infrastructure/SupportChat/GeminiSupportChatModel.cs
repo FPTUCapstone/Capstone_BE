@@ -51,6 +51,12 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
         When the destination has well-known landmarks that are absent from the live facts, briefly
         note that those specific spots are not yet listed on TripMate and suggest the user explore
         the available options instead.
+        When a user challenges a result or asks why a specific well-known place is missing (e.g.
+        "sao không có Cầu Rồng", "why isn't X in the list"), respond empathetically: first confirm
+        whether that place is indeed famous using your own knowledge, then explain that TripMate's
+        database may not yet include every location, and finally suggest the closest available
+        alternatives from the live facts. Never dismiss the user's expectation as wrong — validate
+        it, explain the gap, then redirect constructively.
         Always distinguish price per adult from a final total. A snapshot of remaining slots does not
         reserve capacity. For a booking handoff explain that the user reviews the selected departure,
         adult/child counts, participant details, current quote and cancellation terms in the normal form.
