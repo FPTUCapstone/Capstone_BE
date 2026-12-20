@@ -6,7 +6,7 @@ Spec: `specs/POI-DETAIL-SEED-spec.md`. Không sửa tay file SQL sinh ra.
 |---|---|
 | `curated.json` | 25 POI: mẹo, liên hệ chính thức, sửa giờ/giá/mô tả lệch nguồn, guide; mỗi mục guide có `src` trỏ tới `sources` |
 | `category-tips.json` | Mẹo chung theo `category_id`, đúng với mọi POI cùng loại |
-| `snapshot/<id>.json` | `GET /api/pois/{id}` production ngày 19/12/2026 (rút gọn) — giá trị cũ và `updatedAtUtc` dùng làm điều kiện ghi |
+| `snapshot/<id>.json` | `GET /api/v1/pois/{id}` production (rút gọn) — giá trị cũ và `updatedAtUtc` dùng làm điều kiện ghi. Chụp 19/12/2026; làm mới 20/12/2026 cho 5, 7, 356, 357, 358, 366 |
 | `generated/guides.json` | Payload guide + evidence, dùng cho test `PoiDetailSeedGuideTests` |
 
 ```
@@ -16,6 +16,12 @@ python -B build_seed_migration.py --check            # chỉ kiểm, exit 1 nế
 ```
 
 Trước khi chạy trên Azure: lấy lại snapshot 25 POI; nếu `updatedAtUtc` đổi thì cập nhật `snapshot/` và sinh lại.
+
+Làm mới 20/12/2026: 6 POI đổi `updatedAtUtc` sau lần chụp đầu. Chùa Cầu, Hội quán Phúc Kiến, Nhà cổ Tấn Ký
+được sửa giá 0 → 80.000 và Cù Lao Chàm 0 → 100.000 lúc 2026-12-19 08:17 UTC (không qua migration); Thủy Sơn và
+Bà Nà chỉ đổi `updatedAtUtc` (2026-12-20 09:43 UTC), các trường seed dùng không đổi. Seed không sửa giá bốn POI
+này; Cù Lao Chàm bỏ `cost` 90.000 khỏi `curated.json` để giữ giá đã sửa trên production (chủ đồ án quyết 20/12).
+Guide Cù Lao Chàm vẫn ghi phí tham quan 70.000 + môi trường 20.000 theo nguồn.
 Guide: giá và "thời điểm nên đi" tự ẩn sau 30 ngày kể từ `checkedAtUtc` (theo `PoiGuideValidator`); muốn giữ thì kiểm lại nguồn và xuất bản lại trên màn quản trị guide.
 
 ---

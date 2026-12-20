@@ -6,7 +6,7 @@
   "latitude": 15.8788,
   "longitude": 108.3283,
   "description": "Hội quán Phúc Kiến (46 Trần Phú, Hội An) được xây dựng từ cuối thế kỷ XVII để thờ Thiên Hậu Thánh Mẫu, nổi bật với cổng tam quan mái ngói lưu ly và nghệ thuật chạm khắc gỗ tinh xảo.",
-  "estimatedVisitCost": 0.0,
+  "estimatedVisitCost": 80000.0,
   "averageVisitDurationMinutes": 30,
   "openingHours": [
     {
@@ -55,6 +55,6 @@
   "phoneNumber": null,
   "websiteUrl": null,
   "visitTips": null,
-  "updatedAtUtc": "2026-12-10T01:13:41.2934245+00:00",
+  "updatedAtUtc": "2026-12-19T08:17:12.2245458+00:00",
   "guide": null
 }

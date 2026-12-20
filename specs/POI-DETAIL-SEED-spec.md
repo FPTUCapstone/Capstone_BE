@@ -11,6 +11,8 @@ Chưa có mã Jira; đề xuất tạo ticket trước khi mở PR.
   Mỹ Sơn 06:30–17:30 (BQL: 06:00–17:00); Rừng dừa Bảy Mẫu giá vé 150.000 (vé vào 30.000, thúng tính riêng);
   Cù Lao Chàm giá 0 (phí tham quan 70.000 + môi trường 20.000); Trà Quế "hơn 300 năm" (Trung tâm Bảo tồn Hội An: thế kỷ XVI);
   Tấn Ký ghi "đầu tiên được công nhận di tích" (nguồn lệch năm 1985/1990).
+  Cập nhật 20/12/2026: production đã sửa giá Cù Lao Chàm thành 100.000 (19/12 08:17 UTC); chủ đồ án quyết giữ giá
+  đó, seed không sửa giá Cù Lao Chàm nữa.
 - TM-251 (chưa merge) giữ 8 POI khác theo `updated_at` snapshot 06/12; seed này không được chạm 8 POI đó.
 
 ## 2. Phạm vi (đã chọn với chủ đồ án ngày 19/12/2026)

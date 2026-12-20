@@ -6,7 +6,7 @@
   "latitude": 15.8775,
   "longitude": 108.3278,
   "description": "Nhà cổ Tấn Ký hơn 200 năm tuổi là ngôi nhà cổ đầu tiên tại Hội An được công nhận Di tích Quốc gia, kết hợp tinh hoa kiến trúc Việt – Hoa – Nhật và vẫn được gia tộc gìn giữ nguyên vẹn.",
-  "estimatedVisitCost": 0.0,
+  "estimatedVisitCost": 80000.0,
   "averageVisitDurationMinutes": 30,
   "openingHours": [
     {
@@ -55,6 +55,6 @@
   "phoneNumber": null,
   "websiteUrl": null,
   "visitTips": null,
-  "updatedAtUtc": "2026-12-10T01:13:41.2934245+00:00",
+  "updatedAtUtc": "2026-12-19T08:17:12.2245458+00:00",
   "guide": null
 }
