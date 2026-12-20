@@ -1,0 +1,60 @@
+{
+  "id": 336,
+  "name": "Bãi biển Mỹ Khê",
+  "status": "Active",
+  "categoryId": 68,
+  "latitude": 16.061694,
+  "longitude": 108.246935,
+  "description": "Bãi biển Mỹ Khê sở hữu bờ cát trắng mịn, làn nước trong xanh và sóng êm quanh năm, từng được tạp chí Forbes bình chọn là một trong những bãi biển quyến rũ nhất hành tinh.",
+  "estimatedVisitCost": 0.0,
+  "averageVisitDurationMinutes": 90,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-16T00:51:45.0796328+00:00",
+  "guide": null
+}

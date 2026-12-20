@@ -1,0 +1,447 @@
+{
+  "checkedAtUtc": "2026-12-19T00:00:00",
+  "sources": {
+    "DF_PRICES": { "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites", "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026" },
+    "CHAM_TICKET": { "url": "https://chammuseum.vn/ve-tham-quan/", "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Vé tham quan" },
+    "CHAM_RULES": { "url": "https://chammuseum.vn/noi-quy-tham-quan/", "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Nội quy tham quan" },
+    "CHAM_SERVICE": { "url": "https://chammuseum.vn/dich-vu/", "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Dịch vụ" },
+    "TT_CHAM": { "url": "https://tuoitre.vn/le-2-9-bao-tang-co-nhieu-bao-vat-quoc-gia-nhat-da-nang-mo-cua-mien-phi-100260831121235207.htm", "publisher": "Tuổi Trẻ Online (31/8/2026)" },
+    "BTDN_INFO": { "url": "https://baotangdanang.vn/danh-cho-du-khach/thong-tin-can-biet", "publisher": "Trung tâm Quản lý Di sản và Bảo tàng Đà Nẵng – Thông tin cần biết" },
+    "BTMT_TICKET": { "url": "https://baotangdanang.vn/thong-bao-gia-ve-tham-quan-bao-tang-my-thuat-da-nang", "publisher": "Trung tâm Quản lý Di sản và Bảo tàng Đà Nẵng – Giá vé Bảo tàng Mỹ thuật" },
+    "DF_NHS": { "url": "https://danangfantasticity.com/en/di-san-canh-quan/danh-thang-ngu-hanh-son-da-nang", "publisher": "Cổng thông tin du lịch Đà Nẵng – Danh thắng Ngũ Hành Sơn" },
+    "SW_BANA": { "url": "https://sunworld.vn/vi/banahills/", "publisher": "Sun World Ba Na Hills" },
+    "SW_BANA_INTRO": { "url": "https://sunworld.vn/vi/banahills/gioi-thieu", "publisher": "Sun World Ba Na Hills – Giới thiệu" },
+    "NTT": { "url": "https://nuithantai.vn/", "publisher": "Công viên suối khoáng nóng Núi Thần Tài" },
+    "DF_CAURONG": { "url": "https://danangfantasticity.com/en/cac-cay-cau/cau-rong", "publisher": "Cổng thông tin du lịch Đà Nẵng – Cầu Rồng" },
+    "TT_CAURONG": { "url": "https://tuoitre.vn/cau-rong-da-nang-phun-lua-lien-tiep-6-dem-trong-dip-le-quoc-khanh-100260824164014057.htm", "publisher": "Tuổi Trẻ Online (24/8/2026)" },
+    "DF_BEACH": { "url": "https://danangfantasticity.com/en/bien-vi/bien-da-nang-2", "publisher": "Cổng thông tin du lịch Đà Nẵng – Biển Đà Nẵng" },
+    "DF_MYKHE": { "url": "https://danangfantasticity.com/en/bien-my-khe", "publisher": "Cổng thông tin du lịch Đà Nẵng – Biển Mỹ Khê" },
+    "DF_LINHUNG": { "url": "https://danangfantasticity.com/kham-pha/chua-linh-ung-bai-but-da-nang.html", "publisher": "Cổng thông tin du lịch Đà Nẵng – Chùa Linh Ứng Bãi Bụt" },
+    "DF_CHOHAN": { "url": "https://danangfantasticity.com/en/cho-khu-mua-sam/cho-han-da-nang", "publisher": "Cổng thông tin du lịch Đà Nẵng – Chợ Hàn" },
+    "DF_HAIVAN": { "url": "https://danangfantasticity.com/en/di-san-canh-quan/deo-hai-van-thien-ha-de-nhat-hung-quan", "publisher": "Cổng thông tin du lịch Đà Nẵng – Đèo Hải Vân" },
+    "DF_LOVE": { "url": "https://danangfantasticity.com/en/cau-tau-tinh-yeu-voi-nhung-o-khoa-dac-biet-sap-co-tai-da-nang", "publisher": "Cổng thông tin du lịch Đà Nẵng – Cầu tàu tình yêu" },
+    "DF_CACHEP": { "url": "https://danangfantasticity.com/en/kham-pha/timelapse-lap-dat-ca-chep-hoa-rong-tai-dhc-marina-da-nang", "publisher": "Cổng thông tin du lịch Đà Nẵng – Tượng Cá chép hóa Rồng" },
+    "DF_CHURCH": { "url": "https://danangfantasticity.com/en/co-so-ton-giao/nha-tho-giao-xu-chanh-toa-da-nang-vn", "publisher": "Cổng thông tin du lịch Đà Nẵng – Nhà thờ Chánh tòa Đà Nẵng" },
+    "DF_STONE": { "url": "https://danangfantasticity.com/en/nghe-thu-cong-truyen-thong-da-nang/nghe-dieu-khac-da-my-nghe-non-nuoc", "publisher": "Cổng thông tin du lịch Đà Nẵng – Nghề điêu khắc đá mỹ nghệ Non Nước" },
+    "HA_CHUACAU": { "url": "https://www.hoianworldheritage.org.vn/vi/news/Diem-di-tich/Chua-Cau-8.hwh", "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Chùa Cầu" },
+    "HA_TRAQUE": { "url": "https://www.hoianworldheritage.org.vn/vi/news/Lang-nghe/diem-tham-quan-lang-rau-tra-que-1902.hwh", "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Làng rau Trà Quế" },
+    "HA_THANHHA": { "url": "https://www.hoianworldheritage.org.vn/vi/news/Lang-nghe/Tham-quan-Lang-gom-Thanh-Ha-648.hwh", "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Làng gốm Thanh Hà" },
+    "HA_RUNGDUA": { "url": "https://www.hoianworldheritage.org.vn/vi/news/Danh-thang/Rung-dua-7-mau-346.hwh", "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Rừng dừa 7 mẫu" },
+    "VNE_HOIAN": { "url": "https://vnexpress.net/cam-nang-du-lich-hoi-an-4446174.html", "publisher": "VnExpress – Cẩm nang du lịch Hội An (cập nhật 16/4/2026)" },
+    "DF_TANKY": { "url": "https://danangfantasticity.com/en/nha-co-tan-ky", "publisher": "Cổng thông tin du lịch Đà Nẵng – Nhà cổ Tấn Ký" },
+    "DF_PHUCKIEN": { "url": "https://danangfantasticity.com/en/kien-truc/hoi-quan-phuc-kien", "publisher": "Cổng thông tin du lịch Đà Nẵng – Hội quán Phúc Kiến" },
+    "MS_HOURS": { "url": "https://mysonsanctuary.com.vn/tin-tuc/gio-mo-dong-cua-va-lich-bieu-dien-van-nghe.html", "publisher": "Ban Quản lý Di sản văn hóa Mỹ Sơn – Giờ mở cửa và lịch biểu diễn" },
+    "MS_TICKET": { "url": "https://mysonsanctuary.com.vn/tin-tuc/gia-ve-tham-quan.html", "publisher": "Ban Quản lý Di sản văn hóa Mỹ Sơn – Giá vé tham quan" },
+    "MS_INTRO": { "url": "https://mysonsanctuary.com.vn/gioi-thieu.html", "publisher": "Ban Quản lý Di sản văn hóa Mỹ Sơn – Giới thiệu" },
+    "VNE_CLC": { "url": "https://vnexpress.net/cam-nang-du-lich-cu-lao-cham-4751193.html", "publisher": "VnExpress – Cẩm nang du lịch Cù Lao Chàm (cập nhật 14/7/2026)" }
+  },
+  "pois": [
+    {
+      "id": 1,
+      "hours": { "open": "07:00", "close": "17:00" },
+      "phone": "0236 3574 801",
+      "website": "https://chammuseum.vn/",
+      "visitTips": "Mở cửa 07:00–17:00 mỗi ngày, kể cả Lễ, Tết. Có thuyết minh tự phục vụ: kết nối Wi-Fi của bảo tàng rồi mở chamaudio.com, chọn tiếng Việt, Anh hoặc Pháp và quét mã cạnh hiện vật. Mang thẻ sinh viên hoặc giấy tờ thường trú Đà Nẵng để mua vé ưu đãi. Không dùng đèn flash, chân máy và không chạm vào hiện vật.",
+      "guide": {
+        "highlights": [
+          { "text": "Lưu giữ 12 bảo vật quốc gia, nhiều nhất thành phố Đà Nẵng, trong đó có bàn thờ Trà Kiệu và tượng Bồ tát Tara.", "src": "TT_CHAM" }
+        ],
+        "activities": [
+          { "title": "Nghe thuyết minh điện tử qua chamaudio.com", "notes": "Kết nối Wi-Fi bảo tàng, chọn tiếng Việt, Anh hoặc Pháp.", "src": "CHAM_SERVICE" },
+          { "title": "Thuyết minh cho đoàn từ 15 người", "notes": "07:30–11:00 và 14:00–17:00; tiếng Anh, Pháp cần đặt trước ít nhất 3 ngày.", "src": "CHAM_SERVICE" }
+        ],
+        "prices": [
+          { "label": "Vé thông thường", "amountMin": 60000, "unit": "người", "src": "CHAM_TICKET" },
+          { "label": "Vé ưu đãi cho người thường trú Đà Nẵng, sinh viên", "amountMin": 20000, "unit": "người", "src": "CHAM_TICKET" }
+        ],
+        "rules": [
+          { "text": "Không chạm vào hiện vật, không leo hay ngồi lên bục trưng bày.", "src": "CHAM_RULES" },
+          { "text": "Không dùng đèn flash và chân máy khi chụp ảnh.", "src": "CHAM_RULES" },
+          { "text": "Gửi hành lý trên 3 kg tại nơi quy định; không ăn uống, hút thuốc trong khu trưng bày.", "src": "CHAM_RULES" }
+        ],
+        "faq": [
+          { "question": "Ai được miễn vé?", "answer": "Trẻ em dưới 16 tuổi và học sinh, người Việt Nam từ 60 tuổi, người khuyết tật và khách ngoại giao; mọi người được miễn vé vào mùng 1 Tết, 29/3, 10/3 âm lịch và 2/9.", "src": "CHAM_TICKET" }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "hours": { "open": "08:00", "close": "17:00" },
+      "phone": "0236 3886 236",
+      "website": "https://baotangdanang.vn/",
+      "visitTips": "Bảo tàng mở cửa 08:00–17:00 mỗi ngày. Nếu muốn xem cơ sở 2 (281 Phan Bội Châu), lưu ý nơi này nghỉ trưa 11:30–13:30. Người thường trú Đà Nẵng và sinh viên được mua vé ưu đãi, nhớ mang giấy tờ.",
+      "guide": {
+        "highlights": [
+          { "text": "Cơ sở 1 mở cửa 08:00–17:00 hằng ngày; cơ sở 2 tại 281 Phan Bội Châu mở 07:30–11:30 và 13:30–16:30.", "src": "BTDN_INFO" }
+        ],
+        "prices": [
+          { "label": "Vé thông thường", "amountMin": 50000, "unit": "người", "src": "DF_PRICES" },
+          { "label": "Vé cho người thường trú Đà Nẵng, sinh viên", "amountMin": 20000, "unit": "người", "src": "DF_PRICES" }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "phone": "0236 3886 236",
+      "website": "https://baotangdanang.vn/",
+      "visitTips": "Mở cửa 08:00–17:00 mỗi ngày. Học sinh, sinh viên mua vé giảm; người dưới 18 tuổi và người từ 60 tuổi được miễn vé, nên mang giấy tờ để xuất trình. Phù hợp ghép lịch với Bảo tàng Đà Nẵng vì cùng đơn vị quản lý.",
+      "guide": {
+        "prices": [
+          { "label": "Vé thông thường", "amountMin": 20000, "unit": "người", "src": "BTMT_TICKET" },
+          { "label": "Vé học sinh, sinh viên", "amountMin": 10000, "unit": "người", "src": "BTMT_TICKET" }
+        ],
+        "faq": [
+          { "question": "Ai được miễn vé?", "answer": "Người dưới 18 tuổi, người Việt Nam từ 60 tuổi, người khuyết tật có giấy xác nhận và người thuộc diện chính sách hưởng thụ văn hóa.", "src": "BTMT_TICKET" }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "hours": { "open": "07:00", "close": "17:00" },
+      "visitTips": "Đường lên núi là các bậc đá, nên đi giày đế bám và mang nước. Có thể mua vé lên cổng 01 hoặc cổng 02; nếu đi thang máy phải mua thêm vé thang máy. Động Âm Phủ bán vé riêng. Đi buổi sáng sớm để tránh nắng và đông khách.",
+      "guide": {
+        "highlights": [
+          { "text": "Ngũ Hành Sơn gồm Thủy Sơn, Kim Sơn, Hỏa Sơn, Thổ Sơn và Mộc Sơn; danh thắng được đón bằng di tích quốc gia đặc biệt năm 2019.", "src": "DF_NHS" },
+          { "text": "Thủy Sơn có chùa Tam Thai, chùa Linh Ứng, động Huyền Không, Vọng Giang Đài và Vọng Hải Đài.", "src": "DF_NHS" },
+          { "text": "Lễ hội Quán Thế Âm Ngũ Hành Sơn là di sản văn hóa phi vật thể quốc gia.", "src": "DF_NHS" }
+        ],
+        "prices": [
+          { "label": "Vé Thủy Sơn – người lớn", "amountMin": 40000, "unit": "người", "src": "DF_PRICES" },
+          { "label": "Vé Thủy Sơn – học sinh, sinh viên", "amountMin": 10000, "unit": "người", "src": "DF_PRICES" },
+          { "label": "Vé động Âm Phủ – người lớn", "amountMin": 20000, "unit": "người", "src": "DF_PRICES" }
+        ],
+        "access": [
+          { "text": "Lên Thủy Sơn qua cổng 01 hoặc cổng 02; đi thang máy cần mua vé dịch vụ thang máy riêng.", "src": "DF_NHS" }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "phone": "1800 1000",
+      "website": "https://sunworld.vn/vi/banahills/",
+      "visitTips": "Khu du lịch mở 08:00–22:00, giờ có thể thay đổi theo mùa. Đỉnh Bà Nà cao 1.487 m, thời tiết thay đổi nhanh trong ngày, nên mang áo khoác mỏng. Nên lên cáp treo buổi sáng để có thời gian đi Cầu Vàng, Làng Pháp trước khi đông khách. Người thường trú Đà Nẵng có giá vé riêng.",
+      "guide": {
+        "highlights": [
+          { "text": "Nằm ở độ cao 1.487 m, cách trung tâm Đà Nẵng hơn 20 km; hệ thống cáp treo nhiều lần xác lập kỷ lục Guinness thế giới.", "src": "SW_BANA_INTRO" },
+          { "text": "Cầu Vàng, Làng Pháp, Thác Thần Mặt Trời, Quảng trường Nhật Thực, vườn hoa tulip và cẩm tú cầu.", "src": "SW_BANA_INTRO" }
+        ],
+        "bestTimes": [
+          { "text": "Khu du lịch mở cửa 08:00–22:00 (có thể thay đổi).", "src": "SW_BANA" }
+        ],
+        "prices": [
+          { "label": "Người lớn (không thường trú Đà Nẵng)", "amountMin": 1000000, "unit": "người", "src": "DF_PRICES" },
+          { "label": "Người cao tuổi, trẻ em (không thường trú)", "amountMin": 800000, "unit": "người", "src": "DF_PRICES" },
+          { "label": "Người lớn thường trú Đà Nẵng", "amountMin": 650000, "unit": "người", "src": "DF_PRICES" }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "phone": "0941 530 777",
+      "website": "https://nuithantai.vn/",
+      "visitTips": "Mang đồ bơi, khăn và đồ thay. Vé vào cổng chưa gồm một số dịch vụ như tắm bùn (tính theo khách, tối thiểu 2 khách mỗi bồn). Nên đến từ sáng vì khu này đóng cửa lúc 17:30.",
+      "guide": {
+        "highlights": [
+          { "text": "Tắm suối khoáng nóng, công viên nước, dòng sông lười, công viên khủng long Jura Park và Đền Thần Tài.", "src": "NTT" }
+        ],
+        "activities": [
+          { "title": "Tắm bùn khoáng", "notes": "200.000 đồng mỗi khách, tối thiểu 2 khách mỗi bồn.", "src": "NTT" },
+          { "title": "Onsen phong cách Nhật Bản", "src": "NTT" }
+        ],
+        "prices": [
+          { "label": "Vé người lớn", "amountMin": 490000, "unit": "người", "src": "DF_PRICES" },
+          { "label": "Vé trẻ em", "amountMin": 245000, "unit": "người", "src": "DF_PRICES" }
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "duration": 45,
+      "visitTips": "Cầu phun lửa và phun nước lúc 21:00 tối thứ Sáu, thứ Bảy, Chủ nhật và các dịp lễ lớn, mỗi lần khoảng 15 phút: phun lửa trước, phun nước sau. Đến trước 20:30 để có chỗ đứng. Nếu đứng gần đầu rồng nên chuẩn bị áo mưa hoặc túi chống nước cho điện thoại. Lịch có thể thay đổi khi thành phố tổ chức sự kiện lớn.",
+      "guide": {
+        "highlights": [
+          { "text": "Dài 666 m, rộng 37,5 m, 6 làn xe; đưa vào sử dụng ngày 29/3/2013.", "src": "DF_CAURONG" },
+          { "text": "Dầm thép tạo hình con rồng bay qua sông Hàn hướng ra biển.", "src": "DF_CAURONG" }
+        ],
+        "activities": [
+          { "title": "Xem phun lửa, phun nước", "minutes": 15, "notes": "21:00 thứ Sáu, thứ Bảy, Chủ nhật: 2 lượt phun lửa, mỗi lượt 9 lần, rồi 3 lượt phun nước.", "src": "TT_CAURONG" }
+        ],
+        "bestTimes": [
+          { "text": "Tối thứ Sáu, thứ Bảy, Chủ nhật và các dịp lễ lớn, từ 21:00.", "src": "DF_CAURONG" }
+        ]
+      }
+    },
+    {
+      "id": 336,
+      "visitTips": "Chỉ tắm biển trong khu vực có cứu hộ và làm theo cờ, biển báo; lực lượng cứu hộ ở biển Đà Nẵng làm việc từ 04:30 đến 19:00. Buổi sáng sớm và chiều muộn mát hơn, nắng gắt nhất khoảng 10:00–15:00. Giữ đồ có giá trị bên mình.",
+      "guide": {
+        "highlights": [
+          { "text": "Được tạp chí Forbes gọi là một trong những bãi biển quyến rũ nhất hành tinh.", "src": "DF_MYKHE" },
+          { "text": "Cách trung tâm thành phố khoảng 2 km.", "src": "DF_BEACH" }
+        ],
+        "activities": [
+          { "title": "Lướt sóng, SUP, mô tô nước, dù lượn", "src": "DF_MYKHE" }
+        ],
+        "rules": [
+          { "text": "Cứu hộ làm việc từ 04:30 đến 19:00 hằng ngày; nên tắm trong khung giờ này.", "src": "DF_BEACH" }
+        ]
+      }
+    },
+    {
+      "id": 338,
+      "visitTips": "Mặc trang phục kín đáo, che vai và gối khi vào chánh điện. Đường lên chùa trên bán đảo Sơn Trà dốc và có nhiều khúc cua; đi xe máy nên giữ tốc độ thấp. Nên đến buổi sáng hoặc chiều muộn để ngắm thành phố và biển khi trời dịu nắng.",
+      "guide": {
+        "highlights": [
+          { "text": "Tượng Phật Quán Thế Âm cao 67 m, bên trong có 12 tầng; tòa sen đường kính 35 m.", "src": "DF_LINHUNG" },
+          { "text": "Khởi công ngày 4/7/2004, khánh thành ngày 30/7/2010, khuôn viên rộng 20 ha với vườn Lâm Tỳ Ni và vườn Lộc Uyển.", "src": "DF_LINHUNG" }
+        ],
+        "access": [
+          { "text": "Nằm ở khu vực Bãi Bụt, bán đảo Sơn Trà, cách trung tâm Đà Nẵng khoảng 10 km về phía đông bắc.", "src": "DF_LINHUNG" }
+        ]
+      }
+    },
+    {
+      "id": 339,
+      "visitTips": "Chợ mở khoảng 06:00–19:00. Hỏi giá và so sánh vài gian trước khi mua đặc sản. Nếu mang mắm hoặc đồ khô lên máy bay, hỏi người bán cách đóng gói kín và kiểm tra quy định hành lý của hãng bay. Giữ ví, điện thoại cẩn thận ở lối đi đông người.",
+      "guide": {
+        "highlights": [
+          { "text": "Gian hàng đặc sản: chả bò, mắm, hải sản khô, trà, bánh kẹo địa phương.", "src": "DF_CHOHAN" },
+          { "text": "Có thể may áo dài và lấy ngay trong khoảng hơn nửa giờ.", "src": "DF_CHOHAN" }
+        ],
+        "activities": [
+          { "title": "Ăn bún chả cá rồi chọn quà mang về", "src": "DF_CHOHAN" }
+        ],
+        "bestTimes": [
+          { "text": "Giờ hoạt động tham khảo 06:00–19:00 mỗi ngày.", "src": "DF_CHOHAN" }
+        ]
+      }
+    },
+    {
+      "id": 341,
+      "visitTips": "Đường đèo dốc và nhiều khúc cua: kiểm tra xe, đổ đầy xăng, dùng số thấp khi xuống dốc. Tránh đi buổi tối, khi sương mù dày hoặc mưa bão; xem dự báo thời tiết trước khi đi. Hải Vân Quan trên đỉnh đèo không thu vé.",
+      "guide": {
+        "highlights": [
+          { "text": "Đèo dài khoảng 20–21 km; Hải Vân Quan nằm ở đỉnh đèo, cao gần 496 m.", "src": "DF_HAIVAN" },
+          { "text": "Hải Vân Quan do vua Minh Mạng cho xây năm 1826; cổng bắc đề \"Hải Vân Quan\", cổng nam khắc \"Thiên hạ đệ nhất hùng quan\".", "src": "DF_HAIVAN" }
+        ],
+        "prices": [
+          { "label": "Tham quan Hải Vân Quan", "amountMin": 0, "unit": "người", "src": "DF_PRICES" }
+        ],
+        "rules": [
+          { "text": "Hạn chế đi vào buổi tối hoặc khi sương mù dày; tránh lên đèo khi mưa bão lớn.", "src": "DF_HAIVAN" }
+        ]
+      }
+    },
+    {
+      "id": 343,
+      "visitTips": "Đi bộ được từ đầu cầu Rồng phía đông, kết hợp xem tượng Cá chép hóa Rồng ngay cạnh. Buổi tối có đèn và đông người; nếu muốn chụp ảnh ít người nên đến lúc sáng sớm. Có thể ghép lịch với giờ cầu Rồng phun lửa tối cuối tuần.",
+      "guide": {
+        "highlights": [
+          { "text": "Thuộc cụm bến du thuyền DHC-Marina, nằm cạnh tượng đá Cá chép hóa Rồng; khách gắn ổ khóa tình yêu làm kỷ niệm.", "src": "DF_LOVE" },
+          { "text": "Tượng Cá chép hóa Rồng cạnh cầu cao 7,5 m, nặng gần 200 tấn, tạc từ 5 khối đá cẩm thạch trắng; đầu rồng được thiết kế phun mưa.", "src": "DF_CACHEP" }
+        ]
+      }
+    },
+    {
+      "id": 344,
+      "visitTips": "Mặc trang phục lịch sự khi vào bên trong và giữ yên lặng; tránh tham quan, chụp ảnh trong giờ thánh lễ. Có thể ghé hang đá Đức Mẹ phía sau nhà thờ. Mặt tiền nhìn ra đường Trần Phú, dễ ghép lịch với Chợ Hàn gần đó.",
+      "guide": {
+        "highlights": [
+          { "text": "Xây năm 1923, cao gần 70 m, theo kiến trúc Gothic; linh mục Louis Vallet đảm trách xây dựng.", "src": "DF_CHURCH" },
+          { "text": "Biểu tượng con gà trên nóc làm bằng hợp kim nhẹ nên người dân gọi là nhà thờ Con Gà; phía sau có hang đá Đức Mẹ mô phỏng hang Lộ Đức ở Pháp.", "src": "DF_CHURCH" }
+        ]
+      }
+    },
+    {
+      "id": 345,
+      "visitTips": "Chỉ tắm ở khu vực có cứu hộ và làm theo cờ, biển báo; cứu hộ biển Đà Nẵng làm việc từ 04:30 đến 19:00. Bãi nằm gần Ngũ Hành Sơn và làng đá Non Nước, có thể ghép lịch trong nửa ngày. Tránh tắm biển khi trời tối hoặc biển động.",
+      "guide": {
+        "highlights": [
+          { "text": "Bãi biển trải dài gần 5 km, cát sạch và rộng, nước trong xanh.", "src": "DF_BEACH" }
+        ],
+        "rules": [
+          { "text": "Cứu hộ làm việc từ 04:30 đến 19:00 hằng ngày; nên tắm trong khung giờ này.", "src": "DF_BEACH" }
+        ]
+      }
+    },
+    {
+      "id": 346,
+      "visitTips": "Tham quan làng không mất phí. Hỏi rõ chất liệu đá, kích thước và chi phí vận chuyển trước khi mua tượng lớn. Có thể ghép lịch với Ngũ Hành Sơn và bãi biển Non Nước gần đó.",
+      "guide": {
+        "highlights": [
+          { "text": "Nghề điêu khắc đá mỹ nghệ Non Nước hình thành khoảng thế kỷ XVII, do cụ Huỳnh Bá Quát (gốc Thanh Hóa) khởi dựng.", "src": "DF_STONE" },
+          { "text": "Được đưa vào Danh mục di sản văn hóa phi vật thể quốc gia, loại hình nghề thủ công truyền thống, năm 2014.", "src": "DF_STONE" }
+        ],
+        "prices": [
+          { "label": "Tham quan làng nghề", "amountMin": 0, "unit": "người", "src": "DF_PRICES" }
+        ]
+      }
+    },
+    {
+      "id": 355,
+      "phone": "0843 42 8888",
+      "website": "https://www.hoianworldheritage.org.vn/",
+      "visitTips": "Vé tham quan dùng để vào bên trong một số di tích như Chùa Cầu, hội quán Phúc Kiến, nhà cổ Tấn Ký; vé có giá trị 24 giờ. Nhà cổ, hội quán thường đóng cửa khoảng 17:00 nên tham quan bên trong vào buổi sáng hoặc chiều, để buổi tối dạo phố đèn lồng. Ba tháng đầu năm là thời điểm dễ chịu; ba tháng cuối năm là mùa mưa và có thể ngập.",
+      "guide": {
+        "bestTimes": [
+          { "text": "Ba tháng đầu năm là thời gian lý tưởng; tháng 4 đến tháng 6 là mùa cao điểm; ba tháng cuối năm là mùa mưa.", "src": "VNE_HOIAN" },
+          { "text": "Khu vực sông Hoài nhộn nhịp nhất từ 18:00 đến 22:00.", "src": "VNE_HOIAN" }
+        ],
+        "activities": [
+          { "title": "Đi thuyền, thả hoa đăng trên sông Hoài", "notes": "Thuyền khoảng 200.000 đồng mỗi chiếc, hoa đăng 10.000 đồng mỗi chiếc.", "src": "VNE_HOIAN" }
+        ],
+        "prices": [
+          { "label": "Vé tham quan – khách Việt Nam", "amountMin": 80000, "unit": "người", "src": "DF_PRICES" },
+          { "label": "Vé tham quan – khách quốc tế", "amountMin": 120000, "unit": "người", "src": "DF_PRICES" },
+          { "label": "Trẻ em cao 1–1,4 m", "amountMin": 50000, "unit": "người", "src": "DF_PRICES" }
+        ]
+      }
+    },
+    {
+      "id": 356,
+      "visitTips": "Đi bộ qua và vào bên trong Chùa Cầu cần vé tham quan phố cổ Hội An. Buổi sáng sớm ít người hơn để chụp ảnh. Đây là công trình gỗ cổ: không leo lên lan can, không chạm vào tượng.",
+      "guide": {
+        "highlights": [
+          { "text": "Do thương nhân Nhật Bản xây vào đầu thế kỷ 17; phần chùa được dựng thêm năm 1653.", "src": "HA_CHUACAU" },
+          { "text": "Hai đầu cầu có tượng thú bằng gỗ đứng chầu: một đầu tượng chó, một đầu tượng khỉ.", "src": "HA_CHUACAU" },
+          { "text": "Chùa không thờ Phật mà thờ Bắc Đế Trấn Võ; công trình đã qua ít nhất sáu lần trùng tu.", "src": "HA_CHUACAU" }
+        ],
+        "prices": [
+          { "label": "Vé tham quan phố cổ – khách Việt Nam", "amountMin": 80000, "unit": "người", "src": "DF_PRICES" },
+          { "label": "Vé tham quan phố cổ – khách quốc tế", "amountMin": 120000, "unit": "người", "src": "DF_PRICES" }
+        ]
+      }
+    },
+    {
+      "id": 357,
+      "visitTips": "Vào cửa bằng vé tham quan phố cổ Hội An. Mở cửa thường từ 07:00 đến 17:00. Giữ yên lặng ở gian thờ và hỏi trước khi chụp ảnh người đang lễ.",
+      "guide": {
+        "highlights": [
+          { "text": "Năm 1697 thương nhân Phúc Kiến mua lại khu đất chùa cũ; từ năm 1757 mang tên Phúc Kiến hội quán; xếp hạng di tích quốc gia năm 1990.", "src": "DF_PHUCKIEN" },
+          { "text": "Thờ Thiên Hậu Thánh Mẫu ở gian chính; chính điện trưng bày mô hình thuyền buồm cổ của thương nhân thế kỷ 19.", "src": "DF_PHUCKIEN" }
+        ],
+        "bestTimes": [
+          { "text": "Dịp Tết Nguyên tiêu (rằm tháng Giêng) và vía Bà Thiên Hậu (23 tháng 3 âm lịch).", "src": "DF_PHUCKIEN" }
+        ]
+      }
+    },
+    {
+      "id": 358,
+      "hours": { "open": "08:00", "close": "17:45" },
+      "description": "Nhà cổ Tấn Ký trên đường Nguyễn Thái Học, giữa phố cổ Hội An, được xây khoảng cuối thế kỷ XVIII và được gia đình gìn giữ suốt bảy thế hệ. Ngôi nhà kết hợp phong cách kiến trúc Việt – Trung – Nhật, lợp mái ngói âm dương.",
+      "visitTips": "Mở cửa hằng ngày 08:00–11:30 và 13:30–17:45, nghỉ trưa. Vào cửa bằng vé tham quan phố cổ Hội An. Nhà còn người ở, nên nói nhỏ và không chạm vào đồ trưng bày.",
+      "guide": {
+        "highlights": [
+          { "text": "Xây khoảng cuối thế kỷ XVIII, được gìn giữ suốt bảy thế hệ.", "src": "DF_TANKY" },
+          { "text": "Kết hợp ba phong cách kiến trúc Việt – Trung – Nhật, mái ngói âm dương.", "src": "DF_TANKY" }
+        ],
+        "bestTimes": [
+          { "text": "Mở cửa thứ Hai đến Chủ nhật: 08:00–11:30 và 13:30–17:45.", "src": "DF_TANKY" }
+        ]
+      }
+    },
+    {
+      "id": 359,
+      "cost": 30000,
+      "visitTips": "Vé vào khu rừng dừa chưa gồm đi thuyền thúng. Một thúng khoảng 200.000 đồng cho khoảng một tiếng và chở tối đa hai người; hỏi rõ giá trước khi lên thúng. Mang mũ, kem chống nắng; nên đi buổi sáng hoặc chiều mát.",
+      "guide": {
+        "highlights": [
+          { "text": "Thuộc thôn 2, xã Cẩm Thanh, cách phố cổ khoảng 3 km về phía đông; xưa có khoảng 7 mẫu dừa nước, nay rộng gần gấp đôi.", "src": "HA_RUNGDUA" },
+          { "text": "Từng là khu căn cứ địa cách mạng trong thời chiến tranh.", "src": "HA_RUNGDUA" }
+        ],
+        "activities": [
+          { "title": "Đi thuyền thúng trong rừng dừa", "minutes": 60, "notes": "Khoảng 200.000 đồng mỗi thúng, tối đa hai người.", "src": "VNE_HOIAN" }
+        ],
+        "prices": [
+          { "label": "Vé vào rừng dừa Cẩm Thanh", "amountMin": 30000, "unit": "người", "src": "DF_PRICES" }
+        ]
+      }
+    },
+    {
+      "id": 360,
+      "visitTips": "Đến buổi sáng để xem nghệ nhân chuốt gốm và tự thử làm một sản phẩm. Nếu mua gốm mang đi xa, nhờ người bán gói chống vỡ. Làng cách phố cổ khoảng 3 km, đi xe đạp được.",
+      "guide": {
+        "highlights": [
+          { "text": "Làng hình thành từ thế kỷ 16, cách phố cổ Hội An khoảng 3 km về phía tây nam.", "src": "HA_THANHHA" }
+        ],
+        "activities": [
+          { "title": "Xem nghệ nhân trình diễn chuốt gốm và thử làm nghệ nhân", "src": "HA_THANHHA" }
+        ],
+        "prices": [
+          { "label": "Vé tham quan làng gốm", "amountMin": 35000, "unit": "người", "src": "DF_PRICES" }
+        ]
+      }
+    },
+    {
+      "id": 361,
+      "visitTips": "Bãi cách trung tâm Hội An khoảng 3 km, đi xe đạp được. Chỉ tắm ở khu vực có cứu hộ, làm theo cờ và biển báo; tránh tắm khi biển động. Nắng gắt nhất khoảng 10:00–15:00.",
+      "guide": {
+        "highlights": [
+          { "text": "Cách trung tâm Hội An 3 km, biển trong xanh, sạch; năm 2011 CNN bình chọn là một trong 50 bãi biển đẹp nhất thế giới.", "src": "VNE_HOIAN" }
+        ]
+      }
+    },
+    {
+      "id": 363,
+      "description": "Làng rau Trà Quế hình thành từ thế kỷ XVI, thuộc vùng Cẩm Hà, cách trung tâm phố cổ Hội An khoảng 2,5 km về phía bắc. Đất màu mỡ và hệ thống sông đầm bao quanh giúp làng nổi tiếng với rau thơm; du khách có thể thử làm nông dân trồng rau và thưởng thức nước hạt é.",
+      "visitTips": "Đi vào buổi sáng sớm hoặc chiều mát để xem nông dân làm vườn và tránh nắng. Mang mũ, giày dễ lội. Từ phố cổ có thể đạp xe khoảng 2,5 km tới làng.",
+      "guide": {
+        "highlights": [
+          { "text": "Làng hình thành vào thế kỷ XVI, cách trung tâm phố cổ khoảng 2,5 km về phía bắc.", "src": "HA_TRAQUE" }
+        ],
+        "activities": [
+          { "title": "Trải nghiệm làm nông dân trồng rau", "src": "HA_TRAQUE" },
+          { "title": "Thưởng thức nước hạt é", "src": "HA_TRAQUE" }
+        ],
+        "prices": [
+          { "label": "Vé tham quan làng rau", "amountMin": 35000, "unit": "người", "src": "DF_PRICES" }
+        ]
+      }
+    },
+    {
+      "id": 365,
+      "hours": { "open": "06:00", "close": "17:00" },
+      "phone": "0235 3731 309",
+      "website": "https://mysonsanctuary.com.vn/",
+      "visitTips": "Mở cửa 06:00–17:00 mỗi ngày, kể cả ngày lễ. Đến sớm để tránh nắng gắt giữa trưa; mang mũ, nước và giày đi bộ. Dân ca Chăm biểu diễn vào thứ Hai, thứ Tư, thứ Sáu lúc 09:00 và 14:45 tại dốc tháp H. Không leo lên các tháp và tường gạch cổ.",
+      "guide": {
+        "highlights": [
+          { "text": "Được UNESCO công nhận Di sản Văn hóa Thế giới năm 1999.", "src": "MS_INTRO" }
+        ],
+        "activities": [
+          { "title": "Xem biểu diễn dân ca Chăm", "notes": "Thứ Hai, thứ Tư, thứ Sáu lúc 09:00 và 14:45, tại dốc tháp H.", "src": "MS_HOURS" }
+        ],
+        "bestTimes": [
+          { "text": "Mở cửa từ 06:00 đến 17:00 tất cả các ngày trong tuần, kể cả ngày lễ.", "src": "MS_HOURS" }
+        ],
+        "prices": [
+          { "label": "Khách Việt Nam (gồm phí tham quan và dịch vụ)", "amountMin": 100000, "unit": "người", "src": "MS_TICKET" },
+          { "label": "Khách nước ngoài (gồm phí tham quan và dịch vụ)", "amountMin": 150000, "unit": "người", "src": "MS_TICKET" }
+        ]
+      }
+    },
+    {
+      "id": 366,
+      "visitTips": "Đi từ tháng 3 đến tháng 8 khi biển lặng; các tháng còn lại hay có bão, tàu có thể ngừng chạy và cảng dừng tàu khi gió mạnh. Ngoài vé ca nô, mỗi người trả phí tham quan và phí môi trường, an ninh trên đảo. Hạn chế mang túi nilon, đồ nhựa dùng một lần; không giẫm, bẻ san hô khi lặn.",
+      "guide": {
+        "highlights": [
+          { "text": "Chùa Hải Tạng xây năm 1758; giếng cổ Chăm khoảng 200 năm tuổi ở xóm Cấm; bãi Chồng và bãi Ông có cát trắng.", "src": "VNE_CLC" }
+        ],
+        "activities": [
+          { "title": "Lặn ngắm san hô", "notes": "200.000 đồng đến 1 triệu đồng mỗi lần tùy hình thức.", "src": "VNE_CLC" }
+        ],
+        "bestTimes": [
+          { "text": "Từ tháng 3 đến tháng 8: trời trong, biển lặng, ít mưa; các tháng khác thường có bão và hầu hết tàu du lịch không chạy.", "src": "VNE_CLC" }
+        ],
+        "prices": [
+          { "label": "Phí tham quan", "amountMin": 70000, "unit": "người", "src": "VNE_CLC" },
+          { "label": "Phí môi trường và an ninh", "amountMin": 20000, "unit": "người", "src": "VNE_CLC" },
+          { "label": "Ca nô từ cửa Đại (15–20 phút)", "amountMin": 350000, "unit": "người", "src": "VNE_CLC" }
+        ],
+        "rules": [
+          { "text": "Không nên dùng đồ nilon khi đến đảo; bảo vệ hệ sinh thái biển khi lặn ngắm san hô.", "src": "VNE_CLC" }
+        ]
+      }
+    }
+  ]
+}

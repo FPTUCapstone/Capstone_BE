@@ -1,0 +1,60 @@
+{
+  "id": 3,
+  "name": "Bảo tàng Mỹ thuật Đà Nẵng",
+  "status": "Active",
+  "categoryId": 1,
+  "latitude": 16.073538,
+  "longitude": 108.219823,
+  "description": "Bảo tàng Mỹ thuật Đà Nẵng (78 Lê Duẩn, Hải Châu) trưng bày hơn 1.000 tác phẩm mỹ thuật hiện đại, mỹ thuật dân gian và thủ công truyền thống đặc sắc của khu vực miền Trung – Tây Nguyên. Mở cửa hằng ngày 08:00–17:00.",
+  "estimatedVisitCost": 20000.0,
+  "averageVisitDurationMinutes": 75,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-10T01:13:41.2934245+00:00",
+  "guide": null
+}

@@ -1,0 +1,60 @@
+{
+  "id": 356,
+  "name": "Chùa Cầu",
+  "status": "Active",
+  "categoryId": 54,
+  "latitude": 15.877,
+  "longitude": 108.3277,
+  "description": "Chùa Cầu (Lai Viễn Kiều) được xây dựng từ đầu thế kỷ XVII bởi thương nhân Nhật Bản, là biểu tượng kiến trúc – văn hóa tiêu biểu nhất của đô thị cổ Hội An.",
+  "estimatedVisitCost": 80000.0,
+  "averageVisitDurationMinutes": 30,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-19T08:17:12.2245458+00:00",
+  "guide": null
+}

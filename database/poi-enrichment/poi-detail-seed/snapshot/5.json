@@ -1,0 +1,60 @@
+{
+  "id": 5,
+  "name": "Núi Thủy Sơn - Ngũ Hành Sơn",
+  "status": "Active",
+  "categoryId": 2,
+  "latitude": 16.003759,
+  "longitude": 108.263876,
+  "description": "Núi Thủy Sơn là ngọn núi lớn và đẹp nhất trong quần thể danh thắng quốc gia đặc biệt Ngũ Hành Sơn, nổi bật với chùa Linh Ứng, chùa Tam Thai, động Huyền Không và Vọng Giang Đài. Mở cửa hằng ngày 07:00–17:30.",
+  "estimatedVisitCost": 40000.0,
+  "averageVisitDurationMinutes": 120,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "07:00:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "07:00:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "07:00:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "07:00:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "07:00:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "07:00:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "07:00:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-20T09:43:50.004141+00:00",
+  "guide": null
+}

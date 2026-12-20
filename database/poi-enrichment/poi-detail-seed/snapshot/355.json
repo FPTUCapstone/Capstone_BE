@@ -1,0 +1,60 @@
+{
+  "id": 355,
+  "name": "Phố cổ Hội An",
+  "status": "Active",
+  "categoryId": 54,
+  "latitude": 15.8774,
+  "longitude": 108.3282,
+  "description": "Phố cổ Hội An là Di sản Văn hóa Thế giới được UNESCO công nhận, nổi tiếng với kiến trúc thương cảng cổ thế kỷ XVI–XVIII, tường vàng mái ngói rêu phong và phố đèn lồng rực rỡ về đêm. Vé tham quan di tích: 80.000đ (khách Việt) / 120.000đ (khách quốc tế).",
+  "estimatedVisitCost": 120000.0,
+  "averageVisitDurationMinutes": 240,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-10T01:13:41.2934245+00:00",
+  "guide": null
+}
