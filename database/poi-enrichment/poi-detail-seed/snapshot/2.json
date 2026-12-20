@@ -1,0 +1,60 @@
+{
+  "id": 2,
+  "name": "Bảo tàng Đà Nẵng",
+  "status": "Active",
+  "categoryId": 1,
+  "latitude": 16.071218,
+  "longitude": 108.225226,
+  "description": "Bảo tàng Đà Nẵng tại cơ sở mới 42 Bạch Đằng (tòa nhà di sản kiến trúc Pháp hơn 120 năm bên bờ sông Hàn), ứng dụng công nghệ trưng bày số và 3D Mapping hiện đại về lịch sử – văn hóa Đà Nẵng. Mở cửa Thứ Ba đến Thứ Bảy (08:00–17:00), nghỉ Chủ Nhật và Thứ Hai.",
+  "estimatedVisitCost": 50000.0,
+  "averageVisitDurationMinutes": 90,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": null,
+      "closeTime": null,
+      "isClosed": true
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": null,
+      "closeTime": null,
+      "isClosed": true
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "08:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-10T01:13:41.2934245+00:00",
+  "guide": null
+}

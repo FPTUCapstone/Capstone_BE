@@ -1,0 +1,60 @@
+{
+  "id": 365,
+  "name": "Thánh địa Mỹ Sơn",
+  "status": "Active",
+  "categoryId": 54,
+  "latitude": 15.764,
+  "longitude": 108.123,
+  "description": "Thánh địa Mỹ Sơn (Duy Xuyên, Quảng Nam) là Di sản Văn hóa Thế giới UNESCO, quần thể đền tháp Chăm Pa cổ kính xây bằng gạch nung đỏ ẩn mình giữa thung lũng núi rừng từ thế kỷ IV–XIII.",
+  "estimatedVisitCost": 150000.0,
+  "averageVisitDurationMinutes": 150,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "06:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "06:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "06:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "06:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "06:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "06:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "06:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-18T08:44:49.8747378+00:00",
+  "guide": null
+}

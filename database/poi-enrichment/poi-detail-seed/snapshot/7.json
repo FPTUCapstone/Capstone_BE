@@ -1,0 +1,60 @@
+{
+  "id": 7,
+  "name": "Khu du lịch Bà Nà",
+  "status": "Active",
+  "categoryId": 3,
+  "latitude": 15.997596,
+  "longitude": 107.988215,
+  "description": "Khu du lịch Sun World Bà Nà Hills nằm trên đỉnh Núi Chúa (độ cao gần 1.487m), nổi tiếng với hệ thống cáp treo đạt nhiều kỷ lục thế giới, Cầu Vàng, Làng Pháp, vườn hoa Le Jardin d'Amour và khu vui chơi Fantasy Park.",
+  "estimatedVisitCost": 1000000.0,
+  "averageVisitDurationMinutes": 300,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "08:00:00",
+      "closeTime": "22:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "08:00:00",
+      "closeTime": "22:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "08:00:00",
+      "closeTime": "22:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "08:00:00",
+      "closeTime": "22:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "08:00:00",
+      "closeTime": "22:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "08:00:00",
+      "closeTime": "22:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "08:00:00",
+      "closeTime": "22:00:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-20T09:43:50.004141+00:00",
+  "guide": null
+}

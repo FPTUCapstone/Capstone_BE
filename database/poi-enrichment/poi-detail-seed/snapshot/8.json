@@ -1,0 +1,60 @@
+{
+  "id": 8,
+  "name": "Công viên suối khoáng nóng Núi Thần Tài",
+  "status": "Active",
+  "categoryId": 76,
+  "latitude": 15.987264,
+  "longitude": 107.986255,
+  "description": "Công viên suối khoáng nóng Núi Thần Tài tọa lạc tại khu bảo tồn thiên nhiên Bà Nà – Núi Chúa, nổi bật với tắm khoáng nóng tự nhiên, tắm bùn, công viên nước và onsen phong cách Nhật. [Phân loại: Khu du lịch sinh thái có tổ chức quản lý, thu vé/dịch vụ theo khung giờ ban ngày.]",
+  "estimatedVisitCost": 490000.0,
+  "averageVisitDurationMinutes": 240,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "08:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "08:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "08:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "08:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "08:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "08:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "08:30:00",
+      "closeTime": "17:30:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-10T01:13:41.2934245+00:00",
+  "guide": null
+}
