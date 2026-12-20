@@ -590,6 +590,9 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TripMate.Application.Features.Notifications.MarkRead.NotificationErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
 
+            TripMate.Application.Features.Scheduling.GetInput.GetSchedulingRequestInputQuery.NotFoundCode =>
+                StatusCodes.Status404NotFound,
+
             TripMate.Application.Features.Trips.Common.TripErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
 

@@ -10,6 +10,7 @@ using TripMate.Api.Controllers.V1.Requests;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Create;
+using TripMate.Application.Features.Scheduling.GetInput;
 using TripMate.Application.Features.Scheduling.Preview;
 using TripMate.Domain.Enums;
 
@@ -72,6 +73,26 @@ public sealed class SchedulingRequestsController(
 
         var result = await Sender.Send(
             new PreviewSchedulingRequestQuery(ToCommand(currentUserService.UserId.Value, Guid.NewGuid(), request)),
+            cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    /// <summary>What the traveler entered for a plan, to plan it again. Only the traveler who asked for it.</summary>
+    [HttpGet("{schedulingRequestId:long}")]
+    [ProducesResponseType(typeof(SchedulingRequestInput), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetInput(long schedulingRequestId, CancellationToken cancellationToken)
+    {
+        if (!currentUserService.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await Sender.Send(
+            new GetSchedulingRequestInputQuery(schedulingRequestId, currentUserService.UserId.Value),
             cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
