@@ -22,6 +22,9 @@ public sealed class SearchSelectablePoisQueryHandler(
     /// <summary>The collation of the name column: "hoi an" finds "Hội An". The address column keeps the database one.</summary>
     private const string SearchCollation = "Latin1_General_100_CI_AI";
 
+    // Shorter queries without their spaces would match across unrelated words.
+    private const int MinCompactQueryLength = 4;
+
     public async Task<Result<SelectablePoiSearchResult>> Handle(
         SearchSelectablePoisQuery request,
         CancellationToken cancellationToken)
@@ -72,11 +75,26 @@ public sealed class SearchSelectablePoisQueryHandler(
             ? await activePois.CountAsync(cancellationToken) - await eligiblePois.CountAsync(cancellationToken)
             : null;
 
+        // QA 2026-12-19 (F05): spaces and dashes do not count in names, so "sunworld" finds "Sun World".
+        var compactQuery = normalizedQuery?
+            .Replace(" ", string.Empty).Replace("-", string.Empty).Replace("–", string.Empty) ?? string.Empty;
+        var matchPartOfName = compactQuery.Length >= MinCompactQueryLength;
+        var wrappedQuery = "|" + compactQuery + "|";
+
         if (!string.IsNullOrEmpty(normalizedQuery))
         {
             eligiblePois = eligiblePois.Where(poi =>
-                poi.Name.Contains(normalizedQuery) || (poi.Address != null
-                    && EF.Functions.Collate(poi.Address, SearchCollation).Contains(normalizedQuery)));
+                poi.Name.Contains(normalizedQuery)
+                || (poi.Address != null
+                    && EF.Functions.Collate(poi.Address, SearchCollation).Contains(normalizedQuery))
+                || (matchPartOfName
+                    && poi.Name.Replace(" ", "").Replace("-", "").Replace("–", "").Contains(compactQuery))
+                || (compactQuery != "" && poi.SearchAliases != null
+                    && (matchPartOfName
+                        ? EF.Functions.Collate(poi.SearchAliases, SearchCollation)
+                            .Replace(" ", "").Replace("-", "").Replace("–", "").Contains(compactQuery)
+                        : ("|" + EF.Functions.Collate(poi.SearchAliases, SearchCollation)
+                            .Replace(" ", "").Replace("-", "").Replace("–", "") + "|").Contains(wrappedQuery))));
         }
 
         if (request.Latitude.HasValue && request.Longitude.HasValue && !request.RadiusKm.HasValue)
@@ -109,7 +127,25 @@ public sealed class SearchSelectablePoisQueryHandler(
         // Places named like the query come first: "Sơn Trà" is also the address of every bar of that district, and those
         // would push "Chùa Linh Ứng Sơn Trà" off the first page.
         var rankByName = !string.IsNullOrEmpty(normalizedQuery);
-        var rankedPois = eligiblePois.OrderBy(poi => rankByName && !poi.Name.Contains(normalizedQuery!));
+        // The place known by exactly this name is first, then names like it, then other names, then addresses.
+        var rankedPois = rankByName
+            ? eligiblePois.OrderBy(poi =>
+                compactQuery != ""
+                    && (poi.Name.Replace(" ", "").Replace("-", "").Replace("–", "") == compactQuery
+                        || (poi.SearchAliases != null
+                            && ("|" + EF.Functions.Collate(poi.SearchAliases, SearchCollation)
+                                .Replace(" ", "").Replace("-", "").Replace("–", "") + "|").Contains(wrappedQuery)))
+                    ? 0
+                    : poi.Name.Contains(normalizedQuery!)
+                        ? 1
+                        : matchPartOfName
+                            && (poi.Name.Replace(" ", "").Replace("-", "").Replace("–", "").Contains(compactQuery)
+                                || (poi.SearchAliases != null
+                                    && EF.Functions.Collate(poi.SearchAliases, SearchCollation)
+                                        .Replace(" ", "").Replace("-", "").Replace("–", "").Contains(compactQuery)))
+                            ? 2
+                            : 3)
+            : eligiblePois.OrderBy(poi => 0);
         IOrderedQueryable<PointOfInterest> orderedPois;
         if (distance is not null)
         {

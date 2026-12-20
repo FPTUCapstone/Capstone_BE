@@ -145,6 +145,72 @@ public sealed class SearchSelectablePoisSqlServerTests
 
     [SqlServerTheory]
     [Trait("Category", "SqlServer")]
+    [InlineData("Sun World", "Khu du lịch Bà Nà")]
+    [InlineData("sunworld", "Khu du lịch Bà Nà")]
+    [InlineData("Bà Nà Hills", "Khu du lịch Bà Nà")]
+    [InlineData("banahills", "Khu du lịch Bà Nà")]
+    [InlineData("Cầu Vàng", "Khu du lịch Bà Nà")]
+    [InlineData("cau vang", "Khu du lịch Bà Nà")]
+    [InlineData("Vinpearl Land", "VinWonders Nam Hội An")]
+    [InlineData("vinperland", "VinWonders Nam Hội An")]
+    [InlineData("Chùa Linh Ứng – Ngũ Hành Sơn", "Núi Thủy Sơn - Ngũ Hành Sơn")]
+    [InlineData("Chùa Linh Ứng - Ngũ Hành Sơn", "Núi Thủy Sơn - Ngũ Hành Sơn")]
+    [InlineData("Ngũ Hành Sơn", "Núi Thủy Sơn - Ngũ Hành Sơn")]
+    public async Task Search_ByOtherNameOrWithoutSpaces_ListsThatPlaceFirst(string query, string expectedFirst)
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync();
+        await using (var seedContext = database.CreateDbContext())
+        {
+            var traveler = new User
+            {
+                Email = "poi-search-aliases@example.com",
+                FullName = "POI Search Alias Traveler",
+                Role = UserRole.Traveler,
+                Status = AccountStatus.Active,
+                CreatedAtUtc = SeedTime,
+                UpdatedAtUtc = SeedTime,
+            };
+            var category = PoiCategory.Create("Culture", null);
+            seedContext.Users.Add(traveler);
+            seedContext.PoiCategories.Add(category);
+            await seedContext.SaveChangesAsync();
+
+            var places = new (string Name, string Address, string? Aliases)[]
+            {
+                ("Khu du lịch Bà Nà", "Thôn An Sơn, Hòa Vang", "Sun World|Sun World Bà Nà Hills|Bà Nà Hills|Cầu Vàng|Golden Bridge"),
+                ("El Fresco Bà Nà Hills", "Bà Nà, Đà Nẵng", null),
+                ("Gemination Eatery & Bar Ba Na Hills", "Sun World Ba Na Hills", null),
+                ("Starbucks Ba Na Golden Bridge", "Sun World, Đà Nẵng", null),
+                ("Núi Thủy Sơn - Ngũ Hành Sơn", "Huyền Trân Công Chúa", "Chùa Linh Ứng – Ngũ Hành Sơn|Ngũ Hành Sơn|Marble Mountains"),
+                ("Mỳ Quảng gần Ngũ Hành Sơn", "Ngũ Hành Sơn", null),
+                ("VinWonders Nam Hội An", "Võ Chí Công", "Vinpearl Land|Vinpearl Land Nam Hội An|Vinperland"),
+                ("Meliá Vinpearl Danang Riverfront", "Trần Hưng Đạo", null),
+            };
+            // The place asked for is the farthest, so only the name rules can put it first.
+            for (var index = 0; index < places.Length; index++)
+            {
+                var (name, address, aliases) = places[index];
+                var poi = CreateSelectablePoi(
+                    category, traveler.Id, name, 16.0000m + (aliases is null ? 0.001m : 0.05m) + (index * 0.0001m), 108.0000m, address);
+                poi.SetSearchAliases(aliases);
+                seedContext.PointsOfInterest.Add(poi);
+            }
+
+            await seedContext.SaveChangesAsync();
+        }
+
+        await using var context = database.CreateDbContext();
+        var result = await new SearchSelectablePoisQueryHandler(context).Handle(
+            new SearchSelectablePoisQuery(query, 16.0000m, 108.0000m, 100, 1, 20),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Items.Should().NotBeEmpty();
+        result.Value.Items.First().Name.Should().Be(expectedFirst);
+    }
+
+    [SqlServerTheory]
+    [Trait("Category", "SqlServer")]
     [InlineData(32)]
     [InlineData(50)]
     [InlineData(100)]

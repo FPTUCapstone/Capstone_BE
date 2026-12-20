@@ -52,7 +52,9 @@ internal sealed record CachedPoiEntry(
     string[] TagLowerWords,
     string[] TagAsciiWords,
     string? ThumbnailUrl,
-    CachedOpeningHour[] OpeningHours)
+    CachedOpeningHour[] OpeningHours,
+    string[] LowerKnownAs,
+    string[] AsciiKnownAs)
 {
     internal bool HasOpeningHours => OpeningHours.Length > 0;
 
@@ -240,6 +242,7 @@ internal static class PoiCatalogCache
                 p.CategoryId,
                 CategoryName = p.Category.Name,
                 p.Address,
+                p.SearchAliases,
                 p.City,
                 p.Latitude,
                 p.Longitude,
@@ -326,6 +329,11 @@ internal static class PoiCatalogCache
                 ? []
                 : PoiSearchMatcher.Tokenize(PoiSearchMatcher.NormalizeAscii(string.Join(' ', tags)));
 
+            // The name first, then the other names, each without spaces and punctuation.
+            var knownAs = new[] { p.Name }
+                .Concat((p.SearchAliases ?? string.Empty).Split('|', StringSplitOptions.RemoveEmptyEntries))
+                .ToArray();
+
             entries.Add(new CachedPoiEntry(
                 p.Id,
                 p.Name,
@@ -358,7 +366,9 @@ internal static class PoiCatalogCache
                 tagLowerWords,
                 tagAsciiWords,
                 thumbnailByPoi.GetValueOrDefault(p.Id),
-                hoursByPoi.GetValueOrDefault(p.Id) ?? []));
+                hoursByPoi.GetValueOrDefault(p.Id) ?? [],
+                knownAs.Select(name => PoiSearchMatcher.Compact(PoiSearchMatcher.NormalizeLower(name))).ToArray(),
+                knownAs.Select(name => PoiSearchMatcher.Compact(PoiSearchMatcher.NormalizeAscii(name))).ToArray()));
         }
 
         return entries;

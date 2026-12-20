@@ -1,0 +1,60 @@
+{
+  "id": 346,
+  "name": "Làng đá mỹ nghệ Non Nước",
+  "status": "Active",
+  "categoryId": 54,
+  "latitude": 16.005,
+  "longitude": 108.265,
+  "description": "Làng đá mỹ nghệ Non Nước có lịch sử hơn 300 năm dưới chân núi Ngũ Hành Sơn, là di sản văn hóa phi vật thể quốc gia nổi tiếng với nghệ thuật điêu khắc tượng và sản phẩm đá tinh xảo.",
+  "estimatedVisitCost": 0.0,
+  "averageVisitDurationMinutes": 60,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-10T01:13:41.2934245+00:00",
+  "guide": null
+}

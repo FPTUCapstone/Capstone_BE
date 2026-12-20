@@ -1,0 +1,60 @@
+{
+  "id": 366,
+  "name": "Cù Lao Chàm",
+  "status": "Active",
+  "categoryId": 68,
+  "latitude": 15.9556,
+  "longitude": 108.5136,
+  "description": "Cù Lao Chàm là Khu dự trữ sinh quyển thế giới được UNESCO công nhận, gồm 8 đảo nhỏ ngoài khơi Hội An nổi tiếng với làn nước trong xanh, rạn san hô đa dạng, chùa Hải Tạng và giếng cổ Chăm.",
+  "estimatedVisitCost": 100000.0,
+  "averageVisitDurationMinutes": 360,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "00:00:00",
+      "closeTime": "23:59:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-19T08:17:12.2245458+00:00",
+  "guide": null
+}

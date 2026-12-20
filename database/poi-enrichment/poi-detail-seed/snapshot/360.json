@@ -1,0 +1,60 @@
+{
+  "id": 360,
+  "name": "Làng gốm Thanh Hà",
+  "status": "Active",
+  "categoryId": 54,
+  "latitude": 15.886,
+  "longitude": 108.31,
+  "description": "Làng gốm Thanh Hà có tuổi đời hơn 500 năm bên bờ sông Thu Bồn, nơi du khách tham quan quy trình chuốt gốm thủ công bằng bàn xoay chân và tự tay nặn sản phẩm gốm đất nung.",
+  "estimatedVisitCost": 35000.0,
+  "averageVisitDurationMinutes": 90,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "07:00:00",
+      "closeTime": "17:00:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-10T01:13:41.2934245+00:00",
+  "guide": null
+}
