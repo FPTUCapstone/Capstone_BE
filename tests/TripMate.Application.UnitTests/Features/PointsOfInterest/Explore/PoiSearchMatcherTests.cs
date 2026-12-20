@@ -22,6 +22,53 @@ public sealed class PoiSearchMatcherTests
     private static readonly DateTimeOffset Now =
         new(2026, 9, 8, 2, 30, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData("Sun World", "Khu du lịch Bà Nà")]
+    [InlineData("sunworld", "Khu du lịch Bà Nà")]
+    [InlineData("Bà Nà Hills", "Khu du lịch Bà Nà")]
+    [InlineData("banahills", "Khu du lịch Bà Nà")]
+    [InlineData("Cầu Vàng", "Khu du lịch Bà Nà")]
+    [InlineData("cau vang", "Khu du lịch Bà Nà")]
+    [InlineData("Vinpearl Land", "VinWonders Nam Hội An")]
+    [InlineData("vinperland", "VinWonders Nam Hội An")]
+    [InlineData("Chùa Linh Ứng – Ngũ Hành Sơn", "Núi Thủy Sơn - Ngũ Hành Sơn")]
+    [InlineData("Chùa Linh Ứng - Ngũ Hành Sơn", "Núi Thủy Sơn - Ngũ Hành Sơn")]
+    [InlineData("Ngũ Hành Sơn", "Núi Thủy Sơn - Ngũ Hành Sơn")]
+    public async Task Search_ByOtherNameOrWithoutSpaces_RanksThatPlaceFirst(string query, string expectedFirst)
+    {
+        await using var db = TestDbContext.Create();
+        var category = PoiCategory.Create("Culture", null);
+        db.PoiCategories.Add(category);
+        await db.SaveChangesAsync();
+
+        var places = new (string Name, string Address, string? Aliases)[]
+        {
+            ("Khu du lịch Bà Nà", "Thôn An Sơn, Hòa Vang", "Sun World|Sun World Bà Nà Hills|Bà Nà Hills|Cầu Vàng|Golden Bridge"),
+            ("El Fresco Bà Nà Hills", "Bà Nà, Đà Nẵng", null),
+            ("Gemination Eatery & Bar Ba Na Hills", "Sun World Ba Na Hills", null),
+            ("Starbucks Ba Na Golden Bridge", "Sun World, Đà Nẵng", null),
+            ("Núi Thủy Sơn - Ngũ Hành Sơn", "Huyền Trân Công Chúa", "Chùa Linh Ứng – Ngũ Hành Sơn|Ngũ Hành Sơn|Marble Mountains"),
+            ("Mỳ Quảng gần Ngũ Hành Sơn", "Ngũ Hành Sơn", null),
+            ("VinWonders Nam Hội An", "Võ Chí Công", "Vinpearl Land|Vinpearl Land Nam Hội An|Vinperland"),
+            ("Meliá Vinpearl Danang Riverfront", "Trần Hưng Đạo", null),
+        };
+        foreach (var (name, address, aliases) in places)
+        {
+            var poi = PointOfInterest.Create(category, name, 16.060m, 108.210m, 1, Now, address);
+            poi.SetSearchAliases(aliases);
+            db.PointsOfInterest.Add(poi);
+        }
+
+        await db.SaveChangesAsync();
+
+        var handler = new ExplorePoisQueryHandler(db, new FixedClock(Now), NullLogger<ExplorePoisQueryHandler>.Instance);
+        var result = await handler.Handle(new ExplorePoisQuery { Search = query }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Items.Should().NotBeEmpty();
+        result.Value.Items.First().Name.Should().Be(expectedFirst);
+    }
+
     [Fact]
     public async Task Search_WithVietnameseDiacritics_ChoMatchesMarketsAndExcludesFalsePositives()
     {

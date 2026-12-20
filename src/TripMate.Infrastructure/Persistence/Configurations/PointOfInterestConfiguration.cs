@@ -27,6 +27,9 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
         builder.Property(poi => poi.Address)
             .HasColumnName("address")
             .HasMaxLength(PointOfInterest.AddressMaxLength);
+        builder.Property(poi => poi.SearchAliases)
+            .HasColumnName("search_aliases")
+            .HasMaxLength(PointOfInterest.SearchAliasesMaxLength);
         builder.Property(poi => poi.City)
             .HasColumnName("city")
             .HasMaxLength(PointOfInterest.CityMaxLength);
