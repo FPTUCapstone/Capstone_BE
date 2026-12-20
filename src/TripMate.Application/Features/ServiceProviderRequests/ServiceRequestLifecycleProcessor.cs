@@ -15,13 +15,14 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
         var now = clock.UtcNow;
         var responseCutoff = now.AddHours(-24);
         var today = DateOnly.FromDateTime(now.ToOffset(ServiceBooking.VietnamOffset).DateTime);
-        // Three full Vietnam dates following the requested date must have elapsed.
+        // Three full Vietnam dates following the date the service ends must have elapsed (ServiceBooking.AutoCompleteAtUtc).
         var serviceCutoff = new DateTimeOffset(today.AddDays(-3).ToDateTime(TimeOnly.MinValue),
             ServiceBooking.VietnamOffset).ToUniversalTime();
         var candidates = await db.ServiceBookings.AsNoTracking()
             .Where(booking => booking.RequestSubmittedAtUtc != null
                 && ((booking.Status == ServiceBooking.PendingConfirmation && booking.RequestSubmittedAtUtc <= responseCutoff)
-                    || (booking.Status == ServiceBooking.Confirmed && booking.FulfilmentJson == null && booking.StartAtUtc < serviceCutoff)
+                    || (booking.Status == ServiceBooking.Confirmed && booking.FulfilmentJson == null
+                        && (booking.EndAtUtc ?? booking.StartAtUtc) < serviceCutoff)
                     // TM-231 plan C7: an accepted prepaid request that was not paid by its deadline.
                     || (booking.Status == ServiceBooking.AwaitingPayment && booking.PaymentDeadlineUtc <= now)))
             .OrderBy(booking => booking.Id).Select(booking => booking.Id).Take(100).ToListAsync(token);
@@ -59,7 +60,50 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
                 throw;
             }
         }
-        return processed + await ExpireOffersAsync(token);
+        return processed + await ExpireOffersAsync(token) + await FlagOverdueRecordsAsync(token);
+    }
+
+    /// <summary>
+    /// A service record still open a day after the service ended gets one reminder to both parties; 48 hours later it
+    /// goes to Staff. The flag lives in the record, so a rerun never notifies twice. Silence is never taken as payment.
+    /// </summary>
+    private async Task<int> FlagOverdueRecordsAsync(CancellationToken token)
+    {
+        var cutoff = clock.UtcNow - ServiceBooking.OverdueReminderAfter;
+        var candidates = await db.ServiceBookings.AsNoTracking()
+            .Where(booking => booking.Status == ServiceBooking.Confirmed && booking.FulfilmentJson != null
+                && !booking.NeedsReview && (booking.EndAtUtc ?? booking.StartAtUtc) < cutoff)
+            .OrderBy(booking => booking.Id).Select(booking => booking.Id).Take(500).ToListAsync(token);
+        var processed = 0;
+        foreach (var id in candidates)
+        {
+            try
+            {
+                var changed = await db.ExecuteInTransactionAsync(async transactionToken =>
+                {
+                    db.ClearTrackedEntities();
+                    await mutationLock.AcquireBookingAsync(id, transactionToken);
+                    var booking = await db.ServiceBookings.SingleOrDefaultAsync(candidate => candidate.Id == id, transactionToken);
+                    var now = clock.UtcNow;
+                    var flag = booking?.TryFlagOverdue(now);
+                    if (flag is null) return false;
+                    var code = $"SR-{booking!.Id}";
+                    var (title, body) = flag == "remind"
+                        ? ("Biên bản dịch vụ chưa hoàn tất", $"Đơn {code} đã qua thời gian sử dụng nhưng biên bản chưa hoàn tất. Vui lòng cập nhật trong 48 giờ, nếu không TripMate sẽ chuyển nhân viên xử lý.")
+                        : ("Biên bản dịch vụ đã chuyển nhân viên", $"Đơn {code} chưa được hoàn tất sau thời hạn. Nhân viên TripMate sẽ liên hệ hai bên để xử lý.");
+                    foreach (var party in new long?[] { booking.TravelerUserId, booking.RespondedByUserId }.Distinct())
+                        if (party is long userId) ProviderRequestEvents.Notify(db, userId, title, body, booking.Id, now);
+                    await db.SaveChangesAsync(transactionToken);
+                    return true;
+                }, token);
+                if (changed) processed++;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ClearTrackedEntities();
+            }
+        }
+        return processed;
     }
 
     /// <summary>

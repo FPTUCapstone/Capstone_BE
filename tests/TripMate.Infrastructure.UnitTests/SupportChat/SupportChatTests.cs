@@ -79,6 +79,8 @@ public sealed class SupportChatTests
     [InlineData("Cancellation preview", "cancellation-preview-v1", "/account/trips", "CanCancel")]
     [InlineData("Travel groups", "travel-groups-v1", "/itineraries", "invitation")]
     [InlineData("Operator coupons", "operator-coupons-v1", "/partner/coupons", "published")]
+    [InlineData("Tính năng của TripMate", "features-overview-v1", "/pois", "Lập lịch trình tự động")]
+    [InlineData("Khu vực hỗ trợ của TripMate", "scope-destinations-v1", "/pois", "Đà Nẵng và Hội An")]
     public async Task Retrieval_ProvidesVerifiedWorkflowHelp(string title, string id, string route, string requiredFact)
     {
         using var handler = new FakeHandler(async (request, token) =>

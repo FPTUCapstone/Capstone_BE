@@ -18,8 +18,8 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
 {
     [Authorize(Roles = nameof(UserRole.Staff))]
     [HttpGet("api/v1/admin/service-ops")]
-    public async Task<IActionResult> Cases(CancellationToken token) =>
-        Respond(await Sender.Send(new ServiceOperations("admin", null, null), token));
+    public async Task<IActionResult> Cases(CancellationToken token, [FromQuery] int page = 1, [FromQuery] string? q = null) =>
+        Respond(await Sender.Send(new ServiceOperations("admin", null, null, page, q), token));
 
     [Authorize]
     [HttpGet("api/v1/{role:regex(^(traveler|provider|admin)$)}/service-ops/{id:long}")]
@@ -30,6 +30,23 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
     [HttpPost("api/v1/{role:regex(^(traveler|provider|admin)$)}/service-ops/{id:long}")]
     public async Task<IActionResult> ApplyOperation(string role, long id, [FromBody] UseChange change, CancellationToken token) =>
         Respond(await Sender.Send(new ServiceOperations(role, id, change), token));
+
+    /// <summary>Change requests of a confirmed booking (time, end, count, service): read, propose, accept/reject/withdraw.</summary>
+    [Authorize]
+    [HttpGet("api/v1/{role:regex(^(traveler|provider)$)}/service-ops/{id:long}/changes")]
+    public async Task<IActionResult> ReadChanges(string role, long id, CancellationToken token) =>
+        Respond(await Sender.Send(new ServiceChanges(role, id), token));
+
+    [Authorize]
+    [HttpPost("api/v1/{role:regex(^(traveler|provider)$)}/service-ops/{id:long}/changes")]
+    public async Task<IActionResult> ProposeChange(string role, long id, [FromBody] ChangeProposal proposal, CancellationToken token) =>
+        Respond(await Sender.Send(new ServiceChanges(role, id, proposal), token));
+
+    [Authorize]
+    [HttpPost("api/v1/{role:regex(^(traveler|provider)$)}/service-ops/{id:long}/changes/{changeId:int:min(1)}")]
+    public async Task<IActionResult> DecideChange(string role, long id, int changeId, [FromBody] ChangeDecision decision,
+        CancellationToken token) =>
+        Respond(await Sender.Send(new ServiceChanges(role, id, null, changeId, decision), token));
 
     [AllowAnonymous]
     [HttpGet("api/v1/commercial-services/poi/{poiId:long}/options")]
@@ -120,6 +137,14 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
     [HttpPost("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}/payments/mock-complete")]
     public async Task<IActionResult> MockCompletePayment(long bookingId, CancellationToken token) =>
         Respond(await Sender.Send(new MockCompleteServicePayment(bookingId), token));
+
+    /// <summary>The traveler accepts (new booking at the suggested time) or declines the provider's suggested time.</summary>
+    [Authorize(Roles = nameof(UserRole.Traveler))]
+    [HttpPost("api/v1/traveler/service-booking-requests/{bookingId:long:min(1)}/suggestion/{answer:regex(^(accept|decline)$)}")]
+    public async Task<IActionResult> AnswerSuggestion(long bookingId, string answer,
+        [FromHeader(Name = "Idempotency-Key")] Guid idempotencyKey, CancellationToken token,
+        [FromQuery] decimal? expectedAmount = null) =>
+        Respond(await Sender.Send(new AnswerServiceSuggestion(bookingId, answer == "accept", idempotencyKey, expectedAmount), token));
 
     public sealed record RefundReviewBody(string Decision, string Version, string? Evidence);
 

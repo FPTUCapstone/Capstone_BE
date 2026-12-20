@@ -39,7 +39,7 @@ public sealed class ServiceProviderRequestsController(ISender sender) : ApiContr
         [FromHeader(Name = "Idempotency-Key")] Guid idempotencyKey, CancellationToken token)
     {
         var result = await Sender.Send(new DecideServiceProviderRequest(id, body.Decision, body.Reason,
-            body.RowVersion, idempotencyKey), token);
+            body.RowVersion, idempotencyKey, body.SuggestedStartsAt), token);
         return result.IsSuccess ? Ok(result.Value) : RequestFailure(result);
     }
 
@@ -88,7 +88,8 @@ public sealed class ServiceProviderRequestsController(ISender sender) : ApiContr
     }
 }
 
-public sealed record ProviderDecisionBody(string Decision, string? Reason, string RowVersion);
+public sealed record ProviderDecisionBody(string Decision, string? Reason, string RowVersion,
+    DateTimeOffset? SuggestedStartsAt = null);
 public sealed record ProviderOutcomeBody(string Outcome, decimal? ActualAmount, string RowVersion);
 public sealed record ProviderCancelBody(string? Reason, string RowVersion);
 public sealed record ProviderRefundBody(string? Reference, string RowVersion);
