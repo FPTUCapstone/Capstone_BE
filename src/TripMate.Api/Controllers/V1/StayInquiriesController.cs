@@ -121,8 +121,8 @@ public sealed class StayInquiriesController(ISender sender) : ApiControllerBase(
     /// <summary>TM-231 spec §7, §12.5 E3: accepting creates the booking; repeating returns the same booking.</summary>
     [Authorize(Roles = nameof(UserRole.Traveler))]
     [HttpPost("api/v1/traveler/service-offers/{offerId:long:min(1)}/accept")]
-    public async Task<IActionResult> AcceptOffer(long offerId, CancellationToken token) =>
-        Respond(await Sender.Send(new AcceptServiceOffer(offerId), token));
+    public async Task<IActionResult> AcceptOffer(long offerId, CancellationToken token, [FromQuery] string? terms = null) =>
+        Respond(await Sender.Send(new AcceptServiceOffer(offerId, terms), token));
 
     [Authorize(Roles = nameof(UserRole.Traveler) + "," + nameof(UserRole.ServiceProvider))]
     [HttpPost("api/v1/stays/ownership-claims")]

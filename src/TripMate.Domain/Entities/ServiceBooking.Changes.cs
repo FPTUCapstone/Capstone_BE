@@ -10,7 +10,8 @@ namespace TripMate.Domain.Entities;
 public record ServiceChange(int Id, string By, DateTimeOffset At, DateTimeOffset ExpiresAt, string Status,
     DateTimeOffset Start, DateTimeOffset? End, int Quantity, long ServiceId, string ServiceName, decimal Amount,
     DateTimeOffset OldStart, DateTimeOffset? OldEnd, int OldQuantity, long OldServiceId, decimal OldAmount,
-    string Note, DateTimeOffset? DecidedAt = null, string? Reason = null, decimal Refund = 0, decimal Due = 0);
+    string Note, DateTimeOffset? DecidedAt = null, string? Reason = null, decimal Refund = 0, decimal Due = 0,
+    int? Guests = null, int? OldGuests = null, ReturnTerms? Terms = null, bool Extension = false);
 
 public enum ServiceChangeResult
 {
@@ -49,7 +50,7 @@ public sealed partial class ServiceBooking
 
     /// <summary>Records a proposal. Returns null when it is acceptable, otherwise the reason it is not.</summary>
     public string? ProposeChange(string role, DateTimeOffset now, DateTimeOffset start, DateTimeOffset? end, int quantity,
-        long serviceId, string serviceName, decimal amount, string? note)
+        long serviceId, string serviceName, decimal amount, string? note, int? guests = null, ReturnTerms? terms = null)
     {
         var mode = ChangeMode(now);
         if (role is not ("traveler" or "provider") || mode == null) return "Đơn hiện không thể đề xuất thay đổi.";
@@ -59,18 +60,26 @@ public sealed partial class ServiceBooking
         if (note.Length > 600 || quantity <= 0 || amount < 0 || amount > MaximumAmount || decimal.Round(amount, 2) != amount
             || (end is DateTimeOffset e && e <= start) || (EndAtUtc != null && end == null))
             return "Thông tin thay đổi không hợp lệ.";
-        if (start == StartAtUtc && end == EndAtUtc && quantity == Quantity && serviceId == ServiceId && amount == TotalPrice)
+        var use = ReadUse()!;
+        if (guests != null && (!IsStay(use) || guests is < 1 or > 50 || mode == "extend"))
+            return "Chỉ đổi số khách trước khi nhận phòng, từ 1 đến 50 khách.";
+        if (start == StartAtUtc && end == EndAtUtc && quantity == Quantity && serviceId == ServiceId && amount == TotalPrice
+            && (guests == null || guests == use.Guests))
             return "Đề xuất không thay đổi gì.";
         if (mode == "extend" && (start != StartAtUtc || quantity != Quantity || serviceId != ServiceId || end <= EndAtUtc))
             return "Dịch vụ đang diễn ra chỉ có thể gia hạn thời gian kết thúc.";
         if (mode == "any" && start <= now) return "Thời gian mới phải ở tương lai.";
 
-        var s = ReadUse()!;
+        var s = use;
+        if (serviceId == ServiceId) terms = new(s.Security / Quantity, s.LatePolicy);
+        if (terms != null && !terms.Fits(quantity, Math.Max(0, amount - NetPrepaid)))
+            return "Tổng tiền và bảo đảm vượt giới hạn.";
         var current = mode == "extend" ? EndAtUtc!.Value : StartAtUtc;
         var expires = now + ChangeValidity < current ? now + ChangeValidity : current;
         var changes = s.Changes ?? [];
         changes.Add(new ServiceChange(changes.Count + 1, role, now, expires, ChangePending, start, end, quantity, serviceId,
-            serviceName, amount, StartAtUtc, EndAtUtc, Quantity, ServiceId, TotalPrice, note));
+            serviceName, amount, StartAtUtc, EndAtUtc, Quantity, ServiceId, TotalPrice, note,
+            Guests: guests ?? s.Guests, OldGuests: s.Guests, Terms: terms, Extension: mode == "extend"));
         WriteUse(s with { Changes = changes });
         return null;
     }
@@ -104,9 +113,14 @@ public sealed partial class ServiceBooking
         if (!capacityFits) return ServiceChangeResult.Invalid;
 
         var started = s.Stage != "Ready";
+        if (s.Issue != null || (started && (s.Stage is not ("Active" or "Seated") || !change.Extension))
+            || (!started && change.Start <= now)) return ServiceChangeResult.Stale;
+        var onlyGuests = change.Guests != s.Guests && change.Guests != null && change.Amount == TotalPrice
+            && change.Start == StartAtUtc && change.End == EndAtUtc && change.Quantity == Quantity && change.ServiceId == ServiceId;
         decimal refund = 0, due;
         var use = s;
-        if (started)
+        if (onlyGuests) due = 0;
+        else if (started)
         {
             due = Math.Max(0, change.Amount - TotalPrice);
             use = use with { Added = use.Added + due };
@@ -123,10 +137,12 @@ public sealed partial class ServiceBooking
             use = use with
             {
                 Balance = due,
-                Security = use.Vehicle && change.OldQuantity > 0 ? use.Security / change.OldQuantity * change.Quantity : use.Security,
+                Security = (change.Terms?.SecurityPerUnit ?? (use.Security / change.OldQuantity)) * change.Quantity,
+                LatePolicy = change.Terms == null ? use.LatePolicy : change.Terms.Policy,
             };
         }
 
+        use = use with { Guests = change.Guests ?? use.Guests };
         StartAtUtc = change.Start;
         EndAtUtc = change.End;
         Quantity = change.Quantity;
