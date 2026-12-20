@@ -114,8 +114,13 @@ public sealed class GroupChatHardeningEndpointTests
             var request = new SendGroupMessageRequest("broadcast", "Private notice",
                 """{"title":"Private notice","content":"Private details"}""", Guid.NewGuid());
             var first = (await (await hostClient.PostAsJsonAsync(route, request)).Content.ReadFromJsonAsync<GroupMessageDto>())!;
-            var edit = new { content = "Updated", metadataJson = """{"title":"Updated","content":"Private details"}""",
-                expectedRevision = first.Revision, clientRequestId = Guid.NewGuid() };
+            var edit = new
+            {
+                content = "Updated",
+                metadataJson = """{"title":"Updated","content":"Private details"}""",
+                expectedRevision = first.Revision,
+                clientRequestId = Guid.NewGuid()
+            };
             var edited = await hostClient.PutAsJsonAsync($"{route}/{first.MessageId}", edit);
             edited.StatusCode.Should().Be(HttpStatusCode.OK);
             var actions = $"/api/v1/travel-groups/{group}/chat-images/actions/{first.MessageId}";
@@ -126,8 +131,13 @@ public sealed class GroupChatHardeningEndpointTests
             replay.Content.Should().Be("Tin nhắn đã được thu hồi");
             replay.MetadataJson.Should().BeNull();
             (await hostClient.PutAsJsonAsync($"{route}/{first.MessageId}", edit)).StatusCode.Should().Be(HttpStatusCode.Conflict);
-            var newEdit = new { content = "Again", metadataJson = """{"title":"Again"}""",
-                expectedRevision = first.Revision + 1, clientRequestId = Guid.NewGuid() };
+            var newEdit = new
+            {
+                content = "Again",
+                metadataJson = """{"title":"Again"}""",
+                expectedRevision = first.Revision + 1,
+                clientRequestId = Guid.NewGuid()
+            };
             (await hostClient.PutAsJsonAsync($"{route}/{first.MessageId}", newEdit)).StatusCode.Should().Be(HttpStatusCode.Conflict);
             var history = (await memberClient.GetFromJsonAsync<List<GroupMessageDto>>(route))!;
             history.Single().Content.Should().Be("Tin nhắn đã được thu hồi");
