@@ -7,6 +7,7 @@ public class PointOfInterest : BaseEntity
 {
     public const int NameMaxLength = 200;
     public const int AddressMaxLength = 400;
+    public const int SearchAliasesMaxLength = 500;
     public const int DescriptionMaxLength = 2_000;
     public const int SourceUrlMaxLength = 500;
     public const int CityMaxLength = 100;
@@ -35,6 +36,9 @@ public class PointOfInterest : BaseEntity
     public decimal Longitude { get; private set; }
 
     public string? Address { get; private set; }
+
+    /// <summary>Other names travellers type for this place (brand, old name), separated by '|'.</summary>
+    public string? SearchAliases { get; private set; }
 
     /// <summary>Explore filter area (TM-248); null when the POI has not been assigned to a supported city.</summary>
     public string? City { get; private set; }
@@ -333,6 +337,9 @@ public class PointOfInterest : BaseEntity
 
         TripadvisorLocationId = locationId;
     }
+
+    public void SetSearchAliases(string? aliases) =>
+        SearchAliases = NormalizeOptional(aliases, SearchAliasesMaxLength, nameof(aliases));
 
     public void ConfigurePlanningMetadata(
         decimal? estimatedVisitCost,

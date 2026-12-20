@@ -9,6 +9,11 @@ internal sealed record PreparedSearchQuery(string LowerTrimmed, SearchQueryToken
 
 internal static class PoiSearchMatcher
 {
+    // Above any word score (at most 145), and below a full word match on the name (80).
+    private const int ExactNameScore = 150;
+    private const int PartOfNameScore = 70;
+    private const int MinCompactQueryLength = 4;
+
     internal static string NormalizeLower(string? input)
     {
         if (string.IsNullOrWhiteSpace(input))
@@ -44,6 +49,8 @@ internal static class PoiSearchMatcher
 
         return sb.ToString();
     }
+
+    internal static string Compact(string text) => string.Concat(text.Where(char.IsLetterOrDigit));
 
     internal static string[] Tokenize(string text)
     {
@@ -123,7 +130,33 @@ internal static class PoiSearchMatcher
         return new PreparedSearchQuery(lowerTrimmed, tokens);
     }
 
+    /// <summary>
+    /// QA 2026-12-19 (F05): a place is also found by its other names and without spaces. A query typed with
+    /// diacritics keeps them, like the word matching below.
+    /// </summary>
     internal static int Score(CachedPoiEntry poi, PreparedSearchQuery query)
+    {
+        var wordScore = WordScore(poi, query);
+        var compact = Compact(query.LowerTrimmed);
+        if (compact.Length == 0)
+        {
+            return wordScore;
+        }
+
+        var hasDiacritics = !string.Equals(compact, NormalizeAscii(compact), StringComparison.Ordinal);
+        var knownAs = hasDiacritics ? poi.LowerKnownAs : poi.AsciiKnownAs;
+        if (knownAs.Any(name => string.Equals(name, compact, StringComparison.Ordinal)))
+        {
+            return Math.Max(wordScore, ExactNameScore);
+        }
+
+        return compact.Length >= MinCompactQueryLength
+            && knownAs.Any(name => name.Contains(compact, StringComparison.Ordinal))
+                ? Math.Max(wordScore, PartOfNameScore)
+                : wordScore;
+    }
+
+    private static int WordScore(CachedPoiEntry poi, PreparedSearchQuery query)
     {
         if (string.IsNullOrEmpty(query.LowerTrimmed))
         {
