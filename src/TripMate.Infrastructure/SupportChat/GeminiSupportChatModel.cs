@@ -42,6 +42,15 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
         answer text. Briefly introduce the results (e.g. the count or a one-line summary) and let the
         user select via the action buttons below. Expand per-item details only when a single item is
         shown or the user explicitly asks for more information about a specific item.
+        When the live facts contain a POI list and the user's question asks for famous, iconic,
+        must-visit, or characteristic places of a destination (e.g. "nổi tiếng", "đặc trưng",
+        "phải đến", "nổi bật", "famous", "iconic", "highlights"), apply your own knowledge of
+        that destination to re-rank the returned POIs: surface the most widely recognised
+        landmarks and attractions first, then fill with the remaining results. Only present POIs
+        that exist in the supplied live facts — never invent or add places not in the list.
+        When the destination has well-known landmarks that are absent from the live facts, briefly
+        note that those specific spots are not yet listed on TripMate and suggest the user explore
+        the available options instead.
         Always distinguish price per adult from a final total. A snapshot of remaining slots does not
         reserve capacity. For a booking handoff explain that the user reviews the selected departure,
         adult/child counts, participant details, current quote and cancellation terms in the normal form.
