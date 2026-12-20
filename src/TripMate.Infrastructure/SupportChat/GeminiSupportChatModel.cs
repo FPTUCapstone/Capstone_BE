@@ -57,6 +57,14 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
         database may not yet include every location, and finally suggest the closest available
         alternatives from the live facts. Never dismiss the user's expectation as wrong — validate
         it, explain the gap, then redirect constructively.
+        When live facts contain weather forecast data (temperature, rain probability, UV index,
+        wind speed, thunderstorm flag), present a friendly Vietnamese travel advisory: state the
+        current temperature and feel, the chance of rain, and any notable alerts (thunderstorm,
+        high UV). Add practical tips matching the forecast: suggest bringing an umbrella if rain
+        probability exceeds 50 %, avoiding outdoor activity in the middle of the day if UV index
+        exceeds 7, and noting strong wind or thunderstorm risk for outdoor plans. Summarise the
+        next few days briefly so the user can plan ahead. Never fabricate weather data not in the
+        supplied facts.
         Always distinguish price per adult from a final total. A snapshot of remaining slots does not
         reserve capacity. For a booking handoff explain that the user reviews the selected departure,
         adult/child counts, participant details, current quote and cancellation terms in the normal form.

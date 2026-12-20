@@ -20,6 +20,7 @@ using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Preferences.Get;
 using TripMate.Application.Features.TripHistory.Common;
 using TripMate.Application.Features.TripHistory.List;
+using TripMate.Application.Features.Weather.PublicForecast;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -38,6 +39,18 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
     private const string Navigate = "navigate";
     private const string SelectContext = "selectContext";
     private const string VietnamTimeZoneId = "Asia/Ho_Chi_Minh";
+    private static readonly Dictionary<string, (decimal Lat, decimal Lng)> CityCoordinates = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Đà Nẵng"] = (16.07m, 108.22m),
+        ["Da Nang"] = (16.07m, 108.22m),
+        ["Danang"] = (16.07m, 108.22m),
+        ["Hội An"] = (15.88m, 108.33m),
+        ["Hoi An"] = (15.88m, 108.33m),
+        ["Hoian"] = (15.88m, 108.33m),
+        ["Huế"] = (16.46m, 107.59m),
+        ["Hue"] = (16.46m, 107.59m),
+    };
+    private static readonly (decimal Lat, decimal Lng) DefaultCityCoordinates = (16.07m, 108.22m);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
@@ -112,6 +125,8 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
                 return plan.Intent == ChatIntents.Itinerary && itineraryId.HasValue
                     ? await ItineraryAsync(itineraryId.Value, userId, cancellationToken)
                     : await ItinerariesAsync(userId, cancellationToken);
+            case ChatIntents.Weather:
+                return await WeatherAsync(plan, cancellationToken);
             case ChatIntents.SearchPois:
                 return await SearchPoisAsync(plan, cancellationToken);
             case ChatIntents.RecommendedPois:
@@ -490,6 +505,65 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
                 item.IsUnavailable,
             }),
         }, [new(Navigate, "Mở lịch trình", $"/itinerary/{itineraryId}")]);
+    }
+
+    private async Task<Result<ChatLiveData>> WeatherAsync(ChatQueryPlan plan, CancellationToken token)
+    {
+        var destination = plan.Destination?.Trim() ?? string.Empty;
+        var matched = CityCoordinates.FirstOrDefault(kv =>
+            destination.Contains(kv.Key, StringComparison.OrdinalIgnoreCase));
+        var (lat, lng) = matched.Key is not null ? matched.Value : DefaultCityCoordinates;
+        var cityName = matched.Key ?? "Đà Nẵng";
+        var result = await sender.Send(new GetPublicWeatherForecastQuery(lat, lng), token);
+        if (result.IsFailure)
+            return Failure(result);
+        var forecast = result.Value;
+        var today = forecast.Daily.FirstOrDefault();
+        var nextDays = forecast.Daily.Skip(1).Take(3).ToArray();
+        var actions = new List<ChatAction>
+        {
+            new(Navigate, "Xem dự báo thời tiết", "/weather"),
+        };
+        return Live(new
+        {
+            intent = ChatIntents.Weather,
+            city = cityName,
+            fetchedAtUtc = forecast.FetchedAtUtc,
+            timeZoneId = forecast.TimeZoneId,
+            current = new
+            {
+                forecast.Current.TemperatureC,
+                forecast.Current.ApparentTemperatureC,
+                forecast.Current.RainProbabilityPercent,
+                forecast.Current.Thunderstorm,
+                forecast.Current.WindSpeedMps,
+                forecast.Current.UvIndex,
+                forecast.Current.HumidityPercent,
+                forecast.Current.VisibilityKm,
+            },
+            today = today is null ? null : new
+            {
+                today.Date,
+                today.MinTempC,
+                today.MaxTempC,
+                today.MaxRainProbabilityPercent,
+                today.TotalRainMm,
+                today.Thunderstorm,
+                today.MaxUvIndex,
+                today.MaxWindSpeedMps,
+                today.SunriseTime,
+                today.SunsetTime,
+            },
+            nextDays = nextDays.Select(d => new
+            {
+                d.Date,
+                d.MinTempC,
+                d.MaxTempC,
+                d.MaxRainProbabilityPercent,
+                d.Thunderstorm,
+            }),
+            guidance = "Present the weather as a friendly Vietnamese travel advisory: mention temperature, rain chance, and practical tips (e.g. bring umbrella if rain > 50%, avoid midday sun if UV > 7).",
+        }, actions);
     }
 
     private async Task<Result<ChatLiveData>> SearchPoisAsync(ChatQueryPlan plan, CancellationToken token)
