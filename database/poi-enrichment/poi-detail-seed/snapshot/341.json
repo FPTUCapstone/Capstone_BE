@@ -1,0 +1,60 @@
+{
+  "id": 341,
+  "name": "Đèo Hải Vân",
+  "status": "Active",
+  "categoryId": 65,
+  "latitude": 16.1877,
+  "longitude": 108.1313,
+  "description": "Đèo Hải Vân (\"Thiên hạ đệ nhất hùng quan\") dài khoảng 20km uốn lượn trên sườn núi Bạch Mã nhìn xuống vịnh Đà Nẵng và biển Đông, là cung đường đèo ven biển ngoạn mục bậc nhất Việt Nam.",
+  "estimatedVisitCost": 0.0,
+  "averageVisitDurationMinutes": 90,
+  "openingHours": [
+    {
+      "dayOfWeek": 0,
+      "openTime": "06:00:00",
+      "closeTime": "18:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 1,
+      "openTime": "06:00:00",
+      "closeTime": "18:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 2,
+      "openTime": "06:00:00",
+      "closeTime": "18:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 3,
+      "openTime": "06:00:00",
+      "closeTime": "18:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 4,
+      "openTime": "06:00:00",
+      "closeTime": "18:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 5,
+      "openTime": "06:00:00",
+      "closeTime": "18:00:00",
+      "isClosed": false
+    },
+    {
+      "dayOfWeek": 6,
+      "openTime": "06:00:00",
+      "closeTime": "18:00:00",
+      "isClosed": false
+    }
+  ],
+  "phoneNumber": null,
+  "websiteUrl": null,
+  "visitTips": null,
+  "updatedAtUtc": "2026-12-16T00:51:45.0796328+00:00",
+  "guide": null
+}

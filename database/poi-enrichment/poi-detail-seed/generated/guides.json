@@ -1,0 +1,1193 @@
+{
+  "checkedAtUtc": "2026-12-19T00:00:00+00:00",
+  "evidenceValidUntilUtc": "2027-12-19T00:00:00+00:00",
+  "pois": [
+    {
+      "id": 1,
+      "name": "Bảo tàng Điêu khắc Chăm Đà Nẵng",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Lưu giữ 12 bảo vật quốc gia, nhiều nhất thành phố Đà Nẵng, trong đó có bàn thờ Trà Kiệu và tượng Bồ tát Tara."
+        ],
+        "activities": [
+          {
+            "title": "Nghe thuyết minh điện tử qua chamaudio.com",
+            "notes": "Kết nối Wi-Fi bảo tàng, chọn tiếng Việt, Anh hoặc Pháp."
+          },
+          {
+            "title": "Thuyết minh cho đoàn từ 15 người",
+            "notes": "07:30–11:00 và 14:00–17:00; tiếng Anh, Pháp cần đặt trước ít nhất 3 ngày."
+          }
+        ],
+        "prices": [
+          {
+            "label": "Vé thông thường",
+            "amountMin": 60000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Vé ưu đãi cho người thường trú Đà Nẵng, sinh viên",
+            "amountMin": 20000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ],
+        "rules": [
+          "Không chạm vào hiện vật, không leo hay ngồi lên bục trưng bày.",
+          "Không dùng đèn flash và chân máy khi chụp ảnh.",
+          "Gửi hành lý trên 3 kg tại nơi quy định; không ăn uống, hút thuốc trong khu trưng bày."
+        ],
+        "faq": [
+          {
+            "question": "Ai được miễn vé?",
+            "answer": "Trẻ em dưới 16 tuổi và học sinh, người Việt Nam từ 60 tuổi, người khuyết tật và khách ngoại giao; mọi người được miễn vé vào mùng 1 Tết, 29/3, 10/3 âm lịch và 2/9."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://tuoitre.vn/le-2-9-bao-tang-co-nhieu-bao-vat-quoc-gia-nhat-da-nang-mo-cua-mien-phi-100260831121235207.htm",
+          "publisher": "Tuổi Trẻ Online (31/8/2026)"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://chammuseum.vn/dich-vu/",
+          "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Dịch vụ"
+        },
+        {
+          "fieldPath": "activities[1]",
+          "url": "https://chammuseum.vn/dich-vu/",
+          "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Dịch vụ"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://chammuseum.vn/ve-tham-quan/",
+          "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Vé tham quan"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://chammuseum.vn/ve-tham-quan/",
+          "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Vé tham quan"
+        },
+        {
+          "fieldPath": "rules[0]",
+          "url": "https://chammuseum.vn/noi-quy-tham-quan/",
+          "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Nội quy tham quan"
+        },
+        {
+          "fieldPath": "rules[1]",
+          "url": "https://chammuseum.vn/noi-quy-tham-quan/",
+          "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Nội quy tham quan"
+        },
+        {
+          "fieldPath": "rules[2]",
+          "url": "https://chammuseum.vn/noi-quy-tham-quan/",
+          "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Nội quy tham quan"
+        },
+        {
+          "fieldPath": "faq[0]",
+          "url": "https://chammuseum.vn/ve-tham-quan/",
+          "publisher": "Bảo tàng Điêu khắc Chăm Đà Nẵng – Vé tham quan"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Bảo tàng Đà Nẵng",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Cơ sở 1 mở cửa 08:00–17:00 hằng ngày; cơ sở 2 tại 281 Phan Bội Châu mở 07:30–11:30 và 13:30–16:30."
+        ],
+        "prices": [
+          {
+            "label": "Vé thông thường",
+            "amountMin": 50000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Vé cho người thường trú Đà Nẵng, sinh viên",
+            "amountMin": 20000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://baotangdanang.vn/danh-cho-du-khach/thong-tin-can-biet",
+          "publisher": "Trung tâm Quản lý Di sản và Bảo tàng Đà Nẵng – Thông tin cần biết"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Bảo tàng Mỹ thuật Đà Nẵng",
+      "payload": {
+        "schemaVersion": 1,
+        "prices": [
+          {
+            "label": "Vé thông thường",
+            "amountMin": 20000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Vé học sinh, sinh viên",
+            "amountMin": 10000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ],
+        "faq": [
+          {
+            "question": "Ai được miễn vé?",
+            "answer": "Người dưới 18 tuổi, người Việt Nam từ 60 tuổi, người khuyết tật có giấy xác nhận và người thuộc diện chính sách hưởng thụ văn hóa."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://baotangdanang.vn/thong-bao-gia-ve-tham-quan-bao-tang-my-thuat-da-nang",
+          "publisher": "Trung tâm Quản lý Di sản và Bảo tàng Đà Nẵng – Giá vé Bảo tàng Mỹ thuật"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://baotangdanang.vn/thong-bao-gia-ve-tham-quan-bao-tang-my-thuat-da-nang",
+          "publisher": "Trung tâm Quản lý Di sản và Bảo tàng Đà Nẵng – Giá vé Bảo tàng Mỹ thuật"
+        },
+        {
+          "fieldPath": "faq[0]",
+          "url": "https://baotangdanang.vn/thong-bao-gia-ve-tham-quan-bao-tang-my-thuat-da-nang",
+          "publisher": "Trung tâm Quản lý Di sản và Bảo tàng Đà Nẵng – Giá vé Bảo tàng Mỹ thuật"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Núi Thủy Sơn - Ngũ Hành Sơn",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Ngũ Hành Sơn gồm Thủy Sơn, Kim Sơn, Hỏa Sơn, Thổ Sơn và Mộc Sơn; danh thắng được đón bằng di tích quốc gia đặc biệt năm 2019.",
+          "Thủy Sơn có chùa Tam Thai, chùa Linh Ứng, động Huyền Không, Vọng Giang Đài và Vọng Hải Đài.",
+          "Lễ hội Quán Thế Âm Ngũ Hành Sơn là di sản văn hóa phi vật thể quốc gia."
+        ],
+        "prices": [
+          {
+            "label": "Vé Thủy Sơn – người lớn",
+            "amountMin": 40000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Vé Thủy Sơn – học sinh, sinh viên",
+            "amountMin": 10000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Vé động Âm Phủ – người lớn",
+            "amountMin": 20000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ],
+        "access": [
+          "Lên Thủy Sơn qua cổng 01 hoặc cổng 02; đi thang máy cần mua vé dịch vụ thang máy riêng."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/di-san-canh-quan/danh-thang-ngu-hanh-son-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Danh thắng Ngũ Hành Sơn"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/di-san-canh-quan/danh-thang-ngu-hanh-son-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Danh thắng Ngũ Hành Sơn"
+        },
+        {
+          "fieldPath": "highlights[2]",
+          "url": "https://danangfantasticity.com/en/di-san-canh-quan/danh-thang-ngu-hanh-son-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Danh thắng Ngũ Hành Sơn"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "prices[2]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "access[0]",
+          "url": "https://danangfantasticity.com/en/di-san-canh-quan/danh-thang-ngu-hanh-son-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Danh thắng Ngũ Hành Sơn"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Khu du lịch Bà Nà",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Nằm ở độ cao 1.487 m, cách trung tâm Đà Nẵng hơn 20 km; hệ thống cáp treo nhiều lần xác lập kỷ lục Guinness thế giới.",
+          "Cầu Vàng, Làng Pháp, Thác Thần Mặt Trời, Quảng trường Nhật Thực, vườn hoa tulip và cẩm tú cầu."
+        ],
+        "bestTimes": [
+          "Khu du lịch mở cửa 08:00–22:00 (có thể thay đổi)."
+        ],
+        "prices": [
+          {
+            "label": "Người lớn (không thường trú Đà Nẵng)",
+            "amountMin": 1000000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Người cao tuổi, trẻ em (không thường trú)",
+            "amountMin": 800000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Người lớn thường trú Đà Nẵng",
+            "amountMin": 650000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://sunworld.vn/vi/banahills/gioi-thieu",
+          "publisher": "Sun World Ba Na Hills – Giới thiệu"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://sunworld.vn/vi/banahills/gioi-thieu",
+          "publisher": "Sun World Ba Na Hills – Giới thiệu"
+        },
+        {
+          "fieldPath": "bestTimes[0]",
+          "url": "https://sunworld.vn/vi/banahills/",
+          "publisher": "Sun World Ba Na Hills"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "prices[2]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Công viên suối khoáng nóng Núi Thần Tài",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Tắm suối khoáng nóng, công viên nước, dòng sông lười, công viên khủng long Jura Park và Đền Thần Tài."
+        ],
+        "activities": [
+          {
+            "title": "Tắm bùn khoáng",
+            "notes": "200.000 đồng mỗi khách, tối thiểu 2 khách mỗi bồn."
+          },
+          {
+            "title": "Onsen phong cách Nhật Bản"
+          }
+        ],
+        "prices": [
+          {
+            "label": "Vé người lớn",
+            "amountMin": 490000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Vé trẻ em",
+            "amountMin": 245000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://nuithantai.vn/",
+          "publisher": "Công viên suối khoáng nóng Núi Thần Tài"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://nuithantai.vn/",
+          "publisher": "Công viên suối khoáng nóng Núi Thần Tài"
+        },
+        {
+          "fieldPath": "activities[1]",
+          "url": "https://nuithantai.vn/",
+          "publisher": "Công viên suối khoáng nóng Núi Thần Tài"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Cầu Rồng",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Dài 666 m, rộng 37,5 m, 6 làn xe; đưa vào sử dụng ngày 29/3/2013.",
+          "Dầm thép tạo hình con rồng bay qua sông Hàn hướng ra biển."
+        ],
+        "activities": [
+          {
+            "title": "Xem phun lửa, phun nước",
+            "minutes": 15,
+            "notes": "21:00 thứ Sáu, thứ Bảy, Chủ nhật: 2 lượt phun lửa, mỗi lượt 9 lần, rồi 3 lượt phun nước."
+          }
+        ],
+        "bestTimes": [
+          "Tối thứ Sáu, thứ Bảy, Chủ nhật và các dịp lễ lớn, từ 21:00."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/cac-cay-cau/cau-rong",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Cầu Rồng"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/cac-cay-cau/cau-rong",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Cầu Rồng"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://tuoitre.vn/cau-rong-da-nang-phun-lua-lien-tiep-6-dem-trong-dip-le-quoc-khanh-100260824164014057.htm",
+          "publisher": "Tuổi Trẻ Online (24/8/2026)"
+        },
+        {
+          "fieldPath": "bestTimes[0]",
+          "url": "https://danangfantasticity.com/en/cac-cay-cau/cau-rong",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Cầu Rồng"
+        }
+      ]
+    },
+    {
+      "id": 336,
+      "name": "Bãi biển Mỹ Khê",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Được tạp chí Forbes gọi là một trong những bãi biển quyến rũ nhất hành tinh.",
+          "Cách trung tâm thành phố khoảng 2 km."
+        ],
+        "activities": [
+          {
+            "title": "Lướt sóng, SUP, mô tô nước, dù lượn"
+          }
+        ],
+        "rules": [
+          "Cứu hộ làm việc từ 04:30 đến 19:00 hằng ngày; nên tắm trong khung giờ này."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/bien-my-khe",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Biển Mỹ Khê"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/bien-vi/bien-da-nang-2",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Biển Đà Nẵng"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://danangfantasticity.com/en/bien-my-khe",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Biển Mỹ Khê"
+        },
+        {
+          "fieldPath": "rules[0]",
+          "url": "https://danangfantasticity.com/en/bien-vi/bien-da-nang-2",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Biển Đà Nẵng"
+        }
+      ]
+    },
+    {
+      "id": 338,
+      "name": "Chùa Linh Ứng Sơn Trà",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Tượng Phật Quán Thế Âm cao 67 m, bên trong có 12 tầng; tòa sen đường kính 35 m.",
+          "Khởi công ngày 4/7/2004, khánh thành ngày 30/7/2010, khuôn viên rộng 20 ha với vườn Lâm Tỳ Ni và vườn Lộc Uyển."
+        ],
+        "access": [
+          "Nằm ở khu vực Bãi Bụt, bán đảo Sơn Trà, cách trung tâm Đà Nẵng khoảng 10 km về phía đông bắc."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/kham-pha/chua-linh-ung-bai-but-da-nang.html",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Chùa Linh Ứng Bãi Bụt"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/kham-pha/chua-linh-ung-bai-but-da-nang.html",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Chùa Linh Ứng Bãi Bụt"
+        },
+        {
+          "fieldPath": "access[0]",
+          "url": "https://danangfantasticity.com/kham-pha/chua-linh-ung-bai-but-da-nang.html",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Chùa Linh Ứng Bãi Bụt"
+        }
+      ]
+    },
+    {
+      "id": 339,
+      "name": "Chợ Hàn",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Gian hàng đặc sản: chả bò, mắm, hải sản khô, trà, bánh kẹo địa phương.",
+          "Có thể may áo dài và lấy ngay trong khoảng hơn nửa giờ."
+        ],
+        "activities": [
+          {
+            "title": "Ăn bún chả cá rồi chọn quà mang về"
+          }
+        ],
+        "bestTimes": [
+          "Giờ hoạt động tham khảo 06:00–19:00 mỗi ngày."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/cho-khu-mua-sam/cho-han-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Chợ Hàn"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/cho-khu-mua-sam/cho-han-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Chợ Hàn"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://danangfantasticity.com/en/cho-khu-mua-sam/cho-han-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Chợ Hàn"
+        },
+        {
+          "fieldPath": "bestTimes[0]",
+          "url": "https://danangfantasticity.com/en/cho-khu-mua-sam/cho-han-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Chợ Hàn"
+        }
+      ]
+    },
+    {
+      "id": 341,
+      "name": "Đèo Hải Vân",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Đèo dài khoảng 20–21 km; Hải Vân Quan nằm ở đỉnh đèo, cao gần 496 m.",
+          "Hải Vân Quan do vua Minh Mạng cho xây năm 1826; cổng bắc đề \"Hải Vân Quan\", cổng nam khắc \"Thiên hạ đệ nhất hùng quan\"."
+        ],
+        "prices": [
+          {
+            "label": "Tham quan Hải Vân Quan",
+            "amountMin": 0,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ],
+        "rules": [
+          "Hạn chế đi vào buổi tối hoặc khi sương mù dày; tránh lên đèo khi mưa bão lớn."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/di-san-canh-quan/deo-hai-van-thien-ha-de-nhat-hung-quan",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Đèo Hải Vân"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/di-san-canh-quan/deo-hai-van-thien-ha-de-nhat-hung-quan",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Đèo Hải Vân"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "rules[0]",
+          "url": "https://danangfantasticity.com/en/di-san-canh-quan/deo-hai-van-thien-ha-de-nhat-hung-quan",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Đèo Hải Vân"
+        }
+      ]
+    },
+    {
+      "id": 343,
+      "name": "Cầu Tình Yêu",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Thuộc cụm bến du thuyền DHC-Marina, nằm cạnh tượng đá Cá chép hóa Rồng; khách gắn ổ khóa tình yêu làm kỷ niệm.",
+          "Tượng Cá chép hóa Rồng cạnh cầu cao 7,5 m, nặng gần 200 tấn, tạc từ 5 khối đá cẩm thạch trắng; đầu rồng được thiết kế phun mưa."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/cau-tau-tinh-yeu-voi-nhung-o-khoa-dac-biet-sap-co-tai-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Cầu tàu tình yêu"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/kham-pha/timelapse-lap-dat-ca-chep-hoa-rong-tai-dhc-marina-da-nang",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Tượng Cá chép hóa Rồng"
+        }
+      ]
+    },
+    {
+      "id": 344,
+      "name": "Nhà thờ Chính Tòa Đà Nẵng",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Xây năm 1923, cao gần 70 m, theo kiến trúc Gothic; linh mục Louis Vallet đảm trách xây dựng.",
+          "Biểu tượng con gà trên nóc làm bằng hợp kim nhẹ nên người dân gọi là nhà thờ Con Gà; phía sau có hang đá Đức Mẹ mô phỏng hang Lộ Đức ở Pháp."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/co-so-ton-giao/nha-tho-giao-xu-chanh-toa-da-nang-vn",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Nhà thờ Chánh tòa Đà Nẵng"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/co-so-ton-giao/nha-tho-giao-xu-chanh-toa-da-nang-vn",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Nhà thờ Chánh tòa Đà Nẵng"
+        }
+      ]
+    },
+    {
+      "id": 345,
+      "name": "Bãi biển Non Nước",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Bãi biển trải dài gần 5 km, cát sạch và rộng, nước trong xanh."
+        ],
+        "rules": [
+          "Cứu hộ làm việc từ 04:30 đến 19:00 hằng ngày; nên tắm trong khung giờ này."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/bien-vi/bien-da-nang-2",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Biển Đà Nẵng"
+        },
+        {
+          "fieldPath": "rules[0]",
+          "url": "https://danangfantasticity.com/en/bien-vi/bien-da-nang-2",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Biển Đà Nẵng"
+        }
+      ]
+    },
+    {
+      "id": 346,
+      "name": "Làng đá mỹ nghệ Non Nước",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Nghề điêu khắc đá mỹ nghệ Non Nước hình thành khoảng thế kỷ XVII, do cụ Huỳnh Bá Quát (gốc Thanh Hóa) khởi dựng.",
+          "Được đưa vào Danh mục di sản văn hóa phi vật thể quốc gia, loại hình nghề thủ công truyền thống, năm 2014."
+        ],
+        "prices": [
+          {
+            "label": "Tham quan làng nghề",
+            "amountMin": 0,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/nghe-thu-cong-truyen-thong-da-nang/nghe-dieu-khac-da-my-nghe-non-nuoc",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Nghề điêu khắc đá mỹ nghệ Non Nước"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/nghe-thu-cong-truyen-thong-da-nang/nghe-dieu-khac-da-my-nghe-non-nuoc",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Nghề điêu khắc đá mỹ nghệ Non Nước"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        }
+      ]
+    },
+    {
+      "id": 355,
+      "name": "Phố cổ Hội An",
+      "payload": {
+        "schemaVersion": 1,
+        "activities": [
+          {
+            "title": "Đi thuyền, thả hoa đăng trên sông Hoài",
+            "notes": "Thuyền khoảng 200.000 đồng mỗi chiếc, hoa đăng 10.000 đồng mỗi chiếc."
+          }
+        ],
+        "bestTimes": [
+          "Ba tháng đầu năm là thời gian lý tưởng; tháng 4 đến tháng 6 là mùa cao điểm; ba tháng cuối năm là mùa mưa.",
+          "Khu vực sông Hoài nhộn nhịp nhất từ 18:00 đến 22:00."
+        ],
+        "prices": [
+          {
+            "label": "Vé tham quan – khách Việt Nam",
+            "amountMin": 80000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Vé tham quan – khách quốc tế",
+            "amountMin": 120000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Trẻ em cao 1–1,4 m",
+            "amountMin": 50000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-hoi-an-4446174.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Hội An (cập nhật 16/4/2026)"
+        },
+        {
+          "fieldPath": "bestTimes[0]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-hoi-an-4446174.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Hội An (cập nhật 16/4/2026)"
+        },
+        {
+          "fieldPath": "bestTimes[1]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-hoi-an-4446174.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Hội An (cập nhật 16/4/2026)"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "prices[2]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        }
+      ]
+    },
+    {
+      "id": 356,
+      "name": "Chùa Cầu",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Do thương nhân Nhật Bản xây vào đầu thế kỷ 17; phần chùa được dựng thêm năm 1653.",
+          "Hai đầu cầu có tượng thú bằng gỗ đứng chầu: một đầu tượng chó, một đầu tượng khỉ.",
+          "Chùa không thờ Phật mà thờ Bắc Đế Trấn Võ; công trình đã qua ít nhất sáu lần trùng tu."
+        ],
+        "prices": [
+          {
+            "label": "Vé tham quan phố cổ – khách Việt Nam",
+            "amountMin": 80000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Vé tham quan phố cổ – khách quốc tế",
+            "amountMin": 120000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Diem-di-tich/Chua-Cau-8.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Chùa Cầu"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Diem-di-tich/Chua-Cau-8.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Chùa Cầu"
+        },
+        {
+          "fieldPath": "highlights[2]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Diem-di-tich/Chua-Cau-8.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Chùa Cầu"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        }
+      ]
+    },
+    {
+      "id": 357,
+      "name": "Hội quán Phúc Kiến",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Năm 1697 thương nhân Phúc Kiến mua lại khu đất chùa cũ; từ năm 1757 mang tên Phúc Kiến hội quán; xếp hạng di tích quốc gia năm 1990.",
+          "Thờ Thiên Hậu Thánh Mẫu ở gian chính; chính điện trưng bày mô hình thuyền buồm cổ của thương nhân thế kỷ 19."
+        ],
+        "bestTimes": [
+          "Dịp Tết Nguyên tiêu (rằm tháng Giêng) và vía Bà Thiên Hậu (23 tháng 3 âm lịch)."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/kien-truc/hoi-quan-phuc-kien",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Hội quán Phúc Kiến"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/kien-truc/hoi-quan-phuc-kien",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Hội quán Phúc Kiến"
+        },
+        {
+          "fieldPath": "bestTimes[0]",
+          "url": "https://danangfantasticity.com/en/kien-truc/hoi-quan-phuc-kien",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Hội quán Phúc Kiến"
+        }
+      ]
+    },
+    {
+      "id": 358,
+      "name": "Nhà cổ Tấn Ký",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Xây khoảng cuối thế kỷ XVIII, được gìn giữ suốt bảy thế hệ.",
+          "Kết hợp ba phong cách kiến trúc Việt – Trung – Nhật, mái ngói âm dương."
+        ],
+        "bestTimes": [
+          "Mở cửa thứ Hai đến Chủ nhật: 08:00–11:30 và 13:30–17:45."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://danangfantasticity.com/en/nha-co-tan-ky",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Nhà cổ Tấn Ký"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://danangfantasticity.com/en/nha-co-tan-ky",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Nhà cổ Tấn Ký"
+        },
+        {
+          "fieldPath": "bestTimes[0]",
+          "url": "https://danangfantasticity.com/en/nha-co-tan-ky",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Nhà cổ Tấn Ký"
+        }
+      ]
+    },
+    {
+      "id": 359,
+      "name": "Rừng dừa Bảy Mẫu",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Thuộc thôn 2, xã Cẩm Thanh, cách phố cổ khoảng 3 km về phía đông; xưa có khoảng 7 mẫu dừa nước, nay rộng gần gấp đôi.",
+          "Từng là khu căn cứ địa cách mạng trong thời chiến tranh."
+        ],
+        "activities": [
+          {
+            "title": "Đi thuyền thúng trong rừng dừa",
+            "minutes": 60,
+            "notes": "Khoảng 200.000 đồng mỗi thúng, tối đa hai người."
+          }
+        ],
+        "prices": [
+          {
+            "label": "Vé vào rừng dừa Cẩm Thanh",
+            "amountMin": 30000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Danh-thang/Rung-dua-7-mau-346.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Rừng dừa 7 mẫu"
+        },
+        {
+          "fieldPath": "highlights[1]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Danh-thang/Rung-dua-7-mau-346.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Rừng dừa 7 mẫu"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-hoi-an-4446174.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Hội An (cập nhật 16/4/2026)"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        }
+      ]
+    },
+    {
+      "id": 360,
+      "name": "Làng gốm Thanh Hà",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Làng hình thành từ thế kỷ 16, cách phố cổ Hội An khoảng 3 km về phía tây nam."
+        ],
+        "activities": [
+          {
+            "title": "Xem nghệ nhân trình diễn chuốt gốm và thử làm nghệ nhân"
+          }
+        ],
+        "prices": [
+          {
+            "label": "Vé tham quan làng gốm",
+            "amountMin": 35000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Lang-nghe/Tham-quan-Lang-gom-Thanh-Ha-648.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Làng gốm Thanh Hà"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Lang-nghe/Tham-quan-Lang-gom-Thanh-Ha-648.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Làng gốm Thanh Hà"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        }
+      ]
+    },
+    {
+      "id": 361,
+      "name": "Bãi biển An Bàng",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Cách trung tâm Hội An 3 km, biển trong xanh, sạch; năm 2011 CNN bình chọn là một trong 50 bãi biển đẹp nhất thế giới."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-hoi-an-4446174.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Hội An (cập nhật 16/4/2026)"
+        }
+      ]
+    },
+    {
+      "id": 363,
+      "name": "Làng rau Trà Quế",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Làng hình thành vào thế kỷ XVI, cách trung tâm phố cổ khoảng 2,5 km về phía bắc."
+        ],
+        "activities": [
+          {
+            "title": "Trải nghiệm làm nông dân trồng rau"
+          },
+          {
+            "title": "Thưởng thức nước hạt é"
+          }
+        ],
+        "prices": [
+          {
+            "label": "Vé tham quan làng rau",
+            "amountMin": 35000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Lang-nghe/diem-tham-quan-lang-rau-tra-que-1902.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Làng rau Trà Quế"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Lang-nghe/diem-tham-quan-lang-rau-tra-que-1902.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Làng rau Trà Quế"
+        },
+        {
+          "fieldPath": "activities[1]",
+          "url": "https://www.hoianworldheritage.org.vn/vi/news/Lang-nghe/diem-tham-quan-lang-rau-tra-que-1902.hwh",
+          "publisher": "Trung tâm Bảo tồn Di sản văn hóa thế giới Hội An – Làng rau Trà Quế"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://danangfantasticity.com/en/news/plan-your-da-nang-journey-2026-updated-admission-prices-for-attractions-and-tourist-sites",
+          "publisher": "Cổng thông tin du lịch Đà Nẵng – Giá vé tham khảo 2026"
+        }
+      ]
+    },
+    {
+      "id": 365,
+      "name": "Thánh địa Mỹ Sơn",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Được UNESCO công nhận Di sản Văn hóa Thế giới năm 1999."
+        ],
+        "activities": [
+          {
+            "title": "Xem biểu diễn dân ca Chăm",
+            "notes": "Thứ Hai, thứ Tư, thứ Sáu lúc 09:00 và 14:45, tại dốc tháp H."
+          }
+        ],
+        "bestTimes": [
+          "Mở cửa từ 06:00 đến 17:00 tất cả các ngày trong tuần, kể cả ngày lễ."
+        ],
+        "prices": [
+          {
+            "label": "Khách Việt Nam (gồm phí tham quan và dịch vụ)",
+            "amountMin": 100000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Khách nước ngoài (gồm phí tham quan và dịch vụ)",
+            "amountMin": 150000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://mysonsanctuary.com.vn/gioi-thieu.html",
+          "publisher": "Ban Quản lý Di sản văn hóa Mỹ Sơn – Giới thiệu"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://mysonsanctuary.com.vn/tin-tuc/gio-mo-dong-cua-va-lich-bieu-dien-van-nghe.html",
+          "publisher": "Ban Quản lý Di sản văn hóa Mỹ Sơn – Giờ mở cửa và lịch biểu diễn"
+        },
+        {
+          "fieldPath": "bestTimes[0]",
+          "url": "https://mysonsanctuary.com.vn/tin-tuc/gio-mo-dong-cua-va-lich-bieu-dien-van-nghe.html",
+          "publisher": "Ban Quản lý Di sản văn hóa Mỹ Sơn – Giờ mở cửa và lịch biểu diễn"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://mysonsanctuary.com.vn/tin-tuc/gia-ve-tham-quan.html",
+          "publisher": "Ban Quản lý Di sản văn hóa Mỹ Sơn – Giá vé tham quan"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://mysonsanctuary.com.vn/tin-tuc/gia-ve-tham-quan.html",
+          "publisher": "Ban Quản lý Di sản văn hóa Mỹ Sơn – Giá vé tham quan"
+        }
+      ]
+    },
+    {
+      "id": 366,
+      "name": "Cù Lao Chàm",
+      "payload": {
+        "schemaVersion": 1,
+        "highlights": [
+          "Chùa Hải Tạng xây năm 1758; giếng cổ Chăm khoảng 200 năm tuổi ở xóm Cấm; bãi Chồng và bãi Ông có cát trắng."
+        ],
+        "activities": [
+          {
+            "title": "Lặn ngắm san hô",
+            "notes": "200.000 đồng đến 1 triệu đồng mỗi lần tùy hình thức."
+          }
+        ],
+        "bestTimes": [
+          "Từ tháng 3 đến tháng 8: trời trong, biển lặng, ít mưa; các tháng khác thường có bão và hầu hết tàu du lịch không chạy."
+        ],
+        "prices": [
+          {
+            "label": "Phí tham quan",
+            "amountMin": 70000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Phí môi trường và an ninh",
+            "amountMin": 20000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          },
+          {
+            "label": "Ca nô từ cửa Đại (15–20 phút)",
+            "amountMin": 350000,
+            "unit": "người",
+            "currency": "VND",
+            "validUntil": "2027-01-18T00:00:00+00:00"
+          }
+        ],
+        "rules": [
+          "Không nên dùng đồ nilon khi đến đảo; bảo vệ hệ sinh thái biển khi lặn ngắm san hô."
+        ]
+      },
+      "evidence": [
+        {
+          "fieldPath": "highlights[0]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-cu-lao-cham-4751193.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Cù Lao Chàm (cập nhật 14/7/2026)"
+        },
+        {
+          "fieldPath": "activities[0]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-cu-lao-cham-4751193.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Cù Lao Chàm (cập nhật 14/7/2026)"
+        },
+        {
+          "fieldPath": "bestTimes[0]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-cu-lao-cham-4751193.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Cù Lao Chàm (cập nhật 14/7/2026)"
+        },
+        {
+          "fieldPath": "prices[0]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-cu-lao-cham-4751193.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Cù Lao Chàm (cập nhật 14/7/2026)"
+        },
+        {
+          "fieldPath": "prices[1]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-cu-lao-cham-4751193.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Cù Lao Chàm (cập nhật 14/7/2026)"
+        },
+        {
+          "fieldPath": "prices[2]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-cu-lao-cham-4751193.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Cù Lao Chàm (cập nhật 14/7/2026)"
+        },
+        {
+          "fieldPath": "rules[0]",
+          "url": "https://vnexpress.net/cam-nang-du-lich-cu-lao-cham-4751193.html",
+          "publisher": "VnExpress – Cẩm nang du lịch Cù Lao Chàm (cập nhật 14/7/2026)"
+        }
+      ]
+    }
+  ]
+}

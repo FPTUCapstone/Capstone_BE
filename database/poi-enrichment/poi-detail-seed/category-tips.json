@@ -1,0 +1,20 @@
+{
+  "note": "Mẹo chung theo loại (category_id). Mỗi câu phải đúng với mọi POI cùng loại; không có số liệu riêng của từng điểm.",
+  "tips": {
+    "1": "Nên dành khoảng 60–90 phút để xem các phòng trưng bày. Kiểm tra giờ mở cửa trước khi đi vì một số bảo tàng ngừng nhận khách trước giờ đóng cửa. Không chạm vào hiện vật; nhiều nơi không cho dùng đèn flash hoặc chân máy. Mang thẻ học sinh, sinh viên nếu có vì có thể được giảm giá vé.",
+    "2": "Đi giày đế bám, mang nước, mũ và kem chống nắng. Nắng gắt nhất khoảng 10:00–15:00, nên đi vào sáng sớm hoặc chiều muộn. Mùa mưa miền Trung thường từ khoảng tháng 9 đến tháng 12: tránh đường núi, suối khi mưa lớn hoặc có cảnh báo thời tiết. Mang rác ra khỏi khu tham quan, không bẻ cây hái hoa.",
+    "3": "Đến sớm sau giờ mở cửa để xếp hàng ít hơn, nhất là cuối tuần và dịp lễ. Kiểm tra giá vé, quy định chiều cao trẻ em và giờ đóng các trò chơi trên trang chính thức trước khi mua vé. Mang mũ, kem chống nắng và gửi đồ có giá trị ở tủ đồ.",
+    "4": "Mang đồ bơi, khăn và đồ thay; hỏi trước quy định trang phục bơi của công viên. Kiểm tra giá vé theo ngày thường, cuối tuần và chiều cao trẻ em trước khi mua. Thoa kem chống nắng chống nước và gửi đồ có giá trị ở tủ đồ.",
+    "54": "Mặc trang phục lịch sự, che vai và gối khi vào đình, chùa, đền, nhà thờ. Giữ yên lặng, không leo trèo lên hiện vật, bia đá hay tường cổ. Hỏi trước khi chụp ảnh người đang hành lễ. Một số di tích thu vé hoặc nghỉ trưa, nên kiểm tra giờ mở cửa trước khi đến.",
+    "59": "Mang căn cước công dân hoặc hộ chiếu để làm thủ tục nhận phòng và khai báo lưu trú. Hỏi trước giờ nhận, trả phòng và chính sách hủy, nhất là vào mùa cao điểm và dịp lễ. Giá phòng thay đổi theo ngày và loại phòng, nên xác nhận lại với cơ sở lưu trú trước khi đến.",
+    "60": "Kiểm tra lịch chiếu, lịch diễn hoặc giờ hoạt động trên kênh chính thức trước khi đi vì có thể thay đổi theo ngày. Đến sớm 15–20 phút với suất chiếu, suất diễn hoặc chuyến tàu đã đặt và giữ sẵn vé điện tử trên điện thoại.",
+    "65": "Đi giày đế bám, mang nước, mũ và kem chống nắng. Nắng gắt nhất khoảng 10:00–15:00, nên đi vào sáng sớm hoặc chiều muộn. Mùa mưa miền Trung thường từ khoảng tháng 9 đến tháng 12: tránh đường núi, suối, ven sông khi mưa lớn hoặc có cảnh báo thời tiết. Mang rác ra khỏi khu tham quan.",
+    "66": "Giờ mở cửa của điểm văn hóa, làng nghề và cơ sở nhỏ có thể đổi theo mùa và ngày lễ, nên kiểm tra trước khi đến. Mặc trang phục lịch sự khi vào nơi thờ tự và hỏi trước khi chụp ảnh người dân, nghệ nhân. Khi mua sản phẩm thủ công, hỏi rõ giá và chất liệu trước khi thanh toán.",
+    "67": "Quán thường đông khoảng 11:00–13:00 và 18:00–20:00; đến sớm hơn hoặc đặt chỗ trước nếu đi nhóm đông. Hỏi giá trước với món tính theo cân như hải sản. Báo nhân viên nếu bạn dị ứng thực phẩm hoặc ăn chay. Giờ mở cửa có thể thay đổi vào dịp Tết và ngày lễ.",
+    "68": "Chỉ tắm ở khu vực có cứu hộ và làm theo cờ, biển báo; không tắm khi có cờ cấm, khi trời tối hoặc biển động. Nắng gắt nhất khoảng 10:00–15:00, nên đi biển sáng sớm hoặc chiều muộn và dùng kem chống nắng. Giữ đồ có giá trị bên mình và bỏ rác đúng nơi quy định.",
+    "73": "Nhiều công trình đẹp nhất lúc sáng sớm ít người hoặc khi lên đèn buổi tối. Chú ý an toàn giao thông khi dừng chụp ảnh trên cầu và vỉa hè. Với nhà thờ, chùa hay công trình đang sử dụng, mặc trang phục lịch sự và tránh làm phiền trong giờ lễ.",
+    "74": "Giữ yên lặng và trang phục lịch sự tại di tích, nhất là khu tưởng niệm và nơi thờ tự. Không leo trèo, viết vẽ lên bia, tượng hay tường cổ. Nhiều di tích nhỏ không có người trực thường xuyên, nên kiểm tra giờ mở cửa trước khi đến.",
+    "75": "Hỏi giá và so sánh vài gian hàng trước khi mua, nhất là ở chợ truyền thống. Kiểm tra hạn sử dụng khi mua đặc sản; nếu mang lên máy bay, hỏi người bán cách đóng gói kín và xem quy định hành lý của hãng bay. Giữ ví, điện thoại cẩn thận ở nơi đông người.",
+    "76": "Kiểm tra giờ mở cửa trước khi đến. Với spa, massage, nên đặt lịch trước và hỏi rõ giá trọn gói, thời lượng và phụ phí. Với công viên công cộng, đi vào sáng sớm hoặc chiều mát để tránh nắng."
+  }
+}
