@@ -486,6 +486,7 @@ CREATE TABLE catalog.POIs (
     source_url                   NVARCHAR(500) NULL,
     google_maps_url              NVARCHAR(2048) NULL,
     google_place_id              VARCHAR(255) NULL,
+    search_aliases               NVARCHAR(500) NULL,
     tripadvisor_location_id      BIGINT NULL
         CONSTRAINT CK_POIs_TripadvisorLocationId CHECK (tripadvisor_location_id > 0),
     -- POI detail enrichment: public contact details, edited apart from the master data.
