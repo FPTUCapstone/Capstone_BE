@@ -36,23 +36,96 @@ public sealed class ListOperatorToursQueryHandler(
             return AccessDenied();
         }
 
-        int page = Math.Max(1, request.Page);
-        int pageSize = Math.Clamp(request.PageSize, 1, ListOperatorToursQuery.MaxPageSize);
-        var query = dbContext.Tours.AsNoTracking().Where(tour => tour.OperatorUserId == operatorId);
-        if (ListOperatorToursQueryValidator.TryParseStatus(request.Status, out TourStatus status))
+        int page = PaginationPolicy.NormalizePage(request.Page);
+        int pageSize = PaginationPolicy.ClampPageSize(request.PageSize, ListOperatorToursQuery.MaxPageSize);
+        DateTimeOffset now = clock.UtcNow;
+
+        var operatorScope = dbContext.Tours.AsNoTracking().Where(tour => tour.OperatorUserId == operatorId);
+
+        // Compute status tab counts across the operator's catalogue in a single lightweight projection.
+        var statusSnapshots = await operatorScope
+            .Select(tour => new { tour.Status, tour.PublishedAtUtc })
+            .ToListAsync(cancellationToken);
+
+        int draftCount = 0, pendingCount = 0, approvedCount = 0, publishedCount = 0, inactiveCount = 0, rejectedCount = 0;
+        foreach (var snap in statusSnapshots)
+        {
+            bool isLivePublished = snap.Status == TourStatus.Published
+                || (snap.Status == TourStatus.Approved && snap.PublishedAtUtc.HasValue && snap.PublishedAtUtc.Value <= now);
+            if (isLivePublished)
+            {
+                publishedCount++;
+            }
+            else if (snap.Status == TourStatus.Approved)
+            {
+                approvedCount++;
+            }
+            else if (snap.Status == TourStatus.Draft)
+            {
+                draftCount++;
+            }
+            else if (snap.Status == TourStatus.Pending)
+            {
+                pendingCount++;
+            }
+            else if (snap.Status == TourStatus.Inactive)
+            {
+                inactiveCount++;
+            }
+            else if (snap.Status == TourStatus.Rejected)
+            {
+                rejectedCount++;
+            }
+        }
+
+        var statusCounts = new OperatorTourStatusCountsDto(
+            statusSnapshots.Count,
+            draftCount,
+            pendingCount,
+            approvedCount,
+            publishedCount,
+            inactiveCount,
+            rejectedCount);
+
+        var query = operatorScope;
+        if (ListOperatorToursQueryValidator.TryParseStatus(request.EffectiveStatus, out TourStatus effectiveStatus))
+        {
+            query = effectiveStatus switch
+            {
+                TourStatus.Published => query.Where(tour =>
+                    tour.Status == TourStatus.Published
+                    || (tour.Status == TourStatus.Approved && tour.PublishedAtUtc.HasValue && tour.PublishedAtUtc.Value <= now)),
+                TourStatus.Approved => query.Where(tour =>
+                    tour.Status == TourStatus.Approved && (!tour.PublishedAtUtc.HasValue || tour.PublishedAtUtc.Value > now)),
+                _ => query.Where(tour => tour.Status == effectiveStatus),
+            };
+        }
+        else if (ListOperatorToursQueryValidator.TryParseStatus(request.Status, out TourStatus status))
         {
             query = query.Where(tour => tour.Status == status);
         }
 
-        DateTimeOffset now = clock.UtcNow;
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var term = request.Search.Trim();
+            var normalizedCode = term.StartsWith("TP-", StringComparison.OrdinalIgnoreCase)
+                || term.StartsWith("TR-", StringComparison.OrdinalIgnoreCase)
+                ? term[3..]
+                : term;
+            var hasNumericId = long.TryParse(normalizedCode, out var tourIdFilter) && tourIdFilter > 0;
+            query = query.Where(tour =>
+                tour.Title.Contains(term)
+                || tour.DestinationSummary.Contains(term)
+                || (hasNumericId && tour.Id == tourIdFilter));
+        }
+
         int totalCount = await query.CountAsync(cancellationToken);
-        long offset = ((long)page - 1) * pageSize;
-        List<OperatorTourListItemDto> items = offset > int.MaxValue
+        List<OperatorTourListItemDto> items = !PaginationPolicy.TryComputeOffset(page, pageSize, out var offset) || offset >= totalCount
             ? []
             : await query
                 .OrderByDescending(tour => tour.UpdatedAtUtc)
                 .ThenByDescending(tour => tour.Id)
-                .Skip((int)offset)
+                .Skip(offset)
                 .Take(pageSize)
                 .Select(tour => new OperatorTourListItemDto(
                     tour.Id,
@@ -78,7 +151,10 @@ public sealed class ListOperatorToursQueryHandler(
                     TotalDepartureCount = tour.Schedules.Count,
                 })
                 .ToListAsync(cancellationToken);
-        return Result.Success(new OperatorTourListResponse(items, page, pageSize, totalCount));
+        return Result.Success(new OperatorTourListResponse(items, page, pageSize, totalCount)
+        {
+            StatusCounts = statusCounts,
+        });
     }
 
     private static Result<OperatorTourListResponse> AccessDenied() =>

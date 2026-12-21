@@ -48,9 +48,11 @@ public sealed class ProviderCommissionQueryHandler
                 "The current account is not linked to a service provider.");
         }
 
-        var dbQuery = _context.ServiceCommissionStatements
+        var providerScope = _context.ServiceCommissionStatements
             .AsNoTracking()
             .Where(s => s.ProviderId == provider.Id);
+
+        var dbQuery = providerScope;
 
         if (!string.IsNullOrWhiteSpace(query.Status) && !string.Equals(query.Status, "All", StringComparison.OrdinalIgnoreCase))
         {
@@ -70,18 +72,57 @@ public sealed class ProviderCommissionQueryHandler
                 || (s.VerifiedBankTransferReference != null && s.VerifiedBankTransferReference.Contains(term)));
         }
 
-        var page = query.PageNumber < 1 ? 1 : query.PageNumber;
-        var size = query.PageSize is < 1 or > 100 ? 20 : query.PageSize;
+        var page = PaginationPolicy.NormalizePage(query.PageNumber);
+        var size = query.PageSize is < 1 or > PaginationPolicy.MaxPageSize ? PaginationPolicy.DefaultPageSize : query.PageSize;
 
         var totalCount = await dbQuery.CountAsync(cancellationToken);
-        long offset = ((long)page - 1) * size;
 
-        var items = offset > int.MaxValue
+        var statusRollups = await providerScope
+            .Where(s => s.CommissionAmount > 0)
+            .GroupBy(s => s.Status)
+            .Select(g => new
+            {
+                Status = g.Key,
+                Count = g.Count(),
+                Amount = g.Sum(s => s.CommissionAmount)
+            })
+            .ToListAsync(cancellationToken);
+
+        decimal dueTotal = 0m, reportedTotal = 0m, paidTotal = 0m;
+        int overdueCount = 0, issuedCount = 0, reportedCount = 0, paidCount = 0;
+        foreach (var bucket in statusRollups)
+        {
+            switch (bucket.Status)
+            {
+                case "Overdue":
+                    dueTotal += bucket.Amount;
+                    overdueCount += bucket.Count;
+                    break;
+                case "Issued":
+                    dueTotal += bucket.Amount;
+                    issuedCount += bucket.Count;
+                    break;
+                case "PaymentReported":
+                    reportedTotal += bucket.Amount;
+                    reportedCount += bucket.Count;
+                    break;
+                case "Paid":
+                    paidTotal += bucket.Amount;
+                    paidCount += bucket.Count;
+                    break;
+            }
+        }
+
+        var summary = new ProviderStatementSummaryDto(
+            dueTotal, overdueCount, issuedCount, reportedTotal, reportedCount, paidTotal, paidCount);
+
+        var items = !PaginationPolicy.TryComputeOffset(page, size, out var offset) || offset >= totalCount
             ? []
             : await dbQuery
                 .OrderByDescending(s => s.Period)
                 .ThenByDescending(s => s.DueDate)
-                .Skip((int)offset)
+                .ThenByDescending(s => s.Id)
+                .Skip(offset)
                 .Take(size)
                 .Select(s => new ProviderStatementItemDto(
                     s.Id,
@@ -101,7 +142,7 @@ public sealed class ProviderCommissionQueryHandler
                 .ToListAsync(cancellationToken);
 
         return Result<PaginatedList<ProviderStatementItemDto>>.Success(
-            new PaginatedList<ProviderStatementItemDto>(items, totalCount, page, size));
+            new ProviderStatementPageDto(items, totalCount, page, size, summary));
     }
 
     public async Task<Result<ProviderStatementDetailDto>> HandleAsync(

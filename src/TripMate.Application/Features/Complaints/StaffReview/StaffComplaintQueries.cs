@@ -69,8 +69,10 @@ public sealed class ListStaffComplaintsQueryHandler(IApplicationDbContext db, IC
             query = query.Where(x => x.c.Status == status);
         }
         int count = await query.CountAsync(ct);
+        if (!PaginationPolicy.TryComputeOffset(request.Page, request.PageSize, out var offset) || offset >= count)
+            return Result.Success(new StaffComplaintListResponse([], count, request.Page, request.PageSize));
         var rows = await query.OrderByDescending(x => x.c.SubmittedAtUtc).ThenByDescending(x => x.c.Id)
-            .Skip((request.Page - 1) * request.PageSize).Take(request.PageSize).ToListAsync(ct);
+            .Skip(offset).Take(request.PageSize).ToListAsync(ct);
         return Result.Success(new StaffComplaintListResponse(rows.Select(x => new StaffComplaintListItem(x.c.Id, x.c.BookingId,
             x.BookingCode, x.Title, x.c.Status.ToString(), x.c.RefundableAmount, x.c.SubmittedAtUtc)).ToList(), count, request.Page, request.PageSize));
     }

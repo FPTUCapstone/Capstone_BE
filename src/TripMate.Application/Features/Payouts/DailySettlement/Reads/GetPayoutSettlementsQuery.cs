@@ -55,48 +55,70 @@ public sealed class GetPayoutSettlementsQueryHandler(
         if (currentUserService.Role != nameof(UserRole.Staff) && currentUserService.Role != nameof(UserRole.Administrator))
             return Result.Failure<PayoutSettlementsResponseDto>(DailyPayoutErrorCodes.Forbidden, DailyPayoutErrorCodes.ForbiddenMessage);
 
-        var pageSize = Math.Clamp(request.PageSize, 1, GetPayoutSettlementsQuery.MaximumPageSize);
-        var pageNumber = Math.Max(request.PageNumber, 1);
+        var pageSize = PaginationPolicy.ClampPageSize(request.PageSize, GetPayoutSettlementsQuery.MaximumPageSize);
+        var pageNumber = PaginationPolicy.NormalizePage(request.PageNumber);
 
         var statusFilter = string.IsNullOrWhiteSpace(request.Status) ? null : request.Status;
         var hasDateFilter = request.RunDateFrom is not null || request.RunDateTo is not null;
 
-        var combined = new List<PayoutSettlementListItemDto>();
+        List<PayoutSettlementListItemDto> awaitingRows = [];
 
         // Awaiting Window rows have no RunDate, so a date-range filter can never match one —
         // and asking for a status other than Awaiting Window excludes them anyway.
         if (!hasDateFilter && (statusFilter is null || statusFilter == PayoutSettlementDisplayStatus.AwaitingWindow))
         {
             var awaitingBookings = await eligibilityReader.LoadAwaitingWindowBookingsAsync(dateTimeProvider.UtcNow, cancellationToken);
-            combined.AddRange(awaitingBookings.Select(b => new PayoutSettlementListItemDto(
+            awaitingRows = awaitingBookings.Select(b => new PayoutSettlementListItemDto(
                 SettlementId: null, BatchId: null, b.BookingId, b.TourOperatorUserId, RunDate: null, b.Kind,
                 PayoutAmount: DailyPayoutAmountCalculator.CalculateAdvanceAmount(b.PaidAmount),
-                PayoutSettlementDisplayStatus.AwaitingWindow, TransferReference: null)));
+                PayoutSettlementDisplayStatus.AwaitingWindow, TransferReference: null)).ToList();
         }
 
-        if (statusFilter != PayoutSettlementDisplayStatus.AwaitingWindow)
+        var includePersisted = statusFilter != PayoutSettlementDisplayStatus.AwaitingWindow;
+        IQueryable<Domain.Entities.PayoutSettlement>? persistedQuery = null;
+        int persistedCount = 0;
+
+        if (includePersisted)
         {
-            var query = dbContext.PayoutSettlements.AsNoTracking().AsQueryable();
+            persistedQuery = dbContext.PayoutSettlements.AsNoTracking().AsQueryable();
             if (statusFilter is not null)
-                query = query.Where(s => s.Status == statusFilter);
+                persistedQuery = persistedQuery.Where(s => s.Status == statusFilter);
             if (request.RunDateFrom is { } from)
-                query = query.Where(s => s.RunDate >= from);
+                persistedQuery = persistedQuery.Where(s => s.RunDate >= from);
             if (request.RunDateTo is { } to)
-                query = query.Where(s => s.RunDate <= to);
+                persistedQuery = persistedQuery.Where(s => s.RunDate <= to);
 
-            var settlements = await query
-                .OrderByDescending(s => s.RunDate).ThenBy(s => s.Id)
-                .Select(s => new PayoutSettlementListItemDto(
-                    s.Id, s.BatchId, s.BookingId, s.TourOperatorUserId, s.RunDate, s.Kind, s.PayoutAmount, s.Status, s.TransferReference))
-                .ToListAsync(cancellationToken);
-            combined.AddRange(settlements);
+            persistedCount = await persistedQuery.CountAsync(cancellationToken);
         }
 
-        var totalCount = combined.Count;
-        long offset = ((long)pageNumber - 1) * pageSize;
-        var items = offset > int.MaxValue
-            ? []
-            : combined.Skip((int)offset).Take(pageSize).ToList();
+        var totalCount = awaitingRows.Count + persistedCount;
+        if (!PaginationPolicy.TryComputeOffset(pageNumber, pageSize, out var offset) || offset >= totalCount)
+        {
+            return Result.Success(new PayoutSettlementsResponseDto(pageNumber, pageSize, totalCount, []));
+        }
+
+        var items = new List<PayoutSettlementListItemDto>(pageSize);
+        if (offset < awaitingRows.Count)
+        {
+            items.AddRange(awaitingRows.Skip(offset).Take(pageSize));
+        }
+
+        var remaining = pageSize - items.Count;
+        if (remaining > 0 && persistedQuery is not null)
+        {
+            var persistedOffset = Math.Max(0, offset - awaitingRows.Count);
+            if (persistedOffset < persistedCount)
+            {
+                var settlements = await persistedQuery
+                    .OrderByDescending(s => s.RunDate).ThenBy(s => s.Id)
+                    .Skip(persistedOffset)
+                    .Take(remaining)
+                    .Select(s => new PayoutSettlementListItemDto(
+                        s.Id, s.BatchId, s.BookingId, s.TourOperatorUserId, s.RunDate, s.Kind, s.PayoutAmount, s.Status, s.TransferReference))
+                    .ToListAsync(cancellationToken);
+                items.AddRange(settlements);
+            }
+        }
 
         return Result.Success(new PayoutSettlementsResponseDto(pageNumber, pageSize, totalCount, items));
     }

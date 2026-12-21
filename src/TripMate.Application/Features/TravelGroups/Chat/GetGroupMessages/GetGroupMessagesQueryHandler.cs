@@ -36,6 +36,7 @@ public sealed class GetGroupMessagesQueryHandler(IApplicationDbContext dbContext
 
         var query = dbContext.GroupMessages
             .AsNoTracking()
+            .AsSplitQuery()
             .Include(m => m.SenderUser)
             .Include(m => m.ReadReceipts)
             .Include(m => m.RollCallCheckins)
