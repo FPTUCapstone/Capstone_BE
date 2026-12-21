@@ -70,6 +70,7 @@ public sealed class ListOperatorToursQueryHandler(
                     tour.DestinationSummary)
                 {
                     PublishedAtUtc = tour.PublishedAtUtc,
+                    RejectionReason = tour.RejectionReason,
                     UpcomingDepartureCount = tour.Schedules.Count(schedule =>
                         schedule.Status == TourScheduleStatus.Scheduled && schedule.StartAtUtc > now),
                     CompletedDepartureCount = tour.Schedules.Count(schedule =>

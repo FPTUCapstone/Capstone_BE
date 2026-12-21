@@ -415,6 +415,44 @@ public sealed class GetOperatorRevenueReportQueryHandlerTests
         detail.Commission.Should().Be(1_000m);
     }
 
+    [Fact]
+    public async Task Handle_OperatorDirectCompletedRefund_IncludesDirectRefundInTourDetailsAndChartData()
+    {
+        await using var db = TestDbContext.Create();
+        var operatorUser = await SeedApprovedOperatorAsync(db, 9, commissionRate: 0.10m);
+        var tour = CreateTour(109, operatorUser.Id, "Direct payOS tour");
+        db.Add(tour);
+        await db.SaveChangesAsync();
+
+        var schedule = CreateTourSchedule(209, tour.Id);
+        db.Add(schedule);
+        await db.SaveChangesAsync();
+
+        var paidAt = new DateTimeOffset(2026, 9, 10, 3, 0, 0, TimeSpan.Zero);
+        var booking = await SeedPaidBookingAsync(
+            db, bookingId: 309, scheduleId: schedule.Id, totalAmount: 1_000_000m,
+            succeededAtUtc: paidAt, commissionRateApplied: 0.10m);
+        Set(booking, nameof(Booking.PaymentFlow), PaymentFlow.OperatorDirect);
+        var directRefund = DirectRefundCase.Create(
+            booking.Id, DirectRefundCase.SourcePolicyCancellation, 200_000, 1_000_000, paidAt.AddDays(1));
+        Set(directRefund, nameof(DirectRefundCase.Status), DirectRefundCase.StatusCompleted);
+        db.DirectRefundCases.Add(directRefund);
+        await db.SaveChangesAsync();
+
+        var handler = new GetOperatorRevenueReportQueryHandler(db, new FakeCurrentUserService
+        {
+            UserId = operatorUser.Id,
+            Role = nameof(UserRole.TourOperator),
+        }, new OperatorRevenueAggregator(db));
+
+        var result = await handler.Handle(new GetOperatorRevenueReportQuery(Start, End, "monthly"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Summary.RefundedAmount.Should().Be(200_000m);
+        result.Value.TourDetails.Should().ContainSingle().Subject.RefundedAmount.Should().Be(200_000m);
+        result.Value.ChartData.Should().ContainSingle().Subject.RefundedAmount.Should().Be(200_000m);
+    }
+
     private static async Task<User> SeedApprovedOperatorAsync(TestDbContext db, long id, decimal commissionRate = 10m)
     {
         var user = new User

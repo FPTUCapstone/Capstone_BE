@@ -50,6 +50,66 @@ public sealed class GetOperatorDashboardMetricsQueryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ListsOnlyUpcomingOwnedDeparturesThroughSixMoreVietnamDates()
+    {
+        await using var db = TestDbContext.Create();
+        await SeedApprovedOperatorAsync(db, 7);
+        await SeedApprovedOperatorAsync(db, 8);
+        db.Tours.AddRange(CreateTour(101, 7, "Open"), CreateTour(102, 8, "Other"),
+            CreateTour(103, 7, "Needs a schedule"), CreateTour(104, 7, "Later"));
+        var end = new DateTimeOffset(2026, 9, 21, 17, 0, 0, TimeSpan.Zero);
+        var later = Schedule(210, 104);
+        Set(later, nameof(TourSchedule.StartAtUtc), end);
+        var past = Schedule(211, 103);
+        Set(past, nameof(TourSchedule.StartAtUtc), Now);
+        db.TourSchedules.AddRange(later, past, Schedule(212, 102));
+        for (var id = 201; id <= 205; id++)
+        {
+            var departure = Schedule(id, 101);
+            Set(departure, nameof(TourSchedule.StartAtUtc), end.AddMinutes(200 - id));
+            db.TourSchedules.Add(departure);
+        }
+        await db.SaveChangesAsync();
+
+        var metrics = (await Handler(db).Handle(new GetOperatorDashboardMetricsQuery(), default)).Value;
+
+        metrics.UpcomingDepartureCount.Should().Be(5);
+        metrics.NextDepartures.Select(x => x.ScheduleId).Should().Equal(205L, 204L, 203L, 202L);
+        metrics.UnscheduledTourCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Handle_SeparatesPendingPaymentsPayoutsAndUpcomingRefundsByOperator()
+    {
+        await using var db = TestDbContext.Create();
+        await SeedApprovedOperatorAsync(db, 7);
+        await SeedApprovedOperatorAsync(db, 8);
+        db.Tours.AddRange(CreateTour(101, 7, "Own"), CreateTour(102, 8, "Other"));
+        db.TourSchedules.AddRange(Schedule(201, 101), Schedule(202, 102));
+        await db.SaveChangesAsync();
+        foreach (var owner in new[] { 7, 8 })
+        {
+            var schedule = owner == 7 ? 201 : 202;
+            var pending = await SeedPaidBookingAsync(db, 300 + owner, schedule, 100_000m, Now);
+            Set(pending, nameof(Booking.Status), BookingStatus.PendingPayment);
+            var paid = await SeedPaidBookingAsync(db, 400 + owner, schedule, 100_000m, Now);
+            var refund = DirectRefundCase.Create(paid.Id, DirectRefundCase.SourcePolicyCancellation, 10_000, 100_000, Now);
+            Set(refund, nameof(DirectRefundCase.Status), DirectRefundCase.StatusAwaitingTransfer);
+            Set(refund, nameof(DirectRefundCase.TransferDeadlineAtUtc), (DateTimeOffset?)Now.AddHours(12));
+            db.DirectRefundCases.Add(refund);
+            db.PayoutSettlements.Add(PayoutSettlement.Create(700 + owner, paid.Id, owner, new DateOnly(2026, 9, 15),
+                PayoutSettlementKind.Advance, 70_000m, 0m, 0m, 70_000m, 0m, 70_000m, Now));
+        }
+        await db.SaveChangesAsync();
+
+        var metrics = (await Handler(db).Handle(new GetOperatorDashboardMetricsQuery(), default)).Value;
+
+        metrics.PendingPaymentCount.Should().Be(1);
+        metrics.PendingPayoutAmount.Should().Be(70_000m);
+        metrics.RefundsDueSoonCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Handle_CountsEachOwnedPublishedTourOnlyOnce_WhenDepartureIsOpen()
     {
         await using var db = TestDbContext.Create();
