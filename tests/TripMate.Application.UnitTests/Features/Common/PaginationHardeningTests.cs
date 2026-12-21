@@ -5,7 +5,6 @@ using TripMate.Application.Features.Admin.OperatorPaymentChannels.List;
 using TripMate.Application.Features.Admin.Tours.Review.PendingChangesQueue;
 using TripMate.Application.Features.Complaints.StaffReview;
 using TripMate.Application.Features.Coupons.List;
-using TripMate.Application.Features.Operator.Revenue.Exports.GetHistory;
 using TripMate.Application.Features.Operator.Tours.Create;
 using TripMate.Application.Features.Operator.Tours.List;
 using TripMate.Application.Features.Payouts.DailySettlement;
@@ -184,8 +183,12 @@ public sealed class PaginationHardeningTests
         db.Users.Add(opUser);
         db.OperatorProfiles.Add(new OperatorProfile
         {
-            UserId = 7, User = opUser, CompanyName = "Tour Co", TaxCode = "TAX7",
-            BusinessLicenseNo = "LIC7", ApprovalStatus = OperatorApprovalStatus.Approved
+            UserId = 7,
+            User = opUser,
+            CompanyName = "Tour Co",
+            TaxCode = "TAX7",
+            BusinessLicenseNo = "LIC7",
+            ApprovalStatus = OperatorApprovalStatus.Approved
         });
         await TourAuthoringTestData.SeedReferenceDataAsync(db);
         var poi = (PointOfInterest)Activator.CreateInstance(typeof(PointOfInterest), nonPublic: true)!;
@@ -242,8 +245,12 @@ public sealed class PaginationHardeningTests
         db.Users.Add(opUser);
         db.OperatorProfiles.Add(new OperatorProfile
         {
-            UserId = 7, User = opUser, CompanyName = "Tour Co", TaxCode = "TAX7",
-            BusinessLicenseNo = "LIC7", ApprovalStatus = OperatorApprovalStatus.Approved
+            UserId = 7,
+            User = opUser,
+            CompanyName = "Tour Co",
+            TaxCode = "TAX7",
+            BusinessLicenseNo = "LIC7",
+            ApprovalStatus = OperatorApprovalStatus.Approved
         });
         await TourAuthoringTestData.SeedReferenceDataAsync(db);
         var poi = (PointOfInterest)Activator.CreateInstance(typeof(PointOfInterest), nonPublic: true)!;
@@ -359,7 +366,7 @@ public sealed class PaginationHardeningTests
         page2.Value.Should().ContainSingle(m => m.Content == "First");
     }
 
-    private sealed class NoopProviderLock : TripMate.Application.Features.ServiceProviderRequests.IServiceProviderRequestLock
+    private sealed class NoopProviderLock : IServiceProviderRequestLock
     {
         public Task AcquireBookingAsync(long bookingId, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task AcquireOperationAsync(long actorUserId, Guid key, CancellationToken cancellationToken) => Task.CompletedTask;
