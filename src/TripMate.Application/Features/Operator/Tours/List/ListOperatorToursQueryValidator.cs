@@ -14,6 +14,13 @@ public sealed class ListOperatorToursQueryValidator : AbstractValidator<ListOper
             .Must(value => TryParseStatus(value, out _))
             .When(query => !string.IsNullOrWhiteSpace(query.Status))
             .WithMessage("The status filter is not a valid tour status.");
+        RuleFor(query => query.EffectiveStatus)
+            .Must(value => TryParseStatus(value, out _))
+            .When(query => !string.IsNullOrWhiteSpace(query.EffectiveStatus))
+            .WithMessage("The effectiveStatus filter is not a valid tour status.");
+        RuleFor(query => query.Search)
+            .MaximumLength(ListOperatorToursQuery.MaxSearchLength)
+            .When(query => query.Search is not null);
     }
 
     /// <summary>Accepts the enum names only (case-insensitive); numeric strings are not statuses.</summary>

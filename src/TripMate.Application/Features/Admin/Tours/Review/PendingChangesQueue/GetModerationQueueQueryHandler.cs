@@ -47,38 +47,99 @@ public sealed class GetModerationQueueQueryHandler(IApplicationDbContext dbConte
         int totalCount = await pendingTours.CountAsync(cancellationToken)
             + await pendingDrafts.CountAsync(cancellationToken);
 
-        int boundedWindow = request.Page * request.PageSize;
-        var newSubmissions = await pendingTours
+        if (!PaginationPolicy.TryComputeOffset(request.Page, request.PageSize, out var offset) || offset >= totalCount)
+        {
+            return Result.Success(new ModerationQueueResponse([], request.Page, request.PageSize, totalCount));
+        }
+
+        // Phase 1: Merge only lightweight sort keys across both queues bounded by the page window,
+        // avoiding hydrating schedules or deserializing SchedulesJson for skipped rows.
+        int boundedWindow = (int)Math.Min((long)offset + request.PageSize, totalCount);
+        var newKeys = await pendingTours
             .OrderBy(tour => tour.SubmittedAtUtc).ThenBy(tour => tour.Id)
             .Take(boundedWindow)
-            .Select(tour => new ModerationQueueItem(
-                tour.Id, tour.Id, ModerationQueueKinds.NewSubmission, tour.OperatorUserId, tour.Title,
-                tour.Status.ToString(), tour.SubmittedAtUtc, tour.OperatorProfile.CompanyName,
-                tour.DestinationSummary, tour.BasePrice,
-                tour.Schedules.OrderBy(schedule => schedule.StartAtUtc)
-                    .Select(schedule => (DateTimeOffset?)schedule.StartAtUtc).FirstOrDefault()))
+            .Select(tour => new ModerationKey(tour.Id, ModerationQueueKinds.NewSubmission, tour.SubmittedAtUtc))
             .ToListAsync(cancellationToken);
-        var draftVersions = await pendingDrafts
+        var draftKeys = await pendingDrafts
             .OrderBy(changeSet => changeSet.SubmittedAtUtc).ThenBy(changeSet => changeSet.Id)
             .Take(boundedWindow)
-            .Select(changeSet => new ModerationQueueItem(
-                changeSet.Id, changeSet.TourId, ModerationQueueKinds.DraftVersion,
-                changeSet.SubmittedByUserId, changeSet.Title, changeSet.Status.ToString(),
-                changeSet.SubmittedAtUtc, changeSet.Tour.OperatorProfile.CompanyName,
-                changeSet.DestinationSummary, changeSet.BasePrice,
-                GetProposedDeparture(changeSet.SchedulesJson)))
+            .Select(changeSet => new ModerationKey(changeSet.Id, ModerationQueueKinds.DraftVersion, changeSet.SubmittedAtUtc))
             .ToListAsync(cancellationToken);
 
-        var merged = newSubmissions.Concat(draftVersions)
+        var pageKeys = newKeys.Concat(draftKeys)
             .OrderBy(item => item.SubmittedAtUtc)
             .ThenBy(item => item.Kind, StringComparer.Ordinal)
             .ThenBy(item => item.Id)
-            .Skip((request.Page - 1) * request.PageSize)
+            .Skip(offset)
             .Take(request.PageSize)
             .ToList();
 
+        // Phase 2: Hydrate full DTOs only for the winning <= PageSize IDs.
+        var pageTourIds = pageKeys
+            .Where(item => item.Kind == ModerationQueueKinds.NewSubmission)
+            .Select(item => item.Id)
+            .ToArray();
+        var pageDraftIds = pageKeys
+            .Where(item => item.Kind == ModerationQueueKinds.DraftVersion)
+            .Select(item => item.Id)
+            .ToArray();
+
+        Dictionary<long, ModerationQueueItem> hydratedTours = pageTourIds.Length == 0
+            ? []
+            : await dbContext.Tours.AsNoTracking()
+                .Where(tour => pageTourIds.Contains(tour.Id))
+                .Select(tour => new ModerationQueueItem(
+                    tour.Id, tour.Id, ModerationQueueKinds.NewSubmission, tour.OperatorUserId, tour.Title,
+                    tour.Status.ToString(), tour.SubmittedAtUtc, tour.OperatorProfile.CompanyName,
+                    tour.DestinationSummary, tour.BasePrice,
+                    tour.Schedules.OrderBy(schedule => schedule.StartAtUtc)
+                        .Select(schedule => (DateTimeOffset?)schedule.StartAtUtc).FirstOrDefault()))
+                .ToDictionaryAsync(item => item.Id, cancellationToken);
+
+        Dictionary<long, ModerationQueueItem> hydratedDrafts = pageDraftIds.Length == 0
+            ? []
+            : (await dbContext.TourPendingChangeSets.AsNoTracking()
+                .Where(changeSet => pageDraftIds.Contains(changeSet.Id))
+                .Select(changeSet => new
+                {
+                    changeSet.Id,
+                    changeSet.TourId,
+                    changeSet.SubmittedByUserId,
+                    changeSet.Title,
+                    Status = changeSet.Status.ToString(),
+                    changeSet.SubmittedAtUtc,
+                    CompanyName = changeSet.Tour.OperatorProfile.CompanyName,
+                    changeSet.DestinationSummary,
+                    changeSet.BasePrice,
+                    changeSet.SchedulesJson,
+                })
+                .ToListAsync(cancellationToken))
+                .ToDictionary(
+                    changeSet => changeSet.Id,
+                    changeSet => new ModerationQueueItem(
+                        changeSet.Id, changeSet.TourId, ModerationQueueKinds.DraftVersion,
+                        changeSet.SubmittedByUserId, changeSet.Title, changeSet.Status,
+                        changeSet.SubmittedAtUtc, changeSet.CompanyName,
+                        changeSet.DestinationSummary, changeSet.BasePrice,
+                        GetProposedDeparture(changeSet.SchedulesJson)));
+
+        var merged = new List<ModerationQueueItem>(pageKeys.Count);
+        foreach (var key in pageKeys)
+        {
+            if (key.Kind == ModerationQueueKinds.NewSubmission && hydratedTours.TryGetValue(key.Id, out var tourItem))
+            {
+                merged.Add(tourItem);
+            }
+            else if (key.Kind == ModerationQueueKinds.DraftVersion && hydratedDrafts.TryGetValue(key.Id, out var draftItem))
+            {
+                merged.Add(draftItem);
+            }
+        }
+
         return Result.Success(new ModerationQueueResponse(merged, request.Page, request.PageSize, totalCount));
     }
+
+    private sealed record ModerationKey(long Id, string Kind, DateTimeOffset? SubmittedAtUtc);
 
     private static DateTimeOffset? GetProposedDeparture(string schedulesJson) =>
         PendingChangePayload.DeserializeSchedules(schedulesJson).Min(schedule => (DateTimeOffset?)schedule.StartAtUtc);

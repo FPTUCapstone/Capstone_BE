@@ -66,6 +66,7 @@ public sealed class DailyPayoutEligibilityReader(IApplicationDbContext db)
             .Where(c => c.Kind == PayoutSettlementKind.Advance && !settledKeys.Contains((c.BookingId, c.Kind)))
             .OrderBy(r => r.TourOperatorUserId)
             .ThenBy(r => r.OrderKey)
+            .ThenBy(r => r.BookingId)
             .ToList();
     }
 

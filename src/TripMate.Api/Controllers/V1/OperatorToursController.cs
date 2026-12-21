@@ -39,9 +39,12 @@ public sealed class OperatorToursController(ISender sender) : ApiControllerBase(
         [FromQuery] string? status,
         CancellationToken cancellationToken,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = ListOperatorToursQuery.DefaultPageSize)
+        [FromQuery] int pageSize = ListOperatorToursQuery.DefaultPageSize,
+        [FromQuery] string? search = null,
+        [FromQuery] string? effectiveStatus = null)
     {
-        var result = await Sender.Send(new ListOperatorToursQuery(status, page, pageSize), cancellationToken);
+        var result = await Sender.Send(
+            new ListOperatorToursQuery(status, page, pageSize, search, effectiveStatus), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 

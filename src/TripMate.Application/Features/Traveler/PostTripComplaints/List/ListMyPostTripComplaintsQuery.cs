@@ -31,6 +31,7 @@ public sealed class ListMyPostTripComplaintsQueryHandler(
         var complaints = await dbContext.PostTripComplaints.AsNoTracking()
             .Where(item => item.TravelerUserId == travelerId)
             .OrderByDescending(item => item.SubmittedAtUtc)
+            .ThenByDescending(item => item.Id)
             .Select(item => new MyPostTripComplaintResponse(
                 item.Id,
                 item.BookingId,

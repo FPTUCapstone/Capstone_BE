@@ -1,4 +1,26 @@
+using TripMate.Application.Common.Models;
+
 namespace TripMate.Application.Features.Providers.CommissionStatements;
+
+public sealed record ProviderStatementSummaryDto(
+    decimal DueTotal,
+    int OverdueCount,
+    int IssuedCount,
+    decimal ReportedTotal,
+    int ReportedCount,
+    decimal PaidTotal,
+    int PaidCount);
+
+public sealed class ProviderStatementPageDto(
+    IReadOnlyList<ProviderStatementItemDto> items,
+    int totalCount,
+    int pageNumber,
+    int pageSize,
+    ProviderStatementSummaryDto summary)
+    : PaginatedList<ProviderStatementItemDto>(items, totalCount, pageNumber, pageSize)
+{
+    public ProviderStatementSummaryDto Summary { get; } = summary;
+}
 
 public sealed record StatementBookingRequestDto(
     long ServiceBookingId,

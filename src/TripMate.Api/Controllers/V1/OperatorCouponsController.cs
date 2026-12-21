@@ -28,6 +28,23 @@ public sealed class OperatorCouponsController(ISender sender) : ApiControllerBas
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 
+    [HttpGet("paged")]
+    [ProducesResponseType(typeof(OperatorCouponPageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ListPaged(
+        CancellationToken cancellationToken,
+        [FromQuery] string? status = null,
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = ListOperatorCouponsPagedQuery.DefaultPageSize)
+    {
+        var result = await Sender.Send(
+            new ListOperatorCouponsPagedQuery(status, search, page, pageSize),
+            cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
     [HttpGet("{couponId:long}")]
     [ProducesResponseType(typeof(OperatorCouponResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
