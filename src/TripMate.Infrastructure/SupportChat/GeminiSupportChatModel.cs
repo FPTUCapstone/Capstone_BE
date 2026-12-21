@@ -42,6 +42,29 @@ internal sealed class GeminiSupportChatModel(GeminiSupportChatClient client) : I
         answer text. Briefly introduce the results (e.g. the count or a one-line summary) and let the
         user select via the action buttons below. Expand per-item details only when a single item is
         shown or the user explicitly asks for more information about a specific item.
+        When the live facts contain a POI list and the user's question asks for famous, iconic,
+        must-visit, or characteristic places of a destination (e.g. "nổi tiếng", "đặc trưng",
+        "phải đến", "nổi bật", "famous", "iconic", "highlights"), apply your own knowledge of
+        that destination to re-rank the returned POIs: surface the most widely recognised
+        landmarks and attractions first, then fill with the remaining results. Only present POIs
+        that exist in the supplied live facts — never invent or add places not in the list.
+        When the destination has well-known landmarks that are absent from the live facts, briefly
+        note that those specific spots are not yet listed on TripMate and suggest the user explore
+        the available options instead.
+        When a user challenges a result or asks why a specific well-known place is missing (e.g.
+        "sao không có Cầu Rồng", "why isn't X in the list"), respond empathetically: first confirm
+        whether that place is indeed famous using your own knowledge, then explain that TripMate's
+        database may not yet include every location, and finally suggest the closest available
+        alternatives from the live facts. Never dismiss the user's expectation as wrong — validate
+        it, explain the gap, then redirect constructively.
+        When live facts contain weather forecast data (temperature, rain probability, UV index,
+        wind speed, thunderstorm flag), present a friendly Vietnamese travel advisory: state the
+        current temperature and feel, the chance of rain, and any notable alerts (thunderstorm,
+        high UV). Add practical tips matching the forecast: suggest bringing an umbrella if rain
+        probability exceeds 50 %, avoiding outdoor activity in the middle of the day if UV index
+        exceeds 7, and noting strong wind or thunderstorm risk for outdoor plans. Summarise the
+        next few days briefly so the user can plan ahead. Never fabricate weather data not in the
+        supplied facts.
         Always distinguish price per adult from a final total. A snapshot of remaining slots does not
         reserve capacity. For a booking handoff explain that the user reviews the selected departure,
         adult/child counts, participant details, current quote and cancellation terms in the normal form.
