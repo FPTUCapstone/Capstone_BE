@@ -40,7 +40,7 @@ public sealed class GetTourDetailEndpointTests
             .Should().BeEquivalentTo("scheduleId", "startAtUtc", "endAtUtc", "meetingPoint",
                 "registrationDeadlineAtUtc", "adultPrice", "childPrice", "infantPrice", "remainingSlots",
                 "availabilityStatus", "bookable", "minimumCapacity", "isDepartureGuaranteed",
-                "participantsNeededForGuarantee", "meetingLatitude", "meetingLongitude");
+                "participantsNeededForGuarantee", "meetingLatitude", "meetingLongitude", "bookingBlockedReason");
         root.GetProperty("rating").GetProperty("count").GetInt32().Should().Be(0);
         root.GetProperty("rating").GetProperty("average").ValueKind.Should().Be(JsonValueKind.Null);
         body.RootElement.ToString().Should().NotContain("TAX-401").And.NotContain("LIC-401");

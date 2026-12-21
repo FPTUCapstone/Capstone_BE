@@ -96,6 +96,8 @@ public sealed record TourDetailScheduleDto(
     public decimal? MeetingLatitude { get; init; }
 
     public decimal? MeetingLongitude { get; init; }
+
+    public string? BookingBlockedReason { get; init; }
 }
 
 public sealed record TourDetailRatingDto(decimal? Average, int Count);

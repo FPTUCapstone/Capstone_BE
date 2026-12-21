@@ -95,11 +95,16 @@ internal sealed class GeminiSupportChatPlanner(GeminiSupportChatClient client, T
         may be set if the user mentions preferred types (e.g. "gợi ý quán ăn theo sở thích").
         Choose favoritePois when the user asks about their saved or favourite places (e.g.
         "địa điểm yêu thích của tôi", "xem danh sách POI đã lưu").
+        Choose weather when the user asks about weather conditions, temperature, rain, humidity,
+        wind, UV index or the forecast at a destination (e.g. "thời tiết Đà Nẵng", "trời Hội An
+        hôm nay thế nào", "có mưa không", "nhiệt độ", "nắng hay mưa", "weather", "forecast").
+        Set destination to the city or area name; set all other fields to null.
+        TripMate covers Đà Nẵng, Hội An and Huế; if the destination is unclear default to Đà Nẵng.
         Choose offTopic when the user's message has no connection to travel, tourism, TripMate
-        features, or any intent listed above (e.g. weather forecasts, cooking recipes, sports
-        scores, general knowledge questions, math, programming help, politics). Set all other
-        fields to null. Do not use offTopic for greetings (use general) or for any travel,
-        tourism or TripMate-related question, however broad.
+        features, or any intent listed above (e.g. cooking recipes, sports scores, general
+        knowledge questions, math, programming help, politics). Set all other fields to null.
+        Do not use offTopic for greetings (use general) or for any travel, tourism, weather
+        or TripMate-related question, however broad.
         Never invent names, tour IDs, booking IDs, POI IDs, prices, dates or completed purchases.
         """;
 

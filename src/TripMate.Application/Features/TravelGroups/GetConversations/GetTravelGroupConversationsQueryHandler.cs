@@ -8,7 +8,7 @@ using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.TravelGroups.GetConversations;
 
-public sealed class GetTravelGroupConversationsQueryHandler(IApplicationDbContext dbContext)
+public sealed class GetTravelGroupConversationsQueryHandler(IApplicationDbContext dbContext, IChatMessageActions? actions = null)
     : IRequestHandler<GetTravelGroupConversationsQuery, Result<GetTravelGroupConversationsResponse>>
 {
     public async Task<Result<GetTravelGroupConversationsResponse>> Handle(
@@ -58,6 +58,8 @@ public sealed class GetTravelGroupConversationsQueryHandler(IApplicationDbContex
                     .OrderByDescending(message => message.Id)
                     .Select(message => message.Content)
                     .FirstOrDefault(),
+                LastMessageId = dbContext.GroupMessages.Where(message => message.GroupId == group.Id)
+                    .OrderByDescending(message => message.Id).Select(message => (long?)message.Id).FirstOrDefault(),
                 LastMessageAtUtc = dbContext.GroupMessages
                     .Where(message => message.GroupId == group.Id)
                     .OrderByDescending(message => message.Id)
@@ -73,7 +75,7 @@ public sealed class GetTravelGroupConversationsQueryHandler(IApplicationDbContex
                 // A group of a multi-day trip is named after the trip, not after the day it was created on.
                 string.IsNullOrWhiteSpace(row.TripTitle) ? row.Title : row.TripTitle,
                 row.SourceType, row.HostUserId,
-                row.MemberCount, row.Status.ToString(), row.LastMessage, row.LastMessageAtUtc, row.UnreadCount,
+                row.MemberCount, row.Status.ToString(), ChatMessagePresentation.Preview(actions, ChatMessagePresentation.TravelGroup, row.Id, row.LastMessageId, row.LastMessage), row.LastMessageAtUtc, row.UnreadCount,
                 row.CreatedAtUtc, row.AvatarUrl, row.TripId))
             .ToList();
 

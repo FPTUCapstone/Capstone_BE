@@ -9,7 +9,7 @@ using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.TravelGroups.Chat.GetGroupMessages;
 
-public sealed class GetGroupMessagesQueryHandler(IApplicationDbContext dbContext)
+public sealed class GetGroupMessagesQueryHandler(IApplicationDbContext dbContext, IChatMessageActions? actions = null)
     : IRequestHandler<GetGroupMessagesQuery, Result<IReadOnlyList<GroupMessageDto>>>
 {
     public async Task<Result<IReadOnlyList<GroupMessageDto>>> Handle(
@@ -53,7 +53,7 @@ public sealed class GetGroupMessagesQueryHandler(IApplicationDbContext dbContext
             .Take(Math.Clamp(request.Limit, 1, 100))
             .ToListAsync(cancellationToken);
 
-        var result = GroupMessageReader.Map(messages, request.UserId);
+        var result = GroupMessageReader.Map(messages, request.UserId, actions);
 
         return Result.Success<IReadOnlyList<GroupMessageDto>>(result);
     }

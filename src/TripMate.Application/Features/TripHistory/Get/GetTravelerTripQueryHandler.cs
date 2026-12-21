@@ -95,6 +95,26 @@ public sealed class GetTravelerTripQueryHandler(
         int CountOf(ParticipantType type) => counts.FirstOrDefault(count => count.Type == type)?.Count ?? 0;
 
         var cancelled = row.Status == BookingStatus.Cancelled;
+        var snapshot = await dbContext.Itineraries.AsNoTracking()
+            .Where(itinerary => itinerary.SourceType == Itinerary.BookedTourSourceType
+                && itinerary.SourceBookingId == bookingId && itinerary.SourceTourId == row.TourId
+                && itinerary.TravelerUserId == travelerId
+                && itinerary.ValidFromUtc == row.StartAtUtc && itinerary.ValidToUtc == row.EndAtUtc)
+            .Select(itinerary => (long?)itinerary.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        var savedStops = snapshot.HasValue ? await GetPlannedStopsAsync(snapshot.Value, cancellationToken) : [];
+        DateTimeOffset previousDeparture = row.StartAtUtc;
+        var validStops = savedStops.Length > 0;
+        foreach (var stop in savedStops)
+        {
+            if (stop.PlannedArrivalUtc is not { } arrival || stop.PlannedDepartureUtc is not { } departure
+                || arrival < previousDeparture || departure <= arrival || departure > row.EndAtUtc)
+            {
+                validStops = false;
+                break;
+            }
+            previousDeparture = departure;
+        }
         return new TripDetailResponse(card)
         {
             Tour = new TripTourInfo(row.TourTitle, row.DestinationSummary, row.TourId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
@@ -103,6 +123,7 @@ public sealed class GetTravelerTripQueryHandler(
                 CountOf(ParticipantType.Adult), CountOf(ParticipantType.Child), CountOf(ParticipantType.Infant)),
             Cancellation = cancelled ? new TripCancellationInfo(row.CancelledAtUtc, row.CancelReason) : null,
             Refund = cancelled || hasRefund ? await GetLatestRefundAsync(bookingId, cancellationToken) : null,
+            Stops = validStops ? savedStops : null,
         };
     }
 
