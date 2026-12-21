@@ -18,6 +18,8 @@ public sealed class TourSearchMigrationTests
         "20261124_tour_recommendation_attributes.sql";
     private const string TourDepositSetupMigrationFileName = "20261126_add_tour_deposit_setup.sql";
     private const string TourTransportModesMigrationFileName = "20261129_add_tour_transport_modes.sql";
+    private const string PaginationCompositeIndexesMigrationFileName =
+        "20261221_add_pagination_composite_indexes.sql";
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
@@ -46,6 +48,7 @@ public sealed class TourSearchMigrationTests
         await ApplyMigrationAsync(upgradedDatabase, TourRecommendationAttributesMigrationFileName);
         await ApplyMigrationAsync(upgradedDatabase, TourDepositSetupMigrationFileName);
         await ApplyMigrationAsync(upgradedDatabase, TourTransportModesMigrationFileName);
+        await ApplyMigrationAsync(upgradedDatabase, PaginationCompositeIndexesMigrationFileName);
 
         var freshInventory = await ReadTm70SchemaInventoryAsync(freshDatabase);
         var upgradedInventory = await ReadTm70SchemaInventoryAsync(upgradedDatabase);
