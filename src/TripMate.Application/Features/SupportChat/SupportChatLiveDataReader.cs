@@ -584,13 +584,15 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             ? categories.Take(3).Select(c => c.Length > ExplorePoisQuery.SearchMaxLength ? c[..ExplorePoisQuery.SearchMaxLength] : c).ToArray()
             : [(string?)null];
         var tasks = categorySlots.Select(cat =>
-            sender.Send(new ExplorePoisQuery { Search = nameKeyword, AddressSearch = addressKeyword, CategorySearch = cat, Sort = ExplorePoisQuery.SortRating, PageSize = RowLimit }, token)).ToList();
+            sender.Send(new ExplorePoisQuery { Search = nameKeyword, AddressSearch = addressKeyword, CategorySearch = cat, PageSize = RowLimit }, token)).ToList();
         var results = await Task.WhenAll(tasks);
         foreach (var r in results) if (r.IsFailure) return Failure(r);
         var items = results.SelectMany(r => r.Value.Items)
             .Where(item => item.Id > 0)
             .DistinctBy(item => item.Id)
-            .OrderByDescending(item => item.AverageRating)
+            .OrderByDescending(item => item.AverageRating.HasValue)
+            .ThenByDescending(item => item.AverageRating)
+            .ThenByDescending(item => item.ReviewCount)
             .Take(RowLimit).ToArray();
         var totalCount = results.Sum(r => r.Value.TotalCount);
         var fallbackUsed = false;
@@ -600,7 +602,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             var fallback = await sender.Send(new ExplorePoisQuery
             {
                 AddressSearch = addressKeyword,
-                Sort = ExplorePoisQuery.SortRating,
+                Sort = ExplorePoisQuery.SortPopular,
                 PageSize = RowLimit,
             }, token);
             if (fallback.IsSuccess && fallback.Value.Items.Count > 0)
@@ -608,7 +610,9 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
                 items = fallback.Value.Items
                     .Where(item => item.Id > 0)
                     .DistinctBy(item => item.Id)
-                    .OrderByDescending(item => item.AverageRating)
+                    .OrderByDescending(item => item.AverageRating.HasValue)
+                    .ThenByDescending(item => item.AverageRating)
+                    .ThenByDescending(item => item.ReviewCount)
                     .Take(RowLimit).ToArray();
                 totalCount = fallback.Value.TotalCount;
                 fallbackUsed = true;
@@ -671,7 +675,6 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
             AddressSearch = addressKeyword,
             CategorySearch = cat,
             InterestTagNames = interests,
-            Sort = ExplorePoisQuery.SortRating,
             PageSize = RowLimit,
         }, token)).ToList();
         var results = await Task.WhenAll(tasks);
@@ -679,7 +682,9 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         var items = results.SelectMany(r => r.Value.Items)
             .Where(item => item.Id > 0)
             .DistinctBy(item => item.Id)
-            .OrderByDescending(item => item.AverageRating)
+            .OrderByDescending(item => item.AverageRating.HasValue)
+            .ThenByDescending(item => item.AverageRating)
+            .ThenByDescending(item => item.ReviewCount)
             .Take(RowLimit).ToArray();
         var totalCount = results.Sum(r => r.Value.TotalCount);
         var actions = new List<ChatAction>();
