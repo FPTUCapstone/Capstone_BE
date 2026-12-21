@@ -14,13 +14,16 @@ public sealed class ServiceRequestLifecycleProcessor(IApplicationDbContext db,
     {
         var now = clock.UtcNow;
         var responseCutoff = now.AddHours(-24);
+        // TM-253 (D4): a request also stops waiting half an hour before it starts (ServiceBooking.ResponseDeadlineUtc).
+        var startCutoff = now + ServiceBooking.ResponseLeadBeforeStart;
         var today = DateOnly.FromDateTime(now.ToOffset(ServiceBooking.VietnamOffset).DateTime);
         // Three full Vietnam dates following the date the service ends must have elapsed (ServiceBooking.AutoCompleteAtUtc).
         var serviceCutoff = new DateTimeOffset(today.AddDays(-3).ToDateTime(TimeOnly.MinValue),
             ServiceBooking.VietnamOffset).ToUniversalTime();
         var candidates = await db.ServiceBookings.AsNoTracking()
             .Where(booking => booking.RequestSubmittedAtUtc != null
-                && ((booking.Status == ServiceBooking.PendingConfirmation && booking.RequestSubmittedAtUtc <= responseCutoff)
+                && ((booking.Status == ServiceBooking.PendingConfirmation
+                        && (booking.RequestSubmittedAtUtc <= responseCutoff || booking.StartAtUtc <= startCutoff))
                     || (booking.Status == ServiceBooking.Confirmed && booking.FulfilmentJson == null
                         && (booking.EndAtUtc ?? booking.StartAtUtc) < serviceCutoff)
                     // TM-231 plan C7: an accepted prepaid request that was not paid by its deadline.

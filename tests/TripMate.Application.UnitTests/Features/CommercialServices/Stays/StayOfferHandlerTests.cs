@@ -248,6 +248,11 @@ public sealed class StayOfferHandlerTests
         booking.EndAtUtc.Should().Be(End);
         booking.ContactEmail.Should().Be("nguyen@example.test");
         booking.ContactPhone.Should().BeNull();
+        // TM-253 (D3): the terms are frozen; an offer only has a total, so no unit price is recorded.
+        var terms = booking.ReadUse()!.Terms!;
+        terms.SavedAt.Should().Be(Now);
+        terms.PriceAmount.Should().BeNull();
+        terms.CancellationRule.Should().Be(ServiceTerms.RuleTiered);
         booking.ContactName.Should().Be("Nguyễn Văn A");
         booking.SpecialRequest.Should().Be("Tầng cao");
         var stored = await world.Db.ServiceOffers.AsNoTracking().SingleAsync();

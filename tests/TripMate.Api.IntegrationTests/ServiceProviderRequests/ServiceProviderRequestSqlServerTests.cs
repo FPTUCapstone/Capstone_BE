@@ -255,9 +255,10 @@ public sealed class ServiceProviderRequestSqlServerTests
             original.StartAtUtc, null, 1, 1000, fixture.Now);
         var later = ServiceBooking.CreatePendingRequest(original.TravelerUserId, original.ServiceId,
             original.StartAtUtc.AddDays(1), null, 1, 1000, fixture.Now);
+        // 23:00 on the previous Vietnam date, still after Now, so it is answerable (TM-253 response deadline).
         var earlierConfirmed = ServiceBooking.CreatePendingRequest(original.TravelerUserId, original.ServiceId,
-            original.StartAtUtc.AddDays(-1), null, 1, 1000, fixture.Now);
-        earlierConfirmed.TryDecide(ServiceBooking.Confirmed, null, fixture.ActorId, fixture.Now);
+            original.StartAtUtc.AddHours(-12), null, 1, 1000, fixture.Now);
+        earlierConfirmed.TryDecide(ServiceBooking.Confirmed, null, fixture.ActorId, fixture.Now).Should().BeTrue();
         db.ServiceBookings.AddRange(sameDate, later, earlierConfirmed);
         await db.SaveChangesAsync();
         var handler = new ListServiceProviderRequestsHandler(db, new CurrentProvider(fixture.ActorId));

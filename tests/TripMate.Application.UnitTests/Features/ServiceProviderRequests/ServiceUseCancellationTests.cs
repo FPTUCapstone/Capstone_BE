@@ -1,5 +1,6 @@
 using FluentAssertions;
 
+using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Entities;
 
 namespace TripMate.Application.UnitTests.Features.ServiceProviderRequests;
@@ -18,6 +19,7 @@ public class ServiceUseCancellationTests
         var booking = ServiceBooking.CreatePendingRequest(1, 2, Start, hotel ? Start.AddDays(1) : Start.AddHours(2),
             1, 200_000, Start.AddDays(-2));
         booking.PlanUse(service);
+        typeof(ServiceBooking).GetProperty(nameof(ServiceBooking.Service))!.SetValue(booking, service);
         booking.TryAccept(3, Start.AddDays(-2).AddHours(1)).Should().BeTrue();
         return booking;
     }
@@ -31,6 +33,7 @@ public class ServiceUseCancellationTests
         var booking = Confirmed(category);
         var now = Start.AddMinutes(-30);
         booking.CanCancelByTraveler(now).Should().BeTrue();
+        booking.CanCancelByProvider().Should().BeTrue();
         var use = booking.ReadUse()!;
         booking.ApplyUse("provider", 3, now, action, "Đã phục vụ", received || action == "start" ? use.Security + use.Balance : 0)
             .Should().BeTrue();
@@ -39,6 +42,7 @@ public class ServiceUseCancellationTests
         booking.CanCancelByTraveler(now).Should().BeFalse();
         booking.TryCancelByTraveler(now).Should().BeFalse();
         booking.TryCancelByProvider("Hủy dịch vụ", now).Should().BeFalse();
+        booking.CanCancelByProvider().Should().BeFalse();
         booking.Status.Should().Be(ServiceBooking.Confirmed);
         booking.FulfilmentJson.Should().Be(original);
     }
@@ -49,7 +53,18 @@ public class ServiceUseCancellationTests
         var booking = Confirmed(CommercialService.CategoryHotel);
         booking.ApplyUse("traveler", 1, Start, "unserved", "Không có phòng", 0).Should().BeTrue();
         booking.TryCancelByProvider("Hủy dịch vụ", Start.AddMinutes(1)).Should().BeFalse();
+        booking.CanCancelByProvider().Should().BeFalse();
+        ProviderRequestDetail.From(booking, new User { Id = 1, FullName = "Khách" }).CanCancel.Should().BeFalse();
         booking.Actions("admin", Start.AddMinutes(1)).Should().Contain("verify");
         booking.NeedsReview.Should().BeTrue();
+    }
+
+    [Fact]
+    public void The_provider_detail_offers_cancellation_while_the_booking_is_untouched()
+    {
+        var booking = Confirmed(CommercialService.CategoryHotel);
+        ProviderRequestDetail.From(booking, new User { Id = 1, FullName = "Khách" }).CanCancel.Should().BeTrue();
+        booking.TryCancelByProvider("Hết phòng", Start.AddDays(-1)).Should().BeTrue();
+        ProviderRequestDetail.From(booking, new User { Id = 1, FullName = "Khách" }).CanCancel.Should().BeFalse();
     }
 }

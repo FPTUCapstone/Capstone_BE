@@ -52,4 +52,26 @@ public class ServiceRecordCompatibilityTests
         old.Balance.Should().Be(800_000);
         booking.ReadUse()!.Changes.Should().ContainSingle("the new data stays in the column for the next deployment");
     }
+    [Fact]
+    public void Agreed_terms_survive_later_record_steps_and_older_records_read_without_them()
+    {
+        var provider = ServiceProvider.Create("Xe", CommercialService.CategoryVehicle, ServiceProvider.StatusActive, "x@uat.test", "0905111222");
+        var service = CommercialService.Create(provider, CommercialService.CategoryVehicle, "Vision", 150_000,
+            CommercialService.PriceUnitPerDay, CommercialService.AvailabilityAvailable, "VND", true, 500_000m, null, null,
+            DateTimeOffset.UtcNow, fulfilmentLocationLabel: "Quầy A", pickupOrArrivalInstructions: "Mang CCCD");
+        var now = DateTimeOffset.Parse("2026-12-22T01:00:00Z");
+        var start = now.AddDays(2);
+        var booking = ServiceBooking.CreatePendingRequest(1, 2, start, start.AddDays(1), 1, 150_000, now);
+        var terms = ServiceTerms.Capture(service, booking.PaymentPolicy, new ServicePlace("12 Trần Phú", 16.06m, 108.22m), now);
+        booking.PlanUse(service, terms: terms);
+        booking.TryDecide(ServiceBooking.Confirmed, null, 3, now).Should().BeTrue();
+
+        booking.ApplyUse("provider", 3, start, "start", "Biên bản giao xe", 650_000).Should().BeTrue();
+
+        booking.ReadUse()!.Terms.Should().Be(terms);
+        booking.ReadUse()!.Terms!.CancellationRule.Should().Be(ServiceTerms.RuleFreeBeforeStart);
+        JsonSerializer.Deserialize<ServiceUseBeforeThisRelease>(booking.FulfilmentJson!)!.Stage.Should().Be("Receipt",
+            "the previous release still reads a record that carries terms");
+        JsonSerializer.Deserialize<ServiceUse>(RecordFromProduction)!.Terms.Should().BeNull();
+    }
 }

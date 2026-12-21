@@ -132,7 +132,7 @@ public sealed class ProviderRequestAcceptTests
     }
 
     [Fact]
-    public async Task Prepaid_accept_needs_at_least_a_30_minute_payment_window()
+    public async Task A_prepaid_request_inside_its_last_half_hour_expires_instead_of_leaving_too_little_time_to_pay()
     {
         await using var fixture = await Fixture.Create(CommercialService.PaymentPolicyFull, channelStatus: OperatorPaymentChannel.StatusReady);
         var soon = Now.AddMinutes(29);
@@ -141,8 +141,9 @@ public sealed class ProviderRequestAcceptTests
 
         var result = await fixture.AcceptAsync(request);
 
-        result.ErrorCode.Should().Be(CommercialServiceErrorCodes.PaymentWindowTooShort);
-        (await fixture.StatusAsync(request)).Should().Be(ServiceBooking.PendingConfirmation);
+        // TM-253 (D4): the response deadline (start − 30 min) passed, so the traveler is never asked to pay in < 30 min.
+        result.ErrorCode.Should().Be(ProviderRequestErrors.InvalidState);
+        (await fixture.StatusAsync(request)).Should().Be(ServiceBooking.Expired);
     }
 
     [Fact]

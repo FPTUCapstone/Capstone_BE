@@ -205,7 +205,7 @@ public static class ProviderRequestEvents
             ServiceBooking.Rejected when booking.SuggestedStartAtUtc is DateTimeOffset suggested =>
                 $"{booking.RejectionReason} Đối tác đề xuất {VietnamTime(suggested)}. Mở yêu cầu để đồng ý trước {VietnamTime(booking.SuggestionValidUntilUtc!.Value)}.",
             ServiceBooking.Rejected => booking.RejectionReason!,
-            ServiceBooking.Expired => "Yêu cầu đặt dịch vụ của bạn đã hết hạn vì đối tác không phản hồi trong 24 giờ.",
+            ServiceBooking.Expired => "Yêu cầu đặt dịch vụ của bạn đã hết hạn vì đối tác không phản hồi trước hạn. Bạn có thể chọn giờ khác hoặc dịch vụ khác.",
             ServiceBooking.Cancelled => "Bạn đã hủy yêu cầu đặt dịch vụ.",
             ServiceBooking.NoShow => "Dịch vụ bạn đặt được ghi nhận là khách không đến.",
             ServiceBooking.Completed => "Dịch vụ bạn đặt được ghi nhận là đã hoàn thành.",

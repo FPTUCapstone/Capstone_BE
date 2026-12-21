@@ -184,13 +184,13 @@ public sealed class ProviderRequestHandlerTests
         await using var fixture = await Fixture.Create();
         var handler = new ListServiceProviderRequestsHandler(fixture.Port.Object, fixture.Current.Object);
         var match = await handler.Handle(new ListServiceProviderRequests(
-            RequestedDateFrom: new DateOnly(2026, 11, 14), RequestedDateTo: new DateOnly(2026, 11, 14)), default);
+            RequestedDateFrom: new DateOnly(2026, 11, 15), RequestedDateTo: new DateOnly(2026, 11, 15)), default);
         match.Value.TotalCount.Should().Be(1);
         var minimum = await handler.Handle(new ListServiceProviderRequests(RequestedDateFrom: DateOnly.MinValue), default);
         minimum.IsSuccess.Should().BeTrue();
         minimum.Value.TotalCount.Should().Be(1);
         var miss = await handler.Handle(new ListServiceProviderRequests(
-            RequestedDateFrom: new DateOnly(2026, 11, 15)), default);
+            RequestedDateFrom: new DateOnly(2026, 11, 16)), default);
         miss.Value.TotalCount.Should().Be(0);
     }
 
@@ -201,8 +201,8 @@ public sealed class ProviderRequestHandlerTests
         var later = ServiceBooking.CreatePendingRequest(10, fixture.Booking.ServiceId,
             fixture.Booking.StartAtUtc.AddDays(1), null, 1, 1000, Now);
         var earlierConfirmed = ServiceBooking.CreatePendingRequest(10, fixture.Booking.ServiceId,
-            fixture.Booking.StartAtUtc.AddDays(-1), null, 1, 1000, Now);
-        earlierConfirmed.TryDecide(ServiceBooking.Confirmed, null, 30, Now);
+            fixture.Booking.StartAtUtc.AddHours(-8), null, 1, 1000, Now);
+        earlierConfirmed.TryDecide(ServiceBooking.Confirmed, null, 30, Now).Should().BeTrue();
         fixture.Database.ServiceBookings.AddRange(later, earlierConfirmed);
         await fixture.Database.SaveChangesAsync();
         var handler = new ListServiceProviderRequestsHandler(fixture.Port.Object, fixture.Current.Object);
@@ -240,8 +240,9 @@ public sealed class ProviderRequestHandlerTests
             poi.Id = 40;
             var link = ProviderPoiLink.Create(provider, poi);
             db.Set<ProviderPoiLink>().Add(link);
+            // 01:00 on 15/11 in Vietnam: after Now, so the request is still within its response deadline.
             fixture.Booking = ServiceBooking.CreatePendingRequest(10, service.Id,
-                DateTimeOffset.Parse("2026-11-13T18:00:00Z"), null, 1, 1000, Now);
+                DateTimeOffset.Parse("2026-11-14T18:00:00Z"), null, 1, 1000, Now);
             typeof(ServiceBooking).GetProperty(nameof(ServiceBooking.RowVersion))!.SetValue(fixture.Booking, new byte[8]);
             db.ServiceBookings.Add(fixture.Booking);
             await db.SaveChangesAsync();
