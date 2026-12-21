@@ -27,7 +27,7 @@ GO
 
 IF EXISTS (
     SELECT 1 FROM payment.PayoutSettlement
-    WHERE kind NOT IN (N'Advance', N'Final', N'Cancellation'))
+    WHERE kind NOT IN (N'Advance', N'Final'))
 BEGIN
     THROW 51000, N'20261112_daily_payout_v6_schema.sql: payment.PayoutSettlement still has legacy Main/Retained rows. Run 20261112_daily_payout_v6_archive_main_rows.sql first.', 1;
 END
@@ -47,7 +47,7 @@ IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_PayoutSettlemen
     ALTER TABLE payment.PayoutSettlement DROP CONSTRAINT CK_PayoutSettlement_kind;
 GO
 ALTER TABLE payment.PayoutSettlement ADD CONSTRAINT CK_PayoutSettlement_kind
-    CHECK (kind IN (N'Advance', N'Final', N'Cancellation'));
+    CHECK (kind IN (N'Advance', N'Final'));
 GO
 
 -- Settlement status: Resolved added, Carried Over removed.
