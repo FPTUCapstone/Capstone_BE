@@ -211,9 +211,11 @@ public sealed class OperatorRevenueAggregator(IApplicationDbContext db)
                 refundsByBooking.GetValueOrDefault(x.BookingId, 0m)
                 + directRefundByBooking.GetValueOrDefault(x.BookingId, 0m));
             var gross = g.Sum(x => x.TotalAmount + x.DiscountAmount);
+            var discounts = g.Sum(x => x.DiscountAmount);
+            var tourNetSales = Math.Max(0m, gross - discounts - refundedForTour);
             var commission = g.Sum(x => CommissionFor(x.BookingId, x.Amount, x.Rate, x.BookingStatus));
             var net = g.Sum(x => NetAmountFor(x.BookingId, x.Amount, x.Rate, x.BookingStatus));
-            return new OperatorTourRevenueDto(g.Key.TourId, $"TOUR-{g.Key.TourId}", g.Key.Title, g.Count(), g.Sum(x => x.Quantity), gross, refundedForTour, commission, net);
+            return new OperatorTourRevenueDto(g.Key.TourId, $"TOUR-{g.Key.TourId}", g.Key.Title, g.Count(), g.Sum(x => x.Quantity), gross, refundedForTour, commission, net, discounts, tourNetSales);
         }).OrderByDescending(x => x.NetAmount).ToList();
 
         var chartData = canonical.GroupBy(x => PeriodKey(x.PaidAt, granularity, zone)).OrderBy(g => g.Key).Select(g =>
