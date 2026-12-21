@@ -33,20 +33,23 @@ UPDATE payment.Refunds
 SET next_attempt_at = requested_at
 WHERE status = 'Pending' AND next_attempt_at IS NULL;
 
-DECLARE @statusConstraint sysname;
-DECLARE @dropStatusConstraintSql nvarchar(max);
-SELECT @statusConstraint = cc.name
-FROM sys.check_constraints AS cc
-WHERE cc.parent_object_id = OBJECT_ID(N'payment.Refunds')
-  AND cc.definition LIKE N'%status%'
-  AND cc.definition LIKE N'%Pending%';
-IF @statusConstraint IS NOT NULL
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_Refunds_Status')
 BEGIN
-    SET @dropStatusConstraintSql = N'ALTER TABLE payment.Refunds DROP CONSTRAINT ' + QUOTENAME(@statusConstraint) + N';';
-    EXECUTE (@dropStatusConstraintSql);
+    DECLARE @statusConstraint sysname;
+    DECLARE @dropStatusConstraintSql nvarchar(max);
+    SELECT @statusConstraint = cc.name
+    FROM sys.check_constraints AS cc
+    WHERE cc.parent_object_id = OBJECT_ID(N'payment.Refunds')
+      AND cc.definition LIKE N'%status%'
+      AND cc.definition LIKE N'%Pending%';
+    IF @statusConstraint IS NOT NULL
+    BEGIN
+        SET @dropStatusConstraintSql = N'ALTER TABLE payment.Refunds DROP CONSTRAINT ' + QUOTENAME(@statusConstraint) + N';';
+        EXECUTE (@dropStatusConstraintSql);
+    END;
+    ALTER TABLE payment.Refunds ADD CONSTRAINT CK_Refunds_Status
+        CHECK (status IN ('Pending','Processing','RetryPending','ManualReview','Processed','Failed','Rejected'));
 END;
-ALTER TABLE payment.Refunds ADD CONSTRAINT CK_Refunds_Status
-    CHECK (status IN ('Pending','Processing','RetryPending','ManualReview','Processed','Failed','Rejected'));
 
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'payment.Refunds')
                AND name = N'CK_Refunds_AttemptCount')

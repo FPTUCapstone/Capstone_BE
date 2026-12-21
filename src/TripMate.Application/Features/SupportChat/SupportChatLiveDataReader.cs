@@ -515,15 +515,20 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         var (lat, lng) = matched.Key is not null ? matched.Value : DefaultCityCoordinates;
         var cityName = matched.Key ?? "Đà Nẵng";
         var result = await sender.Send(new GetPublicWeatherForecastQuery(lat, lng), token);
+        var actions = new List<ChatAction> { new(Navigate, "Xem dự báo thời tiết", "/weather") };
         if (result.IsFailure)
-            return Failure(result);
+        {
+            return Live(new
+            {
+                intent = ChatIntents.Weather,
+                city = cityName,
+                weatherUnavailable = true,
+                guidance = "Dữ liệu thời tiết thực không khả dụng lúc này. Hãy cung cấp lời khuyên du lịch theo mùa tổng quát cho điểm đến: Đà Nẵng/Hội An/Huế thường có mùa khô tháng 10–4 (thời tiết tốt cho du lịch) và mùa mưa tháng 5–9 (nên mang ô). Nêu rõ rằng bạn không có dự báo thời tiết cụ thể hôm nay.",
+            }, actions);
+        }
         var forecast = result.Value;
         var today = forecast.Daily.FirstOrDefault();
         var nextDays = forecast.Daily.Skip(1).Take(3).ToArray();
-        var actions = new List<ChatAction>
-        {
-            new(Navigate, "Xem dự báo thời tiết", "/weather"),
-        };
         return Live(new
         {
             intent = ChatIntents.Weather,

@@ -131,6 +131,12 @@ services:
       Tomorrow__ApiKey: ${Tomorrow__ApiKey:-}
       PublicWeather__Enabled: ${PublicWeather__Enabled:-false}
       PublicWeather__ApiKey: ${PublicWeather__ApiKey:-}
+      # Support Chat (Gemini). Windows user-secrets do not exist inside the container.
+      SupportChat__Enabled: ${SupportChat__Enabled:-false}
+      SupportChat__ApiKey: ${SupportChat__ApiKey:-}
+      SupportChat__Model: ${SupportChat__Model:-gemini-3.5-flash-lite}
+      SupportChat__EmbeddingModel: ${SupportChat__EmbeddingModel:-text-embedding-004}
+      SupportChat__Endpoint: ${SupportChat__Endpoint:-https://generativelanguage.googleapis.com/v1beta/}
       Google__ClientId: 1015595969076-socm44rbtpnbv0o4upl88h4btesqgr6i.apps.googleusercontent.com
       # UC-06 password reset: SMTP credentials + OTP pepper come from .env — never committed.
       # Windows dotnet user-secrets do not exist inside the container, so the values are
