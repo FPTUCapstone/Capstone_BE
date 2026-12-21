@@ -92,7 +92,7 @@ public sealed record TravelerServiceBooking(
     string? SpecialRequest = null, bool HasServiceUse = false,
     // A rejection may come with another start the provider can serve; open until SuggestionValidUntilUtc.
     DateTimeOffset? SuggestedStartAtUtc = null, DateTimeOffset? SuggestionValidUntilUtc = null,
-    decimal? SuggestedAmount = null);
+    decimal? SuggestedAmount = null, decimal? StaySecurity = null, int? Guests = null, LateFeePolicy? LatePolicy = null);
 
 /// <summary>
 /// The traveler answers a provider's suggested time. Accepting makes a new booking at the suggested start with the same
@@ -110,7 +110,8 @@ public sealed record SubmitServiceBookingBody(
     string? ContactEmail,
     string? SpecialRequest = null,
     long? ItineraryId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? EndsAt = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? EndsAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpectedTerms = null);
 
 public sealed record ListBookableServiceOptions(bool ForProvider, long? PoiId = null)
     : IRequest<Result<IReadOnlyList<CommercialServiceOption>>>;
@@ -381,7 +382,10 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                     return Result.Failure<CommercialServiceSubmission>(QuantityUnavailable, "The requested quantity exceeds the remaining availability.");
             }
             var estimatedAmount = service.PriceAmount * body.Quantity * billingUnits;
-            if (estimatedAmount > ServiceBooking.MaximumAmount)
+            var terms = LateFeePolicy.For(service);
+            if (!terms.Matches(body.ExpectedTerms, service.ServiceCategory == CommercialService.CategoryHotel))
+                return Invalid<CommercialServiceSubmission>("Điều kiện bảo đảm hoặc trả trễ đã thay đổi. Vui lòng tải lại.");
+            if (!terms.Fits(body.Quantity, estimatedAmount) || estimatedAmount > ServiceBooking.MaximumAmount)
                 return Invalid<CommercialServiceSubmission>("The estimated amount exceeds the supported limit.");
             // TM-231 §12.2 B4: the gateway cannot take 0 < amount < its minimum.
             if (ServiceBooking.IsBelowOnlineMinimum(
@@ -474,7 +478,10 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 Place = db.PointsOfInterest.Where(poi => poi.Id == item.Service.PoiId)
                     .Select(poi => new { poi.Address, poi.Latitude, poi.Longitude }).FirstOrDefault(),
             }).ToListAsync(token);
-        return raw.Select(item => new TravelerServiceBooking(
+        return raw.Select(item =>
+        {
+            var use = item.Booking.ReadUse();
+            return new TravelerServiceBooking(
             item.Booking.Id,
             "SR-" + item.Booking.Id,
             item.ServiceName,
@@ -510,7 +517,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             ShowsProviderContact(item.Booking) ? item.Responder?.ContactEmail : null,
             item.PickupOrArrivalInstructions,
             item.CancellationPolicySummary,
-            item.Booking.ReadUse() is { Vehicle: true } use ? use.Security / item.Booking.Quantity : item.RefundableDepositAmount,
+            use is { Vehicle: true } ? use.Security / item.Booking.Quantity : item.RefundableDepositAmount,
             item.Place?.Address,
             item.Place?.Latitude,
             item.Place?.Longitude,
@@ -521,7 +528,10 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             item.Booking.HasOpenSuggestion(now) ? item.Booking.SuggestedStartAtUtc : null,
             item.Booking.HasOpenSuggestion(now) ? item.Booking.SuggestionValidUntilUtc : null,
             item.Booking.HasOpenSuggestion(now) ? SuggestionPrice(item.ServiceCategory, item.PriceUnit, item.PriceAmount,
-                item.Booking) : null)).ToList();
+                item.Booking) : null,
+            item.ServiceCategory == CommercialService.CategoryHotel ? use?.Security : null,
+            use?.Guests, use?.LatePolicy);
+        }).ToList();
     }
 
     /// <summary>

@@ -509,6 +509,8 @@ public sealed class ProviderCommercialServiceHandler(
         if (input.Attributes is { Count: > 0 })
         {
             var rawJson = JsonSerializer.Serialize(input.Attributes);
+            if (!LateFeePolicy.ValidTerms(category, rawJson, input.RefundableDepositAmount))
+                return Invalid<ValidatedServiceFields>("Kiểm tra mức bảo đảm, phí trả trễ, số phút miễn phí và mức trần.");
             var sanitized = CommercialServiceAttributeSanitizer.Sanitize(category, rawJson);
             if (sanitized.Count > 0)
             {

@@ -362,6 +362,56 @@ public sealed class ProviderCommercialServiceHandlerTests
             FulfilmentLocationLabel: null, PickupOrArrivalInstructions: null, CancellationPolicySummary: "Hủy miễn phí trước 48 giờ",
             Attributes: attributes);
 
+    [Theory]
+    [InlineData(CommercialService.CategoryHotel, CommercialService.PriceUnitPerNight)]
+    [InlineData(CommercialService.CategoryVehicle, CommercialService.PriceUnitPerDay)]
+    public async Task Provider_can_publish_and_disable_security_and_late_fee_terms(string category, string unit)
+    {
+        await using var fixture = await Fixture.Create(category);
+        var handler = fixture.CreateHandler();
+        var fields = new Dictionary<string, object?>
+        {
+            ["lateFeePerHour"] = 50_000,
+            ["lateGraceMinutes"] = 15,
+            ["lateFeeCap"] = 150_000,
+        };
+        if (category == CommercialService.CategoryHotel) fields["hotelSecurityEnabled"] = true;
+        var input = Room(fixture.Poi.Id, unit: unit, attributes: fields) with { RefundableDepositAmount = 300_000m };
+        var created = await handler.Handle(new CreateProviderCommercialServiceCommand(input), default);
+        created.IsSuccess.Should().BeTrue(created.ErrorMessage);
+        created.Value!.Attributes.Should().BeEquivalentTo(fields);
+        var listed = await handler.Handle(new ListProviderManagedServicesQuery(), default);
+        listed.Value!.Single().Attributes.Should().BeEquivalentTo(fields);
+        var cleared = await handler.Handle(new UpdateProviderCommercialServiceCommand(created.Value.Id,
+            input with { Attributes = null, RefundableDepositAmount = null }), default);
+        cleared.IsSuccess.Should().BeTrue(cleared.ErrorMessage);
+        cleared.Value!.Attributes.Should().BeEmpty();
+        cleared.Value.RefundableDepositAmount.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("lateFeePerHour", "-1")]
+    [InlineData("lateFeePerHour", "0")]
+    [InlineData("lateFeePerHour", "1000000000")]
+    [InlineData("lateFeePerHour", "\"50000\"")]
+    [InlineData("lateFeePerHour", "2.5")]
+    [InlineData("lateFeePerHour", "1e100")]
+    [InlineData("lateGraceMinutes", "-1")]
+    [InlineData("lateGraceMinutes", "1441")]
+    [InlineData("lateFeeCap", "0")]
+    [InlineData("lateFeeCap", "true")]
+    [InlineData("hotelSecurityEnabled", "true")]
+    [InlineData("hotelSecurityEnabled", "\"true\"")]
+    public async Task Malformed_fee_or_security_terms_are_not_published(string key, string jsonValue)
+    {
+        await using var fixture = await Fixture.Create(CommercialService.CategoryHotel);
+        var fields = new Dictionary<string, object?> { ["lateFeePerHour"] = 50_000 };
+        fields[key] = System.Text.Json.JsonSerializer.Deserialize<object>(jsonValue);
+        var result = await fixture.CreateHandler().Handle(new CreateProviderCommercialServiceCommand(
+            Room(fixture.Poi.Id, attributes: fields)), default);
+        result.ErrorCode.Should().Be(ProviderServiceErrors.InvalidInput);
+    }
+
     [Fact]
     public async Task Hotel_provider_creates_lists_and_updates_its_rooms()
     {
