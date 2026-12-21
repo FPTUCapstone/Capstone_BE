@@ -243,6 +243,7 @@ public sealed class ExplorePoisQueryHandler(
                     _ => enriched
                         .OrderByDescending(x => x.SearchScore)
                         .ThenByDescending(x => promotion.Matches.ContainsKey(x.Poi.Id))
+                        .ThenBy(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) && m.RecentlyVisited)
                         .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) && m.StyleMatch)
                         .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) ? m.Score : 0m)
                         .ThenByDescending(x => x.ReviewCount > 0)
@@ -254,6 +255,7 @@ public sealed class ExplorePoisQueryHandler(
                 : promotion.Matches.Count > 0
                     ? enriched
                         .OrderByDescending(x => promotion.Matches.ContainsKey(x.Poi.Id))
+                        .ThenBy(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) && m.RecentlyVisited)
                         .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) && m.StyleMatch)
                         .ThenByDescending(x => promotion.Matches.TryGetValue(x.Poi.Id, out var m) ? m.Score : 0m)
                         .ThenByDescending(x => x.ReviewCount > 0)
