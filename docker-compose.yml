@@ -68,6 +68,10 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      qdrant:
+        condition: service_started
+      embedding:
+        condition: service_started
     dns:
       - 8.8.8.8
       - 1.1.1.1
@@ -164,6 +168,14 @@ services:
       TourMediaCleanup__PollInterval: ${TourMediaCleanup__PollInterval:-00:00:30}
       TourMediaCleanup__LeaseDuration: ${TourMediaCleanup__LeaseDuration:-00:02:00}
       TourMediaCleanup__BatchSize: ${TourMediaCleanup__BatchSize:-20}
+      # TM-70 Production Hybrid Semantic Tour Search (multilingual-e5-small + Qdrant).
+      # API boots immediately and falls back gracefully to SQL lexical while embedding warms up.
+      TourSemanticSearch__Enabled: ${TourSemanticSearch__Enabled:-true}
+      TourSemanticSearch__EmbeddingUrl: ${TourSemanticSearch__EmbeddingUrl:-http://embedding:8000}
+      TourSemanticSearch__QdrantUrl: ${TourSemanticSearch__QdrantUrl:-http://qdrant:6333}
+      TourSemanticSearch__QdrantApiKey: ${TourSemanticSearch__QdrantApiKey:-}
+      TourSemanticSearch__CollectionName: ${TourSemanticSearch__CollectionName:-tripmate_tours_v2}
+      TourSemanticSearch__SyncWorkerEnabled: ${TourSemanticSearch__SyncWorkerEnabled:-true}
       # Firebase Admin service-account JSON (never committed — see .env.example / README §9).
       # Put the file at ./secrets/tripmate-firebase-admin.json on the host. If it is missing,
       # Firebase Admin initialization is unavailable and Firebase ID-token authentication
@@ -176,6 +188,34 @@ services:
       - tripmate-chat-images:/var/tripmate/chat-images
     ports:
       - "5000:8080"
+
+  embedding:
+    image: tripmate-embedding:latest
+    build:
+      context: ./services/embedding-service
+      dockerfile: Dockerfile
+    container_name: tripmate-embedding
+    environment:
+      EMBEDDING_MAX_CONCURRENCY: ${EMBEDDING_MAX_CONCURRENCY:-2}
+      EMBEDDING_TORCH_THREADS: ${EMBEDDING_TORCH_THREADS:-2}
+    volumes:
+      - tripmate-embedding-cache:/model-cache
+    mem_limit: ${EMBEDDING_MEM_LIMIT:-3g}
+    cpus: 2
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 120s
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.4
+    container_name: tripmate-qdrant
+    volumes:
+      - tripmate-qdrant-data:/qdrant/storage
+    mem_limit: ${QDRANT_MEM_LIMIT:-1g}
+    cpus: 2
 
   # ---------------------------------------------------------------------------------------
   # Service AI riêng của nhóm (repo Capstone_AI), thay cho Gemini. Chỉ chạy khi bật profile:
@@ -244,6 +284,8 @@ volumes:
   tripmate-sqlserver-data:
   tripmate-complaint-evidence:
   tripmate-ollama-data:
+  tripmate-embedding-cache:
+  tripmate-qdrant-data:
 
 networks:
   default:

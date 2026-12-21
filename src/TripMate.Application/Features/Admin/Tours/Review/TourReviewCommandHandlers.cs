@@ -70,6 +70,7 @@ public sealed class ApproveTourCommandHandler(IApplicationDbContext dbContext, I
 
                             var siblingStatusBefore = sibling.Status;
                             sibling.Unpublish(now);
+                            dbContext.EnqueueTourSearchIndexSync(sibling.Id, now);
 
                             dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(
                                 reviewerId,
@@ -118,6 +119,7 @@ public sealed class ApproveTourCommandHandler(IApplicationDbContext dbContext, I
 
                     dbContext.TourApprovalNotices.Add(
                         new TourApprovalNotice(tour.Id, tour.OperatorUserId, tour.Title, now));
+                    dbContext.EnqueueTourSearchIndexSync(tour.Id, now);
 
                     await dbContext.SaveChangesAsync(ct);
                     return Result.Success(new TourReviewResponse(tour.Id, tour.Status.ToString(), now));
@@ -261,6 +263,7 @@ public sealed class PublishTourCommandHandler(IApplicationDbContext dbContext, I
         dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(currentUser.UserId.Value, AuditActionTypes.TourPublished, AuditEntityTypes.Tour, tour.Id, now, AuditOutcome.Success,
             beforeData: JsonSerializer.Serialize(new { Status = TourStatus.Approved.ToString() }),
             afterData: JsonSerializer.Serialize(new { Status = tour.Status.ToString() })));
+        dbContext.EnqueueTourSearchIndexSync(tour.Id, now);
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success(new TourReviewResponse(tour.Id, tour.Status.ToString(), now));
     }
@@ -316,6 +319,7 @@ public sealed class UnpublishTourCommandHandler(IApplicationDbContext dbContext,
                             UnpublishedAtUtc = now,
                             PublishedAtUtc = tour.PublishedAtUtc,
                         })));
+                    dbContext.EnqueueTourSearchIndexSync(tour.Id, now);
 
                     await dbContext.SaveChangesAsync(ct);
                     return Result.Success(new TourReviewResponse(tour.Id, tour.Status.ToString(), now));

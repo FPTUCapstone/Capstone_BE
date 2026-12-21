@@ -6,9 +6,16 @@ using System.Text.Json;
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using TripMate.Api.IntegrationTests.Infrastructure;
+using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Tours.Search;
+using TripMate.Application.Features.Tours.SemanticSearch;
+using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
+using TripMate.Infrastructure.Persistence;
 
 namespace TripMate.Api.IntegrationTests.Tours;
 
@@ -265,6 +272,90 @@ public sealed class SearchToursEndpointTests
             await withoutPrimary.Content.ReadAsStringAsync());
         withoutPrimaryBody.RootElement.GetProperty("items").EnumerateArray()
             .Single().GetProperty("thumbnailUrl").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Search_WithProductionHybridEnabled_ReturnsSemanticHitsAndFallsBackGracefullyOnOutage()
+    {
+        var provider = new ToggleableSemanticProvider();
+        await using var factory = new TripMateApiFactory(configureTestServices: services =>
+        {
+            services.RemoveAll<ITourSemanticSearchProvider>();
+            services.AddSingleton<ITourSemanticSearchProvider>(provider);
+        });
+
+        long semanticTourId;
+        long lexicalTourId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+            var now = DateTimeOffset.UtcNow.AddMinutes(-5);
+            var opUser = new User { Email = "hybrid-op@tripmate.test", FullName = "Hybrid Op", Role = UserRole.TourOperator, Status = AccountStatus.Active };
+            var opProfile = new OperatorProfile { User = opUser, CompanyName = "Biển Xanh", ApprovalStatus = OperatorApprovalStatus.Approved };
+            var policy = CancellationPolicyTemplate.Create("Standard", "Desc", now, [CancellationPolicyTemplateRule.Create(3, 50m)]);
+            var daNang = CreateDestination(1, "Đà Nẵng");
+            var saPa = CreateDestination(2, "Sa Pa");
+            db.Users.Add(opUser);
+            db.OperatorProfiles.Add(opProfile);
+            db.CancellationPolicyTemplates.Add(policy);
+            db.Destinations.AddRange(daNang, saPa);
+            await db.SaveChangesAsync(CancellationToken.None);
+
+            var semanticTour = Tour.CreateDraft(opUser.Id, null, "Hành trình Miền Trung", "Lên cáp treo Bà Nà nghỉ dưỡng", 1_500_000m, 2, [daNang.Id], "Đà Nẵng", policy,
+                [TourItineraryItem.Create(1, 1, 10, new TimeOnly(8, 30), 120, null)],
+                [TourSchedule.Create(now.AddDays(5), now.AddDays(7), "Gate", 10, now)], now);
+            semanticTour.SubmitForReview(now);
+            semanticTour.Approve(1, now, now);
+
+            var lexicalTour = Tour.CreateDraft(opUser.Id, null, "Trekking núi rừng Sa Pa", "Leo núi", 900_000m, 2, [saPa.Id], "Sa Pa", policy,
+                [TourItineraryItem.Create(1, 1, 10, new TimeOnly(8, 30), 120, null)],
+                [TourSchedule.Create(now.AddDays(5), now.AddDays(7), "Gate", 10, now)], now);
+            lexicalTour.SubmitForReview(now);
+            lexicalTour.Approve(1, now, now);
+
+            db.Tours.AddRange(semanticTour, lexicalTour);
+            await db.SaveChangesAsync(CancellationToken.None);
+            semanticTourId = semanticTour.Id;
+            lexicalTourId = lexicalTour.Id;
+        }
+
+        using var client = factory.CreateClient();
+
+        // 1. Semantic intent hit via public GET /api/v1/tours (preserves exact DTO contract).
+        provider.NextResult = TourSemanticRetrievalResult.Available([new TourSemanticMatch(semanticTourId, 0.91)]);
+        using var hybridResponse = await client.GetAsync("/api/v1/tours?keyword=c%C3%A1p%20treo%20ngh%E1%BB%89%20d%C6%B0%E1%BB%A1ng");
+        hybridResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var hybridBody = JsonDocument.Parse(await hybridResponse.Content.ReadAsStringAsync());
+        hybridBody.RootElement.GetProperty("totalCount").GetInt64().Should().Be(1);
+        hybridBody.RootElement.GetProperty("items").EnumerateArray().Single()
+            .GetProperty("tourId").GetString().Should().Be(semanticTourId.ToString());
+
+        // 2. Semantic dependency outage falls back gracefully to SQL lexical (HTTP 200, never 503).
+        provider.NextResult = TourSemanticRetrievalResult.Unavailable("SemanticSearch.Timeout");
+        using var fallbackResponse = await client.GetAsync("/api/v1/tours?keyword=Sa%20Pa");
+        fallbackResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var fallbackBody = JsonDocument.Parse(await fallbackResponse.Content.ReadAsStringAsync());
+        fallbackBody.RootElement.GetProperty("totalCount").GetInt64().Should().Be(1);
+        fallbackBody.RootElement.GetProperty("items").EnumerateArray().Single()
+            .GetProperty("tourId").GetString().Should().Be(lexicalTourId.ToString());
+    }
+
+    private static Destination CreateDestination(long id, string name)
+    {
+        var destination = (Destination)Activator.CreateInstance(typeof(Destination), nonPublic: true)!;
+        destination.Id = id;
+        typeof(Destination).GetProperty(nameof(Destination.Name))!.SetValue(destination, name);
+        return destination;
+    }
+
+    private sealed class ToggleableSemanticProvider : ITourSemanticSearchProvider
+    {
+        public bool IsEnabled => true;
+        public TourHybridScoringConfig Scoring => TourHybridScoringConfig.Default;
+        public TourSemanticRetrievalResult NextResult { get; set; } = TourSemanticRetrievalResult.Available([]);
+
+        public Task<TourSemanticRetrievalResult> RetrieveCandidatesAsync(string normalizedKeyword, CancellationToken cancellationToken) =>
+            Task.FromResult(NextResult);
     }
 
     private sealed class ThrowingAvailabilityQueryInterceptor : DbCommandInterceptor
