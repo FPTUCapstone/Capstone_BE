@@ -42,6 +42,15 @@ public sealed class GetOperatorPayoutSettlementHistoryQueryHandler(
                     s.Id, s.BatchId, s.BookingId, s.TourOperatorUserId, s.RunDate, s.Kind, s.PayoutAmount, s.Status, s.TransferReference))
                 .ToListAsync(cancellationToken);
 
+        if (items.Count > 0)
+        {
+            var bookingIds = items.Select(x => x.BookingId).Distinct().ToList();
+            var bookingCodes = await dbContext.Bookings.AsNoTracking()
+                .Where(b => bookingIds.Contains(b.Id))
+                .ToDictionaryAsync(b => b.Id, b => b.BookingCode, cancellationToken);
+            items = items.Select(item => item with { BookingCode = bookingCodes.GetValueOrDefault(item.BookingId) }).ToList();
+        }
+
         return Result.Success(new PayoutSettlementsResponseDto(pageNumber, pageSize, totalCount, items));
     }
 }

@@ -31,7 +31,8 @@ public record ServiceUse(bool Vehicle, decimal Security, decimal Balance, string
     decimal Deduction = 0, string? Issue = null, string? Delivery = null, decimal Bill = 0, bool Restaurant = false,
     List<BillLine>? Lines = null, decimal Due = 0, bool Reported = false, decimal Collected = 0, decimal Outstanding = 0,
     string? After = null, decimal Added = 0, DateTimeOffset? Suggested = null, List<ServiceChange>? Changes = null,
-    DateTimeOffset? Reminded = null, int HoldMinutes = 15, int EarlyMinutes = 60);
+    DateTimeOffset? Reminded = null, int HoldMinutes = 15, int EarlyMinutes = 60, int? Guests = null,
+    LateFeePolicy? LatePolicy = null, decimal LateFee = 0);
 
 public sealed partial class ServiceBooking
 {
@@ -46,16 +47,18 @@ public sealed partial class ServiceBooking
     public string? FulfilmentJson { get; private set; }
     public bool NeedsReview { get; private set; }
 
-    public void PlanUse(CommercialService? service)
+    public void PlanUse(CommercialService? service, int? guests = null)
     {
         if (FulfilmentJson != null || service?.ServiceCategory is not ("Hotel" or "Vehicle" or "Restaurant")) return;
         var vehicle = service.ServiceCategory == "Vehicle";
+        var terms = LateFeePolicy.For(service);
         // A restaurant has no security deposit: the balance is what the estimate leaves to pay at the table. Its hold
         // terms are stored with the booking so later policy changes never alter it.
         FulfilmentJson = JsonSerializer.Serialize(new ServiceUse(vehicle,
-            vehicle ? (service.RefundableDepositAmount ?? 0) * Quantity : 0,
+            terms.SecurityPerUnit * Quantity,
             TotalPrice - AmountDueOnline, "Ready", [], Restaurant: service.ServiceCategory == "Restaurant",
-            HoldMinutes: (int)RestaurantHoldTime.TotalMinutes, EarlyMinutes: (int)RestaurantEarlySeating.TotalMinutes));
+            HoldMinutes: (int)RestaurantHoldTime.TotalMinutes, EarlyMinutes: (int)RestaurantEarlySeating.TotalMinutes,
+            Guests: service.ServiceCategory == CommercialService.CategoryHotel ? guests : null, LatePolicy: terms.Policy));
     }
 
     /// <summary>A hotel stay record: neither a vehicle rental nor a restaurant reservation.</summary>
@@ -89,6 +92,7 @@ public sealed partial class ServiceBooking
     private static string[] IssueActions(ServiceUse s) => s.Issue switch
     {
         "Condition" or "Bill" => ["assess"],
+        "Repay" => ["retry"],
         "Quality" => ["resolve"],
         "NoShow" => ["uphold", "overturn"],
         "Payment" => ["collected", "unpaid", "retry"],
@@ -185,9 +189,13 @@ public sealed partial class ServiceBooking
             || lines.Sum(line => line.Total) != amount)) return false;
         if (!AmountAllowed(s, action, note, amount)) return false;
 
+        if (action == "finish" && s.LatePolicy != null && lines?.Any(l =>
+                l.Total > 0 && LateFeePolicy.ManualLateCharge().IsMatch(l.Name)) == true) return false;
         var issueOrigin = s.Issue;
         var next = Transition(s, action, note, amount, lines, now);
-        next.Entries.Add(new(action, role, now, note, amount));
+        if (action == "finish" && (next.Bill + TotalPrice > MaximumAmount || next.Bill + s.Added > MaximumAmount))
+            return false;
+        next.Entries.Add(new(action, role, now, note, action == "finish" ? amount + next.LateFee : amount));
         if (next.Stage == "Settle") next = Settle(next);
         WriteUse(next);
 
@@ -211,7 +219,7 @@ public sealed partial class ServiceBooking
         "bill" => amount == TotalPrice || note.Length >= 15,
         "finish" when IsStay(s) => amount == 0 || note.Length >= 15,
         "finish" => amount <= s.Security && (amount == 0 || note.Length >= 15),
-        "assess" => amount <= (s.Restaurant || IsStay(s) ? s.Bill : s.Deduction) && note.Length >= 15,
+        "assess" => amount <= (s.Vehicle ? Math.Max(s.Deduction, s.Bill) : s.Bill) && note.Length >= 15,
         "collect" => amount == s.Due,
         "collected" => amount == s.Due && note.Length >= 15,
         // The provider's claim that nothing arrived needs a short note; Staff conclusions need their basis.
@@ -228,18 +236,18 @@ public sealed partial class ServiceBooking
             "withdraw" or "decline" => s with { Stage = "Ready", Delivery = null },
             "deliver" => s with { Stage = "Ready" },
             // Handing over records what was collected at the venue; the traveler confirms it with "receive".
-            "start" => s with { Stage = "Receipt", Collected = s.Collected + s.Balance },
+            "start" => s with { Stage = "Receipt", Collected = s.Balance },
             "receive" => s with { Stage = "Active" },
             "seat" => s with { Stage = "Seated" },
             "bill" => s with { Stage = "Bill", Bill = amount, Lines = LinesFor(lines, amount, "Tổng hóa đơn") },
-            "finish" when IsStay(s) => s with { Stage = "Condition", Bill = amount, Lines = amount == 0 ? [] : LinesFor(lines, amount, "Phụ thu khi trả phòng", BillLine.Surcharge) },
-            "finish" => s with { Stage = "Condition", Deduction = amount },
+            "finish" => ReturnStatement(s, now, amount, lines),
             "agree" => s with { Stage = "Settle" },
-            "assess" when s.Restaurant || IsStay(s) => s with
+            "assess" when !s.Vehicle || s.LateFee > 0 => s with
             {
                 Issue = null,
                 Stage = "Settle",
                 Bill = amount,
+                Deduction = Math.Min(s.Security, amount),
                 Lines = amount == s.Bill ? s.Lines : [.. s.Lines ?? [], new BillLine(StaffAdjustmentName, BillLine.Discount, 1, s.Bill - amount)],
             },
             "assess" => s with { Issue = null, Stage = "Settle", Deduction = amount },
@@ -268,6 +276,27 @@ public sealed partial class ServiceBooking
             _ => throw new InvalidOperationException()
         };
 
+    // The automatic line must never prevent a return when a very long delay reaches the money column limit.
+    public decimal LateFeeAt(LateFeePolicy policy, DateTimeOffset now) =>
+        Math.Min(policy.Charge(EndAtUtc, now, Quantity), decimal.Floor(Math.Max(0, MaximumAmount - TotalPrice)));
+
+    private ServiceUse ReturnStatement(ServiceUse s, DateTimeOffset now, decimal amount, IReadOnlyList<BillLine>? lines)
+    {
+        var fee = s.LatePolicy is { } policy ? LateFeeAt(policy, now) : 0;
+        if (s.Vehicle && fee == 0) return s with { Stage = "Condition", Deduction = amount };
+        var items = amount == 0 ? new List<BillLine>() : LinesFor(lines, amount,
+            s.Vehicle ? "Khấu trừ theo biên bản" : "Phụ thu khi trả phòng", s.Vehicle ? BillLine.Damage : BillLine.Surcharge);
+        if (fee > 0) items.Add(new BillLine(LateFeePolicy.LineName, BillLine.Surcharge, 1, fee));
+        return s with
+        {
+            Stage = "Condition",
+            Bill = amount + fee,
+            Deduction = Math.Min(s.Security, amount + fee),
+            LateFee = fee,
+            Lines = items,
+        };
+    }
+
     private static List<BillLine> LinesFor(IReadOnlyList<BillLine>? lines, decimal amount, string name,
         string kind = BillLine.Item) =>
         lines is { Count: > 0 } ? [.. lines.Select(line => line with { Name = line.Name.Trim() })] : [new BillLine(name, kind, 1, amount)];
@@ -278,7 +307,7 @@ public sealed partial class ServiceBooking
     /// </summary>
     private ServiceUse Settle(ServiceUse s)
     {
-        var after = s.Vehicle && s.Security > s.Deduction ? "Repay" : "Closed";
+        var after = s.Security > s.Deduction ? "Repay" : "Closed";
         decimal due;
         if (s.Restaurant)
         {
@@ -286,7 +315,7 @@ public sealed partial class ServiceBooking
             due = Math.Max(0, s.Bill - net);
             if (net > s.Bill) OpenRefund(net - s.Bill);
         }
-        else due = (IsStay(s) ? s.Bill : 0) + s.Added;
+        else due = Math.Max(0, s.Bill - s.Deduction) + s.Added;
         return due > 0 ? s with { Stage = "Payment", Due = due, After = after, Reported = false } : s with { Stage = after };
     }
 
@@ -310,10 +339,14 @@ public sealed partial class ServiceBooking
         }
         else
         {
-            actual = TotalPrice + (IsStay(s) ? s.Bill : 0);
+            // Vehicle damage is compensation. A reduction applies to the late fee first.
+            var vehicleDamage = s.Lines?.Where(l => l.Kind == BillLine.Damage).Sum(l => l.Total) ?? 0;
+            actual = TotalPrice + (IsStay(s) ? s.Bill : Math.Clamp(s.Bill - vehicleDamage, 0, s.LateFee));
             revenue = TotalPrice;
         }
-        SetOutcome(Completed, actual, actor, now, false, Math.Max(0, revenue - s.Outstanding));
+        // Only the unpaid extension reduces room/vehicle revenue. Return charges are not commissionable.
+        var unpaidRevenue = s.Restaurant ? s.Outstanding : Math.Min(s.Outstanding, s.Added);
+        SetOutcome(Completed, actual, actor, now, false, Math.Max(0, revenue - unpaidRevenue));
     }
 
     /// <summary>What remains to pay at the venue for a restaurant bill (never negative).</summary>

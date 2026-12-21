@@ -72,6 +72,7 @@ using TripMate.Infrastructure.Services;
 using TripMate.Infrastructure.Services.Audit;
 using TripMate.Infrastructure.Services.Payment;
 using TripMate.Infrastructure.Services.Redis;
+using TripMate.Infrastructure.Services.TourSemanticSearch;
 using TripMate.Infrastructure.SupportChat;
 using TripMate.Infrastructure.TripAlerts;
 using TripMate.Infrastructure.Weather;
@@ -85,6 +86,7 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.AddSupportChat(configuration);
+        services.AddProductionTourSemanticSearch(configuration);
         services.Configure<TripMate.Application.Features.Operator.Contracts.Common.OperatorContractOptions>(
             configuration.GetSection(TripMate.Application.Features.Operator.Contracts.Common.OperatorContractOptions.SectionName));
         services.AddScoped<TripMate.Application.Features.Operator.Contracts.OperatorContractIssuer>();

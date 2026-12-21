@@ -206,6 +206,7 @@ public sealed class ApprovePendingChangeCommandHandler(
             dbContext.AuditLogs.Add(AuditLog.CreateRecordedOutcome(adminUserId,
                 AuditActionTypes.TourPendingChangeApproved, AuditEntityTypes.Tour, tour.Id, now,
                 AuditOutcome.Success));
+            dbContext.EnqueueTourSearchIndexSync(tour.Id, now);
             try
             {
                 await dbContext.SaveChangesAsync(transactionCancellationToken);

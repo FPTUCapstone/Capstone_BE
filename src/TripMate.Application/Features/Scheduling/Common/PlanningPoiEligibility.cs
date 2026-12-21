@@ -48,7 +48,8 @@ public static class PlanningPoiEligibility
     }
 
     /// <summary>
-    /// Restaurants and cafés are added by travelers, not auto-scheduled by generation.
+    /// Restaurants, cafés and non-sightseeing places (<see cref="PoiCategoryNames.IsNonSightseeing"/>) are added by
+    /// travelers, not auto-scheduled by generation; <see cref="ChosenPlaceBlockReason"/> still lets them be chosen.
     /// A POI with at least one Hotel <see cref="CommercialService"/> link is accommodation,
     /// not a sightseeing stop, regardless of that service's <c>AvailabilityStatus</c> — a
     /// hotel with every room class closed is still a hotel, never a candidate here.
@@ -57,6 +58,7 @@ public static class PlanningPoiEligibility
     /// </summary>
     public static bool IsAutoSchedulable(PointOfInterest poi, IReadOnlySet<long> accommodationPoiIds) =>
         !PoiCategoryNames.IsFoodAndDrink(poi.Category?.Name)
+        && !PoiCategoryNames.IsNonSightseeing(poi.Category?.Name)
         && !accommodationPoiIds.Contains(poi.Id);
 
     private static readonly string[] StayCategories = ["lưu trú", "hotel", "accommodation", "resort", "homestay", "khách sạn"];

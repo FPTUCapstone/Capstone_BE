@@ -14,14 +14,14 @@ internal static class CommercialServiceAttributeSanitizer
                 "transmission",
                 "seats",
                 "licenseRequired",
-                "luggageCapacity"
+                "luggageCapacity", "lateFeePerHour", "lateGraceMinutes", "lateFeeCap"
             ],
             [CommercialService.CategoryHotel] =
             [
                 "roomType",
                 "beds",
                 "checkInTime",
-                "checkOutTime"
+                "checkOutTime", "hotelSecurityEnabled", "lateFeePerHour", "lateGraceMinutes", "lateFeeCap"
             ],
             [CommercialService.CategoryRestaurant] =
             [

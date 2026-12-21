@@ -158,6 +158,7 @@ public sealed class DeleteOperatorTourCommandHandler(
                 AuditOutcome.Success,
                 beforeData: JsonSerializer.Serialize(new { tour.Title, Status = tour.Status.ToString(), tour.VersionNo })));
             dbContext.Tours.Remove(tour);
+            dbContext.EnqueueTourSearchIndexSync(tour.Id, now);
             await dbContext.SaveChangesAsync(transactionCancellationToken);
             return Result.Success();
         }, cancellationToken);

@@ -67,12 +67,78 @@ public sealed class GetOperatorDashboardMetricsQueryHandler(
             voucher.ValidFromUtc <= now && now < voucher.ValidToUtc &&
             (!voucher.UsageLimit.HasValue || voucher.UsedCount < voucher.UsageLimit.Value), cancellationToken);
 
+        var todayVietnam = DateOnly.FromDateTime(local.Date);
+        var upcomingWindowEnd = new DateTimeOffset(
+            todayVietnam.AddDays(7).ToDateTime(TimeOnly.MinValue), VietnamOffset).ToUniversalTime();
+        var refundDueSoonEnd = now.AddHours(24);
+
+        var upcomingDeparturesQuery = db.TourSchedules.AsNoTracking().Where(schedule =>
+            schedule.Tour.OperatorUserId == operatorId &&
+            schedule.Status == TourScheduleStatus.Scheduled &&
+            schedule.StartAtUtc > now &&
+            schedule.StartAtUtc < upcomingWindowEnd);
+
+        var upcomingDepartureCount = await upcomingDeparturesQuery.CountAsync(cancellationToken);
+        var nextDepartures = await upcomingDeparturesQuery
+            .OrderBy(schedule => schedule.StartAtUtc)
+            .ThenBy(schedule => schedule.Id)
+            .Take(4)
+            .Select(schedule => new OperatorUpcomingDepartureSummary(
+                schedule.TourId,
+                schedule.Id,
+                schedule.Tour.Title,
+                schedule.StartAtUtc))
+            .ToListAsync(cancellationToken);
+
+        var unscheduledTours = await db.Tours.AsNoTracking().CountAsync(tour =>
+            tour.OperatorUserId == operatorId &&
+            (tour.Status == TourStatus.Published ||
+             (tour.Status == TourStatus.Approved && tour.PublishedAtUtc <= now)) &&
+            !tour.Schedules.Any(schedule =>
+                schedule.Status == TourScheduleStatus.Scheduled &&
+                schedule.StartAtUtc > now), cancellationToken);
+
+        var pendingPayments = await db.Bookings.AsNoTracking().CountAsync(booking =>
+            booking.TourSchedule.Tour.OperatorUserId == operatorId &&
+            booking.Status == BookingStatus.PendingPayment, cancellationToken);
+
+        var pendingPayoutAmounts = await db.PayoutSettlements.AsNoTracking()
+            .Where(settlement =>
+                settlement.TourOperatorUserId == operatorId &&
+                (settlement.Status == PayoutSettlementStatus.Scheduled ||
+                 settlement.Status == PayoutSettlementStatus.Processing))
+            .Select(settlement => settlement.PayoutAmount)
+            .ToListAsync(cancellationToken);
+        var pendingPayoutAmount = pendingPayoutAmounts.Sum();
+
+        var refundsDueSoon = await (
+            from refund in db.DirectRefundCases.AsNoTracking()
+            join booking in db.Bookings.AsNoTracking() on refund.BookingId equals booking.Id
+            where booking.TourSchedule.Tour.OperatorUserId == operatorId &&
+                  refund.Status == DirectRefundCase.StatusAwaitingTransfer &&
+                  refund.TransferDeadlineAtUtc != null &&
+                  refund.TransferDeadlineAtUtc >= now &&
+                  refund.TransferDeadlineAtUtc <= refundDueSoonEnd
+            select refund.Id).CountAsync(cancellationToken);
+
         // Keep the report's own payment-period, settled payout, refund and commission semantics.
         var aggregate = await revenue.AggregateAsync(operatorId, monthStart,
             monthEndExclusive.AddDays(-1), RevenueGranularity, null, cancellationToken);
 
-        return Result.Success(new OperatorDashboardMetricsResponse(activeTours, bookings,
-            aggregate.Summary.NetAmount, coupons, now, monthStart, monthEndExclusive));
+        return Result.Success(new OperatorDashboardMetricsResponse(
+            activeTours,
+            bookings,
+            aggregate.Summary.NetAmount,
+            coupons,
+            now,
+            monthStart,
+            monthEndExclusive,
+            upcomingDepartureCount,
+            nextDepartures,
+            unscheduledTours,
+            pendingPayments,
+            pendingPayoutAmount,
+            refundsDueSoon));
     }
 
     private static Result<OperatorDashboardMetricsResponse> Denied() =>

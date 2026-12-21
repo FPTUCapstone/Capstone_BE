@@ -12,18 +12,79 @@ public class ServiceChangeTests
     private static readonly DateTimeOffset Now = CheckIn.AddDays(-5);
     private const long Traveler = 1, Provider = 3, Staff = 4;
 
-    private static ServiceBooking Stay(string policy = CommercialService.PaymentPolicyPayAtVenue, int rooms = 2)
+    private static ServiceBooking Stay(string policy = CommercialService.PaymentPolicyPayAtVenue, int rooms = 2, int? guests = null)
     {
         var provider = ServiceProvider.Create("KS", CommercialService.CategoryHotel, ServiceProvider.StatusActive, "ks@uat.test", "0905000111");
         var service = CommercialService.Create(provider, CommercialService.CategoryHotel, "Phòng đôi", 800_000,
             CommercialService.PriceUnitPerNight, CommercialService.AvailabilityAvailable, "VND", true, null, null, null, Now.AddDays(-1));
         var total = 800_000m * rooms * 2;
         var booking = ServiceBooking.CreatePendingRequest(Traveler, 2, CheckIn, CheckOut, rooms, total, Now, paymentPolicy: policy);
-        booking.PlanUse(service);
+        booking.PlanUse(service, guests);
         booking.TryAccept(Provider, Now.AddMinutes(5)).Should().BeTrue();
         if (policy == CommercialService.PaymentPolicyFull)
             booking.ApplyVerifiedPayment(total, Now.AddMinutes(10), true, Now.AddMinutes(10)).Should().Be(ServicePaymentOutcome.Confirmed);
         return booking;
+    }
+
+    [Fact]
+    public void Guest_only_change_is_independent_of_rooms_and_does_not_reopen_an_earlier_partial_refund()
+    {
+        var booking = Stay(CommercialService.PaymentPolicyFull, guests: 2);
+        var now = CheckIn.AddHours(-31);
+        booking.ProposeChange("traveler", now, CheckIn, CheckOut, 1, 2, "Phòng đôi", 1_600_000, "Bớt phòng").Should().BeNull();
+        booking.DecideChange(1, "provider", "accept", null, now, true).Should().Be(ServiceChangeResult.Applied);
+        booking.RefundAmount.Should().Be(800_000);
+        booking.ProposeChange("traveler", now, CheckIn, CheckOut, 1, 2, "Phòng đôi", 1_600_000, null, guests: 3)
+            .Should().BeNull();
+        var change = booking.ChangesAt(now).Last();
+        change.OldGuests.Should().Be(2);
+        change.Guests.Should().Be(3);
+        booking.ReadUse()!.Guests.Should().Be(2);
+        booking.DecideChange(2, "provider", "accept", null, now, true).Should().Be(ServiceChangeResult.Applied);
+        booking.ReadUse()!.Guests.Should().Be(3);
+        booking.Quantity.Should().Be(1);
+        booking.TotalPrice.Should().Be(1_600_000);
+        booking.RefundAmount.Should().Be(800_000);
+        booking.ChangesAt(now).Last().Refund.Should().Be(0);
+        booking.ChangesAt(now).Last().Due.Should().Be(0);
+    }
+
+    [Fact]
+    public void Guest_headcount_is_validated_and_not_changed_by_rejection_timeout_or_early_handover()
+    {
+        var booking = Stay(guests: 3);
+        string? Propose(int guests) =>
+            booking.ProposeChange("provider", Now, CheckIn, CheckOut, 2, 2, "Phòng đôi", booking.TotalPrice, null, guests);
+        Propose(0).Should().NotBeNull();
+        Propose(51).Should().NotBeNull();
+        Propose(3).Should().NotBeNull();
+        Propose(50).Should().BeNull();
+        booking.DecideChange(1, "traveler", "reject", null, Now, true).Should().Be(ServiceChangeResult.Rejected);
+        Propose(4).Should().BeNull();
+        booking.DecideChange(2, "traveler", "accept", null, Now.AddDays(1), true).Should().Be(ServiceChangeResult.Invalid);
+        booking.ReadUse()!.Guests.Should().Be(3);
+
+        var early = CheckIn.AddHours(-3);
+        booking.ProposeChange("traveler", early, CheckIn, CheckOut, 2, 2, "Phòng đôi", booking.TotalPrice, null, 4)
+            .Should().BeNull();
+        booking.ApplyUse("provider", Provider, early, "start", "Phòng 101 và 102", booking.TotalPrice).Should().BeTrue();
+        booking.DecideChange(3, "provider", "accept", null, early, true).Should().Be(ServiceChangeResult.Stale);
+        booking.ApplyUse("traveler", Traveler, early, "receive", null, 0).Should().BeTrue();
+        booking.ReadUse()!.Guests.Should().Be(3);
+    }
+
+    [Fact]
+    public void Guest_proposal_can_set_a_missing_count_but_cannot_be_smuggled_into_an_extension()
+    {
+        var booking = Stay();
+        booking.ProposeChange("provider", Now, CheckIn, CheckOut, 2, 2, "Phòng đôi", booking.TotalPrice, null, 4)
+            .Should().BeNull();
+        booking.DecideChange(1, "traveler", "accept", null, Now, true).Should().Be(ServiceChangeResult.Applied);
+        booking.ReadUse()!.Guests.Should().Be(4);
+        booking.ApplyUse("provider", Provider, CheckIn, "start", "Phòng 101 và 102", booking.TotalPrice).Should().BeTrue();
+        booking.ApplyUse("traveler", Traveler, CheckIn, "receive", null, 0).Should().BeTrue();
+        booking.ProposeChange("traveler", CheckIn, CheckIn, CheckOut.AddDays(1), 2, 2, "Phòng đôi", 4_800_000, null, 5)
+            .Should().NotBeNull();
     }
 
     [Fact]

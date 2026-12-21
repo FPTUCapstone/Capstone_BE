@@ -104,6 +104,23 @@ public class TestDbContext(
 
     public DbSet<TourCategory> TourCategories => Set<TourCategory>();
 
+    public DbSet<TourSearchIndexOutboxItem> TourSearchIndexOutbox => Set<TourSearchIndexOutboxItem>();
+
+    public void EnqueueTourSearchIndexSync(long tourId, DateTimeOffset requestedAtUtc)
+    {
+        if (tourId <= 0)
+        {
+            return;
+        }
+
+        bool alreadyQueued = ChangeTracker.Entries<TourSearchIndexOutboxItem>()
+            .Any(entry => entry.State == EntityState.Added && entry.Entity.TourId == tourId);
+        if (!alreadyQueued)
+        {
+            TourSearchIndexOutbox.Add(TourSearchIndexOutboxItem.Create(tourId, requestedAtUtc));
+        }
+    }
+
     public DbSet<TourSchedule> TourSchedules => Set<TourSchedule>();
 
     public DbSet<TourItineraryItem> TourItineraryItems => Set<TourItineraryItem>();

@@ -71,6 +71,29 @@ public sealed class ListOperatorToursQueryHandlerTests
         firstPage.Value.Items[0].Destination.Should().Be("Da Nang");
     }
 
+    [Fact]
+    public async Task Handle_RejectedTour_ReturnsRejectionReasonInList()
+    {
+        await using var db = TestDbContext.Create();
+        var owner = await SeedApprovedOperatorAsync(db, 7);
+        await TourAuthoringTestData.SeedReferenceDataAsync(db);
+        await SeedPoiAsync(db, 88);
+        var clock = new FakeDateTimeProvider { UtcNow = new DateTimeOffset(2026, 10, 15, 0, 0, 0, TimeSpan.Zero) };
+        var user = new FakeCurrentUserService { UserId = owner.Id };
+        var create = new CreateTourPackageCommandHandler(db, user, clock);
+        (await create.Handle(Command(88, clock.UtcNow), CancellationToken.None)).IsSuccess.Should().BeTrue();
+        var tour = await db.Tours.SingleAsync();
+        tour.SubmitForReview(clock.UtcNow);
+        tour.Reject(1L, "Thiếu điểm đến rõ ràng.", clock.UtcNow.AddMinutes(5));
+        await db.SaveChangesAsync();
+
+        var handler = new ListOperatorToursQueryHandler(db, user, clock);
+        var result = await handler.Handle(new ListOperatorToursQuery("Rejected"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Items.Should().ContainSingle().Subject.RejectionReason.Should().Be("Thiếu điểm đến rõ ràng.");
+    }
+
     [Theory]
     [InlineData("Nonsense", 1, 20, false)]
     [InlineData("1", 1, 20, false)]
