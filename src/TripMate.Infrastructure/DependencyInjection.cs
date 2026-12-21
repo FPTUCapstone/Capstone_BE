@@ -110,8 +110,14 @@ public static class DependencyInjection
             services.AddHostedService<ContractTemplatePreviewBackgroundService>();
         // Database-first: the schema is owned by database/tripmate_schema_v7.sql, applied via
         // database/apply-schema.sh. This context only maps to it — no EF Core migrations here.
+        services.AddSingleton<ServiceBookingPushQueue>();
+        services.AddScoped<IServiceBookingPushTransport, FirebaseServiceBookingPushTransport>();
+        services.AddScoped<ServiceBookingPushDispatcher>();
+        services.AddHostedService<ServiceBookingPushDeliveryService>();
         services.AddSingleton(sp =>
-            new InAppNotificationChangeInterceptor(sp.GetService<IInAppNotificationNotifier>()));
+            new InAppNotificationChangeInterceptor(
+                sp.GetService<IInAppNotificationNotifier>(),
+                sp.GetRequiredService<ServiceBookingPushQueue>().Enqueue));
         services.AddDbContext<ApplicationDbContext>((sp, options) =>
             options
                 .UseSqlServer(configuration.GetConnectionString("Default"))

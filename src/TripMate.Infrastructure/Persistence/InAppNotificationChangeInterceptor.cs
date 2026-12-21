@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 using TripMate.Application.Common.Interfaces;
+using TripMate.Application.Features.ServiceProviderRequests;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -12,11 +13,13 @@ namespace TripMate.Infrastructure.Persistence;
 
 /// <summary>
 /// Automatically notifies connected SignalR clients whenever an InApp notification
-/// is created, deleted, or changes read/delivery status, strictly after the
+/// is created, deleted, or changes read/delivery status, and enqueues mobile push
+/// delivery for newly created service booking notifications, strictly after the
 /// database write (or enclosing transaction) commits.
 /// </summary>
 public sealed class InAppNotificationChangeInterceptor(
-    IInAppNotificationNotifier? notifier)
+    IInAppNotificationNotifier? notifier,
+    Action<long>? enqueueServicePush = null)
     : ISaveChangesInterceptor, IDbTransactionInterceptor
 {
     private readonly ConditionalWeakTable<DbContext, PendingState> _states = new();
@@ -40,10 +43,15 @@ public sealed class InAppNotificationChangeInterceptor(
 
     public int SavedChanges(SaveChangesCompletedEventData eventData, int result)
     {
-        var userIds = ResolveSavedUserIds(eventData.Context);
+        var (userIds, serviceIds) = ResolveSaved(eventData.Context);
         if (userIds is { Count: > 0 })
         {
             NotifyUsersAsync(userIds).GetAwaiter().GetResult();
+        }
+
+        if (serviceIds is { Count: > 0 })
+        {
+            EnqueueServicePushes(serviceIds);
         }
 
         return result;
@@ -54,10 +62,15 @@ public sealed class InAppNotificationChangeInterceptor(
         int result,
         CancellationToken cancellationToken = default)
     {
-        var userIds = ResolveSavedUserIds(eventData.Context);
+        var (userIds, serviceIds) = ResolveSaved(eventData.Context);
         if (userIds is { Count: > 0 })
         {
             await NotifyUsersAsync(userIds);
+        }
+
+        if (serviceIds is { Count: > 0 })
+        {
+            EnqueueServicePushes(serviceIds);
         }
 
         return result;
@@ -78,10 +91,15 @@ public sealed class InAppNotificationChangeInterceptor(
         DbTransaction transaction,
         TransactionEndEventData eventData)
     {
-        var userIds = DrainCommittedTransactionUserIds(eventData.Context, eventData.TransactionId);
+        var (userIds, serviceIds) = DrainCommittedTransaction(eventData.Context, eventData.TransactionId);
         if (userIds is { Count: > 0 })
         {
             NotifyUsersAsync(userIds).GetAwaiter().GetResult();
+        }
+
+        if (serviceIds is { Count: > 0 })
+        {
+            EnqueueServicePushes(serviceIds);
         }
     }
 
@@ -90,10 +108,15 @@ public sealed class InAppNotificationChangeInterceptor(
         TransactionEndEventData eventData,
         CancellationToken cancellationToken = default)
     {
-        var userIds = DrainCommittedTransactionUserIds(eventData.Context, eventData.TransactionId);
+        var (userIds, serviceIds) = DrainCommittedTransaction(eventData.Context, eventData.TransactionId);
         if (userIds is { Count: > 0 })
         {
             await NotifyUsersAsync(userIds);
+        }
+
+        if (serviceIds is { Count: > 0 })
+        {
+            EnqueueServicePushes(serviceIds);
         }
     }
 
@@ -127,13 +150,14 @@ public sealed class InAppNotificationChangeInterceptor(
 
     private void CaptureAffectedNotifications(DbContext? context)
     {
-        if (notifier is null || context is null)
+        if ((notifier is null && enqueueServicePush is null) || context is null)
         {
             return;
         }
 
         var state = _states.GetOrCreateValue(context);
         state.CurrentSaveNotifications.Clear();
+        state.CurrentSaveAddedServiceNotifications.Clear();
 
         foreach (var entry in context.ChangeTracker.Entries<Notification>())
         {
@@ -142,48 +166,74 @@ public sealed class InAppNotificationChangeInterceptor(
                 continue;
             }
 
-            if (entry.State is EntityState.Added or EntityState.Deleted
-                || (entry.State == EntityState.Modified
-                    && entry.Property(notification => notification.Status).IsModified))
+            if (notifier is not null
+                && (entry.State is EntityState.Added or EntityState.Deleted
+                    || (entry.State == EntityState.Modified
+                        && entry.Property(notification => notification.Status).IsModified)))
             {
                 state.CurrentSaveNotifications.Add(entry.Entity);
+            }
+
+            if (enqueueServicePush is not null
+                && entry.State == EntityState.Added
+                && IsServicePushCandidate(entry.Entity))
+            {
+                state.CurrentSaveAddedServiceNotifications.Add(entry.Entity);
             }
         }
     }
 
-    private HashSet<long>? ResolveSavedUserIds(DbContext? context)
+    private (HashSet<long>? UserIds, HashSet<long>? ServiceNotificationIds) ResolveSaved(DbContext? context)
     {
-        if (notifier is null || context is null || !_states.TryGetValue(context, out var state))
+        if ((notifier is null && enqueueServicePush is null)
+            || context is null
+            || !_states.TryGetValue(context, out var state))
         {
-            return null;
+            return (null, null);
         }
 
         var currentTx = context.Database.CurrentTransaction;
         var savedUserIds = ExtractUserIds(state.CurrentSaveNotifications);
+        var savedServiceIds = ExtractNotificationIds(state.CurrentSaveAddedServiceNotifications);
         state.CurrentSaveNotifications.Clear();
+        state.CurrentSaveAddedServiceNotifications.Clear();
 
         if (currentTx is not null)
         {
-            StageForTransaction(state, currentTx.TransactionId, savedUserIds);
-            return null;
+            StageForTransaction(state, currentTx.TransactionId, savedUserIds, savedServiceIds);
+            return (null, null);
         }
 
         // Any previously staged transaction state without a commit belonged to an abandoned
         // transaction that was disposed without committing.
         state.ClearTransaction();
-        return savedUserIds.Count > 0 ? savedUserIds : null;
+        return (
+            savedUserIds.Count > 0 ? savedUserIds : null,
+            savedServiceIds.Count > 0 ? savedServiceIds : null);
     }
 
-    internal void StageForTransactionForTesting(DbContext context, Guid transactionId, IEnumerable<long> userIds)
+    internal void StageForTransactionForTesting(
+        DbContext context,
+        Guid transactionId,
+        IEnumerable<long> userIds,
+        IEnumerable<long>? serviceNotificationIds = null)
     {
         var state = _states.GetOrCreateValue(context);
-        StageForTransaction(state, transactionId, userIds);
+        StageForTransaction(state, transactionId, userIds, serviceNotificationIds ?? []);
     }
 
-    internal Task FlushTransactionForTestingAsync(DbContext context, Guid transactionId)
+    internal async Task FlushTransactionForTestingAsync(DbContext context, Guid transactionId)
     {
-        var userIds = DrainCommittedTransactionUserIds(context, transactionId);
-        return userIds is { Count: > 0 } ? NotifyUsersAsync(userIds) : Task.CompletedTask;
+        var (userIds, serviceIds) = DrainCommittedTransaction(context, transactionId);
+        if (userIds is { Count: > 0 })
+        {
+            await NotifyUsersAsync(userIds);
+        }
+
+        if (serviceIds is { Count: > 0 })
+        {
+            EnqueueServicePushes(serviceIds);
+        }
     }
 
     internal void ClearTransactionForTesting(DbContext context, Guid transactionId) =>
@@ -192,11 +242,13 @@ public sealed class InAppNotificationChangeInterceptor(
     private static void StageForTransaction(
         PendingState state,
         Guid transactionId,
-        IEnumerable<long> userIds)
+        IEnumerable<long> userIds,
+        IEnumerable<long> serviceNotificationIds)
     {
         if (state.PendingTransactionId != transactionId)
         {
             state.TransactionPendingUserIds.Clear();
+            state.TransactionPendingServiceNotificationIds.Clear();
             state.PendingTransactionId = transactionId;
         }
 
@@ -207,25 +259,40 @@ public sealed class InAppNotificationChangeInterceptor(
                 state.TransactionPendingUserIds.Add(userId);
             }
         }
+
+        foreach (var notificationId in serviceNotificationIds)
+        {
+            if (notificationId > 0)
+            {
+                state.TransactionPendingServiceNotificationIds.Add(notificationId);
+            }
+        }
     }
 
-    private HashSet<long>? DrainCommittedTransactionUserIds(DbContext? context, Guid transactionId)
+    private (HashSet<long>? UserIds, HashSet<long>? ServiceNotificationIds) DrainCommittedTransaction(
+        DbContext? context,
+        Guid transactionId)
     {
-        if (notifier is null || context is null || !_states.TryGetValue(context, out var state))
+        if ((notifier is null && enqueueServicePush is null)
+            || context is null
+            || !_states.TryGetValue(context, out var state))
         {
-            return null;
+            return (null, null);
         }
 
         if (state.PendingTransactionId != transactionId)
         {
-            return null;
+            return (null, null);
         }
 
         var userIds = state.TransactionPendingUserIds.Count > 0
             ? new HashSet<long>(state.TransactionPendingUserIds)
             : null;
+        var serviceIds = state.TransactionPendingServiceNotificationIds.Count > 0
+            ? new HashSet<long>(state.TransactionPendingServiceNotificationIds)
+            : null;
         state.ClearTransaction();
-        return userIds;
+        return (userIds, serviceIds);
     }
 
     private void ClearCurrentSave(DbContext? context)
@@ -233,6 +300,7 @@ public sealed class InAppNotificationChangeInterceptor(
         if (context is not null && _states.TryGetValue(context, out var state))
         {
             state.CurrentSaveNotifications.Clear();
+            state.CurrentSaveAddedServiceNotifications.Clear();
         }
     }
 
@@ -245,6 +313,11 @@ public sealed class InAppNotificationChangeInterceptor(
             state.ClearTransaction();
         }
     }
+
+    private static bool IsServicePushCandidate(Notification notification) =>
+        notification.Channel == NotificationChannel.InApp
+        && string.Equals(notification.RelatedEntityType, ProviderRequestEvents.EntityType, StringComparison.Ordinal)
+        && notification.RelatedEntityId is > 0;
 
     private static HashSet<long> ExtractUserIds(List<Notification> notifications)
     {
@@ -261,6 +334,20 @@ public sealed class InAppNotificationChangeInterceptor(
         }
 
         return userIds;
+    }
+
+    private static HashSet<long> ExtractNotificationIds(List<Notification> notifications)
+    {
+        var ids = new HashSet<long>();
+        foreach (var notification in notifications)
+        {
+            if (notification.Id > 0)
+            {
+                ids.Add(notification.Id);
+            }
+        }
+
+        return ids;
     }
 
     private async Task NotifyUsersAsync(HashSet<long> userIds)
@@ -285,16 +372,39 @@ public sealed class InAppNotificationChangeInterceptor(
         }
     }
 
+    private void EnqueueServicePushes(HashSet<long> notificationIds)
+    {
+        if (enqueueServicePush is null)
+        {
+            return;
+        }
+
+        foreach (var notificationId in notificationIds)
+        {
+            try
+            {
+                enqueueServicePush(notificationId);
+            }
+            catch
+            {
+                // Post-commit best-effort push enqueue must never fail a committed write.
+            }
+        }
+    }
+
     private sealed class PendingState
     {
         public List<Notification> CurrentSaveNotifications { get; } = [];
+        public List<Notification> CurrentSaveAddedServiceNotifications { get; } = [];
         public Guid? PendingTransactionId { get; set; }
         public HashSet<long> TransactionPendingUserIds { get; } = [];
+        public HashSet<long> TransactionPendingServiceNotificationIds { get; } = [];
 
         public void ClearTransaction()
         {
             PendingTransactionId = null;
             TransactionPendingUserIds.Clear();
+            TransactionPendingServiceNotificationIds.Clear();
         }
     }
 }

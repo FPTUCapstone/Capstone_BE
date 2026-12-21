@@ -320,15 +320,17 @@ public sealed partial class ServiceBooking : BaseEntity
             return ServicePaymentOutcome.DuplicateRefund;
         }
 
+        var now = nowUtc.ToUniversalTime();
+        var ended = HasServiceWindowEnded(now);
         var paidInTime = PaymentDeadlineUtc is DateTimeOffset deadline && paidAt <= deadline;
-        if (Status == AwaitingPayment && paidInTime)
+        if (Status == AwaitingPayment && paidInTime && !ended)
         {
             ConfirmPaid(amount, paidAt);
             return ServicePaymentOutcome.Confirmed;
         }
 
-        if (Status == AwaitingPayment) TryExpirePayment(nowUtc > paidAt ? nowUtc : paidAt);
-        if (Status == PaymentExpired && paidInTime && capacityFree)
+        if (Status == AwaitingPayment) TryExpirePayment(now > paidAt ? now : paidAt);
+        if (Status == PaymentExpired && paidInTime && capacityFree && !ended)
         {
             ConfirmPaid(amount, paidAt);
             return ServicePaymentOutcome.Reinstated;
@@ -338,7 +340,7 @@ public sealed partial class ServiceBooking : BaseEntity
         {
             Status = Cancelled;
             CancelledBy = CancelledBySystem;
-            CancelledAtUtc = nowUtc.ToUniversalTime();
+            CancelledAtUtc = now;
             CommissionAmount = 0;
         }
 
@@ -409,12 +411,23 @@ public sealed partial class ServiceBooking : BaseEntity
         return true;
     }
 
+    /// <summary>True once the booked service window has already ended, so a late-arriving payment cannot activate it.</summary>
+    public bool HasServiceWindowEnded(DateTimeOffset nowUtc)
+    {
+        var end = EndAtUtc ?? (ReadUse()?.Restaurant == true ? StartAtUtc + RestaurantDefaultDuration : NoShowAvailableAtUtc);
+        return nowUtc.ToUniversalTime() >= end;
+    }
+
+    private bool HasStartedOrDisputedUse() =>
+        ReadUse() is { } use && (use.Stage is not ("Ready" or "Delivery") || use.Issue != null);
+
     /// <summary>TM-231 §12.4 D1: whether <see cref="TryCancelByTraveler"/> would succeed now.</summary>
     public bool CanCancelByTraveler(DateTimeOffset nowUtc)
     {
         var now = nowUtc.ToUniversalTime();
         return IsPendingWindowOpen(now)
-            || (RequestSubmittedAtUtc is not null && Status is AwaitingPayment or Confirmed && now < StartAtUtc);
+            || (RequestSubmittedAtUtc is not null && Status is AwaitingPayment or Confirmed
+                && now < StartAtUtc && !HasStartedOrDisputedUse());
     }
 
     /// <summary>TM-231 §12.4 D2: what the provider would owe back if the traveler cancelled now (0 when not cancellable).</summary>
@@ -443,7 +456,7 @@ public sealed partial class ServiceBooking : BaseEntity
     public bool TryCancelByProvider(string? reason, DateTimeOffset nowUtc)
     {
         var text = reason?.Trim();
-        if (ReadUse()?.Stage is not (null or "Ready" or "Delivery") || RequestSubmittedAtUtc is null || Status is not (AwaitingPayment or Confirmed)
+        if (HasStartedOrDisputedUse() || RequestSubmittedAtUtc is null || Status is not (AwaitingPayment or Confirmed)
             || string.IsNullOrEmpty(text) || text.Length > CancellationReasonMaxLength)
             return false;
 
