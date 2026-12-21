@@ -191,6 +191,11 @@ public sealed partial class StayInquiryHandler
                     return Result.Failure<CommercialServiceSubmission>(CommercialServiceBookingHandler.ServiceUnavailable,
                         "Dịch vụ không còn mở để đặt.");
 
+                var terms = LateFeePolicy.For(service);
+                if (!terms.Matches(request.ExpectedTerms, hotel: true))
+                    return Conflict<CommercialServiceSubmission>("Điều kiện bảo đảm hoặc trả trễ đã thay đổi. Vui lòng kiểm tra lại báo giá.");
+                if (!terms.Fits(offer.Quantity, offer.TotalPrice))
+                    return Invalid<CommercialServiceSubmission>("Tổng tiền và bảo đảm vượt giới hạn.");
                 // E3: an offer that cannot be turned into a booking in time is closed for good.
                 var needsPayment = ServiceBooking.AmountDueOnlineFor(service.PaymentPolicy, service.DepositPercent, offer.TotalPrice) > 0;
                 if (offer.StartAtUtc <= now || (needsPayment && !ServiceBooking.PaymentWindowAvailable(offer.StartAtUtc, now)))
@@ -216,7 +221,7 @@ public sealed partial class StayInquiryHandler
                 var (phone, email) = SplitContact(inquiry.Contact);
                 var booking = ServiceBooking.CreateFromOffer(offer, travelerId, inquiry.ItineraryId, service.Name,
                     inquiry.Note, inquiry.ContactName, phone, email, service.PaymentPolicy, service.DepositPercent, now);
-                booking.PlanUse(service);
+                booking.PlanUse(service, inquiry.Guests);
                 db.ServiceBookings.Add(booking);
                 await db.SaveChangesAsync(ct);
 

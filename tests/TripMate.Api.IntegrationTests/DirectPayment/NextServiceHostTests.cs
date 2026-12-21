@@ -96,6 +96,7 @@ public sealed class NextServiceHostTests
         }
         string PathFor(string name) => Path.Combine(folder, name);
         await File.WriteAllTextAsync(PathFor("fixture.json"), System.Text.Json.JsonSerializer.Serialize(fixtures));
+        var originals = new Dictionary<long, (decimal? Deposit, string? Attributes)>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromHours(4));
         while (!File.Exists(PathFor("done")))
         {
@@ -225,6 +226,39 @@ public sealed class NextServiceHostTests
                             context.ServiceBookings.Add(holder);
                             await context.SaveChangesAsync();
                             reply = holder.Id.ToString(CultureInfo.InvariantCulture);
+                            break;
+                        }
+                    case "terms":
+                        {
+                            await using var context = database.CreateDbContext();
+                            var service = await context.CommercialServices.SingleAsync(s => s.Id == id);
+                            var entry = context.Entry(service);
+                            if (arg == "enable")
+                            {
+                                originals.Add(id, (service.RefundableDepositAmount, service.AttributesJson));
+                                var hotel = service.ServiceCategory == CommercialService.CategoryHotel;
+                                entry.Property(s => s.RefundableDepositAmount).CurrentValue = hotel ? 300000 : 500000;
+                                entry.Property(s => s.AttributesJson).CurrentValue = hotel
+                                    ? """{"hotelSecurityEnabled":true,"lateFeePerHour":50000,"lateGraceMinutes":15,"lateFeeCap":150000}"""
+                                    : """{"lateFeePerHour":50000,"lateGraceMinutes":15,"lateFeeCap":150000}""";
+                                reply = "enabled";
+                            }
+                            else
+                            {
+                                var original = originals[id];
+                                entry.Property(s => s.RefundableDepositAmount).CurrentValue = original.Deposit;
+                                entry.Property(s => s.AttributesJson).CurrentValue = original.Attributes;
+                                originals.Remove(id);
+                                reply = "restored";
+                            }
+                            await context.SaveChangesAsync();
+                            break;
+                        }
+                    case "minuteslate":
+                        {
+                            var minutes = int.Parse(arg, CultureInfo.InvariantCulture);
+                            await database.ExecuteNonQueryAsync($"UPDATE commercial.ServiceBookings SET start_datetime=DATEADD(day,-2,SYSUTCDATETIME()), end_datetime=DATEADD(minute,{-minutes},SYSUTCDATETIME()) WHERE service_booking_id={id}");
+                            reply = "shifted";
                             break;
                         }
                     case "check":

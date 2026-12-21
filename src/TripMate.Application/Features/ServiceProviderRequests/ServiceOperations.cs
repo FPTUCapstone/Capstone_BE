@@ -14,7 +14,7 @@ public sealed record UseChange(string Version, string Action, string? Note, deci
     IReadOnlyList<BillLine>? Lines = null);
 public sealed record UseView(long Id, string Name, string Version, ServiceUse? State, string[] Actions,
     string Status = "", string Category = "", DateTimeOffset? StartsAt = null, DateTimeOffset? EndsAt = null,
-    decimal TotalPrice = 0, decimal AmountPaid = 0, decimal RefundAmount = 0, decimal RefundSettled = 0);
+    decimal TotalPrice = 0, decimal AmountPaid = 0, decimal RefundAmount = 0, decimal RefundSettled = 0, decimal LateFeePreview = 0);
 
 /// <summary>
 /// The service record of one booking, or Staff's queue of records that need review (oldest first, paged, searchable by
@@ -99,13 +99,15 @@ public sealed class ServiceOperationsHandler(IApplicationDbContext db, ICurrentU
 
     private static UseView View(ServiceBooking b, string role, DateTimeOffset now) =>
         new(b.Id, b.Service.Name, Convert.ToBase64String(b.RowVersion), b.ReadUse(), b.Actions(role, now), b.Status,
-            b.Service.ServiceCategory, b.StartAtUtc, b.EndAtUtc, b.TotalPrice, b.AmountPaid, b.RefundAmount, b.RefundSettled);
+            b.Service.ServiceCategory, b.StartAtUtc, b.EndAtUtc, b.TotalPrice, b.AmountPaid, b.RefundAmount, b.RefundSettled,
+            b.ReadUse() is { Stage: "Active", LatePolicy: { } policy } ? b.LateFeeAt(policy, now) : 0);
 
     /// <summary>A notice that says what happened and what is expected next, without amounts beyond the booking's own.</summary>
     internal static (string Title, string Body) UseNotice(ServiceBooking b, UseChange change)
     {
         var code = $"SR-{b.Id}";
-        var amount = ProviderRequestEvents.Vnd(change.Amount);
+        var total = change.Amount + (change.Action == "finish" ? b.ReadUse()?.LateFee ?? 0 : 0);
+        var amount = ProviderRequestEvents.Vnd(total);
         var due = ProviderRequestEvents.Vnd(b.ReadUse()?.Due ?? 0);
         return change.Action switch
         {
@@ -113,7 +115,7 @@ public sealed class ServiceOperationsHandler(IApplicationDbContext db, ICurrentU
             "bill" => ("Có hóa đơn mới", $"Nhà hàng gửi hóa đơn {amount} VND cho {code}. Vui lòng kiểm tra và xác nhận hoặc báo sai lệch."),
             "noshow" => ("Ghi nhận khách không đến", $"Đơn {code} được ghi nhận là khách không đến. Nếu không đúng, bạn có thể phản đối trong 7 ngày."),
             "unserved" => ("Khách báo chưa được phục vụ", $"Khách báo chưa được phục vụ cho {code}. Nhân viên TripMate sẽ xử lý."),
-            "finish" when change.Amount > 0 => ("Cần xác nhận biên bản trả", $"Biên bản trả của {code} có khoản {amount} VND. Vui lòng kiểm tra và xác nhận hoặc báo sai lệch."),
+            "finish" when total > 0 => ("Cần xác nhận biên bản trả", $"Biên bản trả của {code} có khoản {amount} VND. Vui lòng kiểm tra và xác nhận hoặc báo sai lệch."),
             "finish" => ("Cần xác nhận biên bản trả", $"Vui lòng kiểm tra và xác nhận biên bản trả của {code}."),
             "start" => ("Cần xác nhận bàn giao", $"Vui lòng xác nhận đã nhận dịch vụ và số tiền đã thu cho {code}."),
             "repay" => ("Cần xác nhận đã nhận tiền", $"Đối tác báo đã hoàn {amount} VND tiền bảo đảm cho {code}. Vui lòng kiểm tra tài khoản."),
