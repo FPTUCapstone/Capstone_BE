@@ -69,6 +69,7 @@ public sealed class UpdateOperatorProfileCommandHandler(
         try
         {
             DateTimeOffset now = clock.UtcNow;
+            string previousCompanyName = profile.CompanyName;
             profile.UpdateBusinessProfile(
                 request.BusinessName,
                 request.BusinessDescription,
@@ -77,6 +78,20 @@ public sealed class UpdateOperatorProfileCommandHandler(
                 request.ContactEmail,
                 request.Website,
                 now);
+
+            if (!string.Equals(previousCompanyName, profile.CompanyName, StringComparison.Ordinal))
+            {
+                List<long> liveTourIds = await db.Tours
+                    .AsNoTracking()
+                    .Where(tour => tour.OperatorUserId == profile.UserId
+                        && (tour.Status == TourStatus.Published || tour.Status == TourStatus.Approved))
+                    .Select(tour => tour.Id)
+                    .ToListAsync(cancellationToken);
+                foreach (long tourId in liveTourIds)
+                {
+                    db.EnqueueTourSearchIndexSync(tourId, now);
+                }
+            }
 
             if (newPublicId is not null)
             {
