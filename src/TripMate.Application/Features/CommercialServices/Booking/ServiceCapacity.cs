@@ -62,6 +62,30 @@ public static class ServiceCapacity
         return remaining;
     }
 
+    /// <summary>Booking windows can touch, but a late vehicle cannot be handed over twice.
+    /// Count only physical possession, not pending settlement after the vehicle is back.</summary>
+    internal static async Task<bool> CanHandOverAsync(IApplicationDbContext db, IServiceProviderRequestLock locks,
+        ServiceBooking booking, DateTimeOffset now, CancellationToken token)
+    {
+        await locks.AcquireAvailabilityAsync(booking.ServiceId, ServiceWideLockInstant, token);
+        var others = db.ServiceBookings.AsNoTracking().Where(b => b.ServiceId == booking.ServiceId
+            && b.Id != booking.Id && b.Status == ServiceBooking.Confirmed && b.StartAtUtc <= now && b.FulfilmentJson != null);
+        long outOnHire = 0;
+        await foreach (var other in others.AsAsyncEnumerable().WithCancellation(token))
+        {
+            if (other.ReadUse()?.Stage is "Receipt" or "Active" or "Correct")
+                outOnHire += other.Quantity;
+        }
+        if (outOnHire == 0) return true;
+
+        var slots = db.ServiceAvailability.AsNoTracking().Where(s => s.ServiceId == booking.ServiceId);
+        var pickupLimit = await slots.Where(s => s.StartsAtUtc == booking.StartAtUtc)
+            .Select(s => (int?)s.Quantity).SingleOrDefaultAsync(token);
+        var currentLimit = await slots.Where(s => s.StartsAtUtc <= now).OrderByDescending(s => s.StartsAtUtc)
+            .Select(s => s.Quantity).FirstOrDefaultAsync(token);
+        return outOnHire + booking.Quantity <= Math.Min(pickupLimit ?? currentLimit, currentLimit);
+    }
+
     public static async Task<ServiceCapacityResult> CheckAsync(IApplicationDbContext db,
         IServiceProviderRequestLock locks, CommercialService service, DateTimeOffset startsAt, DateTimeOffset? endsAt,
         int quantity, CancellationToken token, long? excludeBookingId = null, bool requireSlots = true)
@@ -72,7 +96,15 @@ public static class ServiceCapacity
 
         var until = ServiceBooking.OccupiedUntil(startsAt, endsAt, service.ServiceCategory);
         var slots = await SlotsAsync(db, service.Id, startsAt, until, token);
-        if (requireSlots && days.Any(day => !slots.Any(slot => slot.At == day && slot.Quantity > 0)))
+        // An extension need not republish an existing pickup, but newly occupied rental days must be open.
+        var requiredDays = requireSlots ? days : Array.Empty<DateTimeOffset>();
+        if (!requireSlots && days.Length > 1 && excludeBookingId is long id)
+        {
+            var oldEnd = await db.ServiceBookings.AsNoTracking().Where(b => b.Id == id && b.ServiceId == service.Id)
+                .Select(b => b.EndAtUtc).SingleOrDefaultAsync(token);
+            requiredDays = days.Where(day => oldEnd == null || day >= oldEnd).ToArray();
+        }
+        if (requiredDays.Any(day => !slots.Any(slot => slot.At == day && slot.Quantity > 0)))
             return ServiceCapacityResult.NoSlot;
         if (slots.Count == 0) return ServiceCapacityResult.NoSlot;
         var held = await HeldAsync(db, service, startsAt, until, excludeBookingId, token);

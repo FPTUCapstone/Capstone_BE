@@ -83,6 +83,11 @@ public sealed class ServiceOperationsHandler(IApplicationDbContext db, ICurrentU
         if (b is null) return Result.Failure<UseView[]>(ProviderRequestErrors.NotFound, "Không tìm thấy đơn.");
         if (Convert.ToBase64String(b.RowVersion) != change.Version) return Conflict();
         var now = clock.UtcNow;
+        if (role == UserRole.ServiceProvider && change.Action == "start"
+            && b.Service.ServiceCategory == CommercialService.CategoryVehicle
+            && !await ServiceCapacity.CanHandOverAsync(db, locks, b, now, ct))
+            return Result.Failure<UseView[]>(ProviderRequestErrors.InvalidState,
+                "Chưa đủ xe đã trả để bàn giao. Kiểm tra biên bản của lượt thuê trước rồi thử lại.");
         // Seating before the reserved time only when the table is free from now on (other parties may still sit there).
         if (change.Action == "seat" && now < b.StartAtUtc
             && await ServiceCapacity.CheckAsync(db, locks, b.Service, now, b.EndAtUtc, b.Quantity, ct, b.Id,

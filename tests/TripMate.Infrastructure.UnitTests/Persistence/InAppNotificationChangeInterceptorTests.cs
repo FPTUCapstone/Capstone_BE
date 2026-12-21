@@ -12,6 +12,33 @@ namespace TripMate.Infrastructure.UnitTests.Persistence;
 public sealed class InAppNotificationChangeInterceptorTests
 {
     [Fact]
+    public async Task Service_push_is_enqueued_once_after_insert_and_not_when_the_notice_is_read()
+    {
+        var ids = new List<long>();
+        await using var db = CreateContext(new InAppNotificationChangeInterceptor(new RecordingNotifier(), ids.Add));
+        var notice = new Notification
+        {
+            UserId = 42,
+            Channel = NotificationChannel.InApp,
+            Type = "ServiceBooking",
+            Title = "Updated",
+            Body = "Private",
+            RelatedEntityType = "ServiceBooking",
+            RelatedEntityId = 19,
+            Status = NotificationStatus.Pending,
+            CreatedAtUtc = DateTimeOffset.UtcNow,
+        };
+        db.Notifications.Add(notice);
+        ids.Should().BeEmpty();
+        await db.SaveChangesAsync();
+        notice.Status = NotificationStatus.Read;
+        await db.SaveChangesAsync();
+        db.Notifications.Remove(notice);
+        await db.SaveChangesAsync();
+        ids.Should().Equal(notice.Id);
+    }
+
+    [Fact]
     public async Task SaveChangesAsync_NotifiesDistinctUsersOnlyForInAppNotifications()
     {
         var notifier = new RecordingNotifier();
@@ -152,6 +179,25 @@ public sealed class InAppNotificationChangeInterceptorTests
         // Committing the active transaction notifies only its distinct recipients.
         await interceptor.FlushTransactionForTestingAsync(db, committedTx);
         notifier.NotifiedUserIds.Should().BeEquivalentTo([33L, 44L]);
+    }
+
+    [Fact]
+    public async Task TransactionStaging_EnqueuesServicePushesOnlyOnMatchingCommit()
+    {
+        var ids = new List<long>();
+        var interceptor = new InAppNotificationChangeInterceptor(new RecordingNotifier(), ids.Add);
+        await using var db = CreateContext(interceptor);
+
+        var rolledBackTx = Guid.NewGuid();
+        interceptor.StageForTransactionForTesting(db, rolledBackTx, [11L], [501L]);
+        interceptor.ClearTransactionForTesting(db, rolledBackTx);
+        await interceptor.FlushTransactionForTestingAsync(db, rolledBackTx);
+        ids.Should().BeEmpty();
+
+        var committedTx = Guid.NewGuid();
+        interceptor.StageForTransactionForTesting(db, committedTx, [11L], [502L, 502L, 503L]);
+        await interceptor.FlushTransactionForTestingAsync(db, committedTx);
+        ids.Should().BeEquivalentTo([502L, 503L]);
     }
 
     [Fact]

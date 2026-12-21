@@ -192,6 +192,56 @@ public sealed class ServiceCapacityAndChangesTests
         stored.TotalPrice.Should().Be(600_000);
     }
 
+    private static decimal ToCollect(ServiceBooking booking) => booking.ReadUse()!.Balance + booking.ReadUse()!.Security;
+
+    [Theory]
+    [InlineData(1, true, false, false)]
+    [InlineData(1, false, false, false)]
+    [InlineData(2, true, false, true)]
+    [InlineData(1, true, true, true)]
+    public async Task Vehicle_handover_counts_unreturned_units_even_after_planned_end(
+        int available, bool received, bool returned, bool canStart)
+    {
+        var f = await SeedAsync(CommercialService.CategoryVehicle, null, (Five, available), (Six, available));
+        var first = await HoldAsync(f, Five, Six, 1);
+        var next = await HoldAsync(f, Six, Seven, 1);
+        first.ApplyUse("provider", f.Provider.Id, Five, "start", "Biên bản giao xe", ToCollect(first)).Should().BeTrue();
+        if (received)
+            first.ApplyUse("traveler", f.Traveler.Id, Five, "receive", null, 0).Should().BeTrue();
+        if (returned)
+            first.ApplyUse("provider", f.Provider.Id, Six, "finish", "Xe đã về", 0).Should().BeTrue();
+        await f.Db.SaveChangesAsync();
+        var handler = new ServiceOperationsHandler(f.Db,
+            new FakeCurrentUserService { UserId = f.Provider.Id, Role = nameof(UserRole.ServiceProvider) },
+            new FakeDateTimeProvider { UtcNow = Six.AddMinutes(1) }, f.Locks);
+        var result = await handler.Handle(new ServiceOperations("provider", next.Id,
+            new UseChange(Convert.ToBase64String(next.RowVersion), "start", "Giao xe kế tiếp", ToCollect(next))), CancellationToken.None);
+        result.IsSuccess.Should().Be(canStart);
+        if (!canStart) result.ErrorCode.Should().Be(ProviderRequestErrors.InvalidState);
+        var stored = await f.Db.ServiceBookings.AsNoTracking().SingleAsync(b => b.Id == next.Id);
+        stored.ReadUse()!.Stage.Should().Be(canStart ? "Receipt" : "Ready");
+        Mock.Get(f.Locks).Verify(l => l.AcquireAvailabilityAsync(f.Service.Id, ServiceCapacity.ServiceWideLockInstant,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Active_daily_rental_requires_a_published_slot_for_each_extra_day()
+    {
+        var f = await SeedAsync(CommercialService.CategoryVehicle, null, (Five, 1));
+        f.Db.Entry(f.Service).Property(s => s.PriceUnit).CurrentValue = CommercialService.PriceUnitPerDay;
+        var booking = await HoldAsync(f, Five, Five.AddDays(1), 1);
+        booking.ApplyUse("provider", f.Provider.Id, Five, "start", "Giao xe", ToCollect(booking)).Should().BeTrue();
+        booking.ApplyUse("traveler", f.Traveler.Id, Five, "receive", null, 0).Should().BeTrue();
+        await f.Db.SaveChangesAsync();
+        var handler = Changes(f, "traveler", Six);
+        var proposal = new ServiceChanges("traveler", booking.Id,
+            new ChangeProposal(Convert.ToBase64String(booking.RowVersion), Five, Five.AddDays(2), 1));
+        (await handler.Handle(proposal, CancellationToken.None)).ErrorCode.Should().Be(ServiceChangesHandler.NoCapacity);
+        f.Db.ServiceAvailability.Add(new ServiceAvailability(f.Service.Id, Five.AddDays(1), 1));
+        await f.Db.SaveChangesAsync();
+        (await handler.Handle(proposal, CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Vehicle_extension_into_the_next_rental_is_refused_and_a_free_extension_applies()
     {

@@ -166,6 +166,7 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
             ProviderRequestErrors.Forbidden => StatusCodes.Status403Forbidden,
             ProviderRequestErrors.NotFound => StatusCodes.Status404NotFound,
             ProviderRequestErrors.InvalidState or ProviderRequestErrors.VersionConflict
+                or ServiceChangesHandler.NoCapacity
                 or CommercialServiceBookingHandler.SlotUnavailable
                 or CommercialServiceBookingHandler.QuantityUnavailable
                 or CommercialServiceBookingHandler.ServiceUnavailable

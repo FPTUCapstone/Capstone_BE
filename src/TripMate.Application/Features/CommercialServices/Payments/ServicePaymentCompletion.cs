@@ -86,7 +86,7 @@ public sealed class ServicePaymentCompletion(
             var booking = await db.ServiceBookings.Include(item => item.Service)
                 .SingleAsync(item => item.Id == serviceBookingId, token);
             var before = new { booking.Status, booking.PaymentStatus, booking.AmountPaid, booking.RefundAmount };
-            var capacityFree = await CapacityFreeForReinstatementAsync(booking, payment.PaidAtUtc, token);
+            var capacityFree = await CapacityFreeForReinstatementAsync(booking, payment.PaidAtUtc, now, token);
             var outcome = booking.ApplyVerifiedPayment(attempt.AmountVnd, payment.PaidAtUtc, capacityFree, now);
 
             db.AuditLogs.Add(AuditLog.CreateRecordedOutcome(null, AuditAction, ProviderRequestEvents.EntityType, booking.Id,
@@ -113,10 +113,11 @@ public sealed class ServicePaymentCompletion(
     /// day it occupies still has room. Days are locked in ascending order, as in accept (B7). Hotels have no slots (P8).
     /// </summary>
     private async Task<bool> CapacityFreeForReinstatementAsync(ServiceBooking booking, DateTimeOffset paidAtUtc,
-        CancellationToken token)
+        DateTimeOffset nowUtc, CancellationToken token)
     {
         if (booking.Status != ServiceBooking.PaymentExpired || booking.PaymentStatus != ServiceBooking.PaymentStatusUnpaid
-            || booking.PaymentDeadlineUtc is not DateTimeOffset deadline || paidAtUtc > deadline)
+            || booking.PaymentDeadlineUtc is not DateTimeOffset deadline || paidAtUtc > deadline
+            || booking.HasServiceWindowEnded(nowUtc))
             return false;
         return await ServiceCapacity.CheckAnyAsync(db, locks, booking.Service, booking.StartAtUtc, booking.EndAtUtc,
             booking.Quantity, token) == ServiceCapacityResult.Fits;
