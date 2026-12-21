@@ -163,6 +163,35 @@ public sealed class DailyPayoutAmountCalculatorTests
     }
 
     [Fact]
+    public void Calculate_Final_WithEightPercentCommission_PaysTwentyTwoPercentSoTotalMatchesNinetyTwoPercent()
+    {
+        var advance = new DailySettlementInput(1, PayoutSettlementKind.Advance, PaidAmount: 5_300_000m, RefundAmount: 0m, CommissionRatePercent: 8m);
+        var final = new DailySettlementInput(1, PayoutSettlementKind.Final, PaidAmount: 5_300_000m, RefundAmount: 0m, CommissionRatePercent: 8m);
+
+        var batch = DailyPayoutAmountCalculator.Calculate([advance, final], 0m);
+
+        batch.Settlements[0].PayoutAmount.Should().Be(3_710_000m); // 70%
+        batch.Settlements[1].PayoutAmount.Should().Be(1_166_000m); // 22% (100% - 70% - 8%)
+        (batch.Settlements[0].PayoutAmount + batch.Settlements[1].PayoutAmount).Should().Be(4_876_000m); // 92%
+    }
+
+    [Fact]
+    public void Calculate_Cancellation_WithEightPercentCommission_SplitsNinetyTwoEight()
+    {
+        var input = new DailySettlementInput(1, PayoutSettlementKind.Cancellation,
+            PaidAmount: 100_000m, RefundAmount: 50_000m, CommissionRatePercent: 8m);
+
+        var batch = DailyPayoutAmountCalculator.Calculate([input], 0m);
+
+        var result = batch.Settlements.Should().ContainSingle().Subject;
+        result.GrossAmount.Should().Be(50_000m);
+        result.CommissionRate.Should().Be(8m);
+        result.CommissionAmount.Should().Be(4_000m);
+        result.NetAmount.Should().Be(46_000m);
+        result.PayoutAmount.Should().Be(46_000m);
+    }
+
+    [Fact]
     public void Calculate_UnknownKind_Throws()
     {
         var input = new DailySettlementInput(1, "Main", 1_000_000m, 0m, 10m);
