@@ -18,9 +18,9 @@ public class AdminTourOperatorApplicationsController(ISender sender) : ApiContro
     [HttpGet]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> GetList(CancellationToken cancellationToken, [FromQuery] int page = 1,
-        [FromQuery] string? status = null, [FromQuery] string? search = null)
+        [FromQuery] string? status = null, [FromQuery] string? search = null, [FromQuery] int pageSize = 50)
     {
-        var result = await Sender.Send(new GetOperatorApplicationListQuery(page, status, search), cancellationToken);
+        var result = await Sender.Send(new GetOperatorApplicationListQuery(page, status, search, pageSize), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
 

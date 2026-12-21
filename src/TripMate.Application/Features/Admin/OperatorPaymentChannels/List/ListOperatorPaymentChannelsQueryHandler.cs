@@ -30,12 +30,18 @@ public sealed class ListOperatorPaymentChannelsQueryHandler(
             query = query.Where(c => c.Status == request.StatusFilter);
 
         var total = await query.CountAsync(cancellationToken);
-        var pageSize = Math.Clamp(request.PageSize, 1, 100);
-        var page = Math.Max(1, request.Page);
+        var pageSize = PaginationPolicy.ClampPageSize(request.PageSize);
+        var page = PaginationPolicy.NormalizePage(request.Page);
+
+        if (!PaginationPolicy.TryComputeOffset(page, pageSize, out var offset) || offset >= total)
+        {
+            return Result.Success(new AdminChannelListDto([], total, page, pageSize));
+        }
 
         var rows = await query
             .OrderByDescending(c => c.UpdatedAtUtc)
-            .Skip((page - 1) * pageSize)
+            .ThenByDescending(c => c.Id)
+            .Skip(offset)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 

@@ -108,8 +108,10 @@ public sealed class ListDirectCommissionStatementsQueryHandler(IApplicationDbCon
             query = query.Where(s => s.Status == DirectCommissionStatement.StatusIssued && (s.CommissionAmountVnd == 0 || s.DueDate >= today));
         else if (request.Status is not null) query = query.Where(s => s.Status == request.Status);
         int count = await query.CountAsync(ct);
+        if (!PaginationPolicy.TryComputeOffset(request.PageNumber, request.PageSize, out var offset) || offset >= count)
+            return Result.Success(new DirectCommissionStatementPage([], count, request.PageNumber, request.PageSize));
         var rows = await query.OrderByDescending(s => s.Period).ThenByDescending(s => s.Id)
-            .Skip((request.PageNumber - 1) * request.PageSize).Take(request.PageSize).ToListAsync(ct);
+            .Skip(offset).Take(request.PageSize).ToListAsync(ct);
         var dto = await DirectCommissionAccess.MapAsync(db, rows, now, options, ct, includeOperatorNames: request.AdminView);
         return Result.Success(new DirectCommissionStatementPage(dto, count, request.PageNumber, request.PageSize));
     }

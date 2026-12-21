@@ -27,6 +27,7 @@ public sealed class ListOperatorCouponsQueryHandler(IApplicationDbContext dbCont
             .Include(voucher => voucher.ApplicableTours)
             .Where(voucher => voucher.OwnerOperatorUserId == operatorId)
             .OrderByDescending(voucher => voucher.UpdatedAtUtc)
+            .ThenByDescending(voucher => voucher.Id)
             .ToListAsync(cancellationToken);
         return Result.Success<IReadOnlyList<OperatorCouponResponse>>(
             coupons.Select(OperatorCouponResponse.From).ToArray());

@@ -25,24 +25,25 @@ public sealed class GetRevenueExportHistoryQueryHandler(
                 RevenueExportErrorCodes.AccessRequired, "An active approved Tour Operator account is required.");
         }
 
-        int page = Math.Max(1, request.Page), pageSize = Math.Clamp(request.PageSize, 1, 100);
+        int page = PaginationPolicy.NormalizePage(request.Page);
+        int pageSize = PaginationPolicy.ClampPageSize(request.PageSize);
         var now = clock.UtcNow;
 
         var query = db.RevenueExports.AsNoTracking()
             .Where(x => x.OperatorUserId == operatorId)
-            .OrderByDescending(x => x.RequestedAtUtc);
+            .OrderByDescending(x => x.RequestedAtUtc)
+            .ThenByDescending(x => x.Id);
 
         var totalCount = await query.CountAsync(ct);
-        long offset = ((long)page - 1) * pageSize;
-        var pageRows = offset > int.MaxValue
+        var pageRows = !PaginationPolicy.TryComputeOffset(page, pageSize, out var offset) || offset >= totalCount
             ? []
-            : await query.Skip((int)offset).Take(pageSize).ToListAsync(ct);
+            : await query.Skip(offset).Take(pageSize).ToListAsync(ct);
 
         var items = pageRows.Select(x => ToDto(x, now, storage)).ToList();
 
         return Result.Success(new RevenueExportHistoryResponse(
             items, totalCount, page, pageSize,
-            totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)pageSize)));
+            PaginationPolicy.ComputeTotalPages(totalCount, pageSize)));
     }
 
     private static RevenueExportResponseDto ToDto(RevenueExport export, DateTimeOffset now, IRevenueExportStorage storage)

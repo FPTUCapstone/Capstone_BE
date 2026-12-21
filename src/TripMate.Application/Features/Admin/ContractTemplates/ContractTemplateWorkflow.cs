@@ -78,10 +78,13 @@ public sealed class ContractTemplateWorkflow(IApplicationDbContext db, ICurrentU
         var query = db.OperatorContractTemplates.AsNoTracking();
         if (status is not null) query = query.Where(x => x.Status == Enum.Parse<ContractTemplateStatus>(status));
         var count = await query.CountAsync(ct);
+        var totalPages = PaginationPolicy.ComputeTotalPages(count, pageSize);
+        if (!PaginationPolicy.TryComputeOffset(page, pageSize, out var offset) || offset >= count)
+            return Result.Success(new ContractTemplatePage([], page, pageSize, count, totalPages));
         var templates = await query.OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+            .Skip(offset).Take(pageSize).ToListAsync(ct);
         var head = await Head(ct);
-        return Result.Success(new ContractTemplatePage(templates.Select(x => Dto(x, head)).ToArray(), page, pageSize, count, (count + pageSize - 1) / pageSize));
+        return Result.Success(new ContractTemplatePage(templates.Select(x => Dto(x, head)).ToArray(), page, pageSize, count, totalPages));
     }
 
     public async Task<Result<ContractTemplateDto>> CreateAsync(string title, ContractTemplateUpload upload, CancellationToken ct)

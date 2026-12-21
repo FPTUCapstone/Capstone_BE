@@ -44,6 +44,9 @@
     <None Include="..\..\database\migrations\20261129_add_tour_transport_modes.sql"
           Link="Database\migrations\20261129_add_tour_transport_modes.sql"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\migrations\20261221_add_pagination_composite_indexes.sql"
+          Link="Database\migrations\20261221_add_pagination_composite_indexes.sql"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -48,17 +48,20 @@ public sealed class ServiceOperationsHandler(IApplicationDbContext db, ICurrentU
                 return Conflict();
             }
         }
-        var rows = await Query(role, actor, request).ToListAsync(token);
+        if (request.Id is null && !PaginationPolicy.TryComputeOffset(request.Page, PageSize, out _))
+            return Result.Success(Array.Empty<UseView>());
+        var rows = await Query(role, actor, request, asNoTracking: true).ToListAsync(token);
         if (request.Id != null && rows.Count == 0)
             return Result.Failure<UseView[]>(ProviderRequestErrors.NotFound, "Không tìm thấy đơn.");
         var now = clock.UtcNow;
         return Result.Success(rows.Select(b => View(b, request.Role, now)).ToArray());
     }
 
-    private IQueryable<ServiceBooking> Query(UserRole role, long actor, ServiceOperations request)
+    private IQueryable<ServiceBooking> Query(UserRole role, long actor, ServiceOperations request, bool asNoTracking = false)
     {
         // A no-show stays reachable so the traveler can contest it and Staff can review it.
-        var query = db.ServiceBookings.Include(b => b.Service).Where(b => b.Status == ServiceBooking.Confirmed
+        var source = asNoTracking ? db.ServiceBookings.AsNoTracking() : db.ServiceBookings;
+        var query = source.Include(b => b.Service).Where(b => b.Status == ServiceBooking.Confirmed
             || b.Status == ServiceBooking.Completed || (b.Status == ServiceBooking.NoShow && b.FulfilmentJson != null));
         if (role == UserRole.Traveler) query = query.Where(b => b.TravelerUserId == actor);
         if (role == UserRole.ServiceProvider) query = query.Where(b => b.RespondedByUserId == actor);
@@ -66,7 +69,8 @@ public sealed class ServiceOperationsHandler(IApplicationDbContext db, ICurrentU
         if (request.Id != null) return query.Where(b => b.Id == request.Id);
         var search = request.Search?.Trim().ToUpperInvariant().Replace("SR-", "");
         if (long.TryParse(search, out var code)) query = query.Where(b => b.Id == code);
-        return query.OrderBy(b => b.Id).Skip((request.Page - 1) * PageSize).Take(PageSize);
+        PaginationPolicy.TryComputeOffset(request.Page, PageSize, out var offset);
+        return query.OrderBy(b => b.Id).Skip(offset).Take(PageSize);
     }
 
     private async Task<Result<UseView[]>> MutateAsync(ServiceOperations request, UserRole role, long actor, long id,
