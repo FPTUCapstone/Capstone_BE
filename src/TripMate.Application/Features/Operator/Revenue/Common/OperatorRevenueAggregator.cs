@@ -207,7 +207,9 @@ public sealed class OperatorRevenueAggregator(IApplicationDbContext db)
 
         var allTourDetails = canonical.GroupBy(x => new { x.TourId, x.Title }).Select(g =>
         {
-            var refundedForTour = g.Sum(x => refundsByBooking.GetValueOrDefault(x.BookingId, 0m));
+            var refundedForTour = g.Sum(x =>
+                refundsByBooking.GetValueOrDefault(x.BookingId, 0m)
+                + directRefundByBooking.GetValueOrDefault(x.BookingId, 0m));
             var gross = g.Sum(x => x.TotalAmount + x.DiscountAmount);
             var commission = g.Sum(x => CommissionFor(x.BookingId, x.Amount, x.Rate, x.BookingStatus));
             var net = g.Sum(x => NetAmountFor(x.BookingId, x.Amount, x.Rate, x.BookingStatus));
@@ -216,7 +218,9 @@ public sealed class OperatorRevenueAggregator(IApplicationDbContext db)
 
         var chartData = canonical.GroupBy(x => PeriodKey(x.PaidAt, granularity, zone)).OrderBy(g => g.Key).Select(g =>
         {
-            var refundedInPeriod = g.Sum(x => refundsByBooking.GetValueOrDefault(x.BookingId, 0m));
+            var refundedInPeriod = g.Sum(x =>
+                refundsByBooking.GetValueOrDefault(x.BookingId, 0m)
+                + directRefundByBooking.GetValueOrDefault(x.BookingId, 0m));
             var gross = g.Sum(x => x.TotalAmount + x.DiscountAmount);
             var commission = g.Sum(x => CommissionFor(x.BookingId, x.Amount, x.Rate, x.BookingStatus));
             var net = g.Sum(x => NetAmountFor(x.BookingId, x.Amount, x.Rate, x.BookingStatus));

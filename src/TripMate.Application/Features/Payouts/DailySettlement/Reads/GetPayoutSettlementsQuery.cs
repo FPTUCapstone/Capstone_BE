@@ -32,7 +32,8 @@ public sealed record PayoutSettlementListItemDto(
     string Kind,
     decimal PayoutAmount,
     string Status,
-    string? TransferReference);
+    string? TransferReference,
+    string? BookingCode = null);
 
 public sealed record PayoutSettlementsResponseDto(
     int PageNumber, int PageSize, int TotalCount, IReadOnlyList<PayoutSettlementListItemDto> Items);
@@ -97,6 +98,15 @@ public sealed class GetPayoutSettlementsQueryHandler(
         var items = offset > int.MaxValue
             ? []
             : combined.Skip((int)offset).Take(pageSize).ToList();
+
+        if (items.Count > 0)
+        {
+            var bookingIds = items.Select(x => x.BookingId).Distinct().ToList();
+            var bookingCodes = await dbContext.Bookings.AsNoTracking()
+                .Where(b => bookingIds.Contains(b.Id))
+                .ToDictionaryAsync(b => b.Id, b => b.BookingCode, cancellationToken);
+            items = items.Select(item => item with { BookingCode = bookingCodes.GetValueOrDefault(item.BookingId) }).ToList();
+        }
 
         return Result.Success(new PayoutSettlementsResponseDto(pageNumber, pageSize, totalCount, items));
     }

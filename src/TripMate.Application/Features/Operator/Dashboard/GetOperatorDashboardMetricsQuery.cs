@@ -13,4 +13,16 @@ public sealed record OperatorDashboardMetricsResponse(
     int ActiveCouponCount,
     DateTimeOffset AsOfUtc,
     DateOnly MonthStart,
-    DateOnly MonthEndExclusive);
+    DateOnly MonthEndExclusive,
+    int UpcomingDepartureCount,
+    IReadOnlyList<OperatorUpcomingDepartureSummary> NextDepartures,
+    int UnscheduledTourCount,
+    int PendingPaymentCount,
+    decimal PendingPayoutAmount,
+    int RefundsDueSoonCount);
+
+public sealed record OperatorUpcomingDepartureSummary(
+    long TourId,
+    long ScheduleId,
+    string Title,
+    DateTimeOffset StartAtUtc);
