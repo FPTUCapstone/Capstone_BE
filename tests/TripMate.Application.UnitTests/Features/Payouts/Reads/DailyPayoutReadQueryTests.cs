@@ -88,6 +88,24 @@ public sealed class DailyPayoutReadQueryTests
     }
 
     [Fact]
+    public async Task GetOperatorPayoutSettlementHistory_PopulatesBookingCodeWhenBookingExists()
+    {
+        await using var db = TestDbContext.Create();
+        await DailyPayoutTestFixture.SeedOperatorAsync(db, 7);
+        await DailyPayoutTestFixture.SeedTourScheduleAsync(db, tourId: 10, scheduleId: 10, operatorId: 7, endAtUtc: DateTimeOffset.UtcNow.AddDays(1));
+        var booking = await DailyPayoutTestFixture.SeedConfirmedBookingAsync(db, bookingId: 55, scheduleId: 10, totalAmount: 1_000_000m, succeededAtUtc: DateTimeOffset.UtcNow.AddDays(-2));
+        await SeedSettledBatchAsync(db, operatorId: 7, bookingId: 55);
+        var operatorUser = new FakeCurrentUserService { UserId = 7, Role = nameof(UserRole.TourOperator) };
+        var handler = new GetOperatorPayoutSettlementHistoryQueryHandler(db, operatorUser);
+
+        var result = await handler.Handle(new GetOperatorPayoutSettlementHistoryQuery(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var item = result.Value.Items.Should().ContainSingle(i => i.BookingId == 55).Subject;
+        item.BookingCode.Should().Be(booking.BookingCode);
+    }
+
+    [Fact]
     public async Task GetFailedPayoutBatchDetail_AsAdministrator_ReturnsAttemptHistory()
     {
         await using var db = TestDbContext.Create();

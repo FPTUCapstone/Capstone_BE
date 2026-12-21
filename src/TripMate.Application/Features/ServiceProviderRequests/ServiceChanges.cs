@@ -14,13 +14,13 @@ namespace TripMate.Application.Features.ServiceProviderRequests;
 
 /// <summary>A new time, end, party/room/vehicle count or service. Only a provider may set its own price.</summary>
 public sealed record ChangeProposal(string Version, DateTimeOffset StartsAt, DateTimeOffset? EndsAt, int Quantity,
-    long? ServiceId = null, decimal? Amount = null, string? Note = null);
+    long? ServiceId = null, decimal? Amount = null, string? Note = null, int? Guests = null, string? ExpectedTerms = null);
 public sealed record ChangeDecision(string Version, string Decision, string? Reason = null);
-public sealed record ChangeOption(long Id, string Name, decimal PriceAmount, string PriceUnit);
+public sealed record ChangeOption(long Id, string Name, decimal PriceAmount, string PriceUnit, ReturnTerms? Terms = null);
 public sealed record ChangeItemView(ServiceChange Change, string[] Actions);
 public sealed record ChangesView(long Id, string Version, string Category, DateTimeOffset StartsAt, DateTimeOffset? EndsAt,
     int Quantity, long ServiceId, string ServiceName, decimal TotalPrice, decimal NetPrepaid, string? Mode,
-    ChangeItemView[] Changes, ChangeOption[] Options);
+    ChangeItemView[] Changes, ChangeOption[] Options, int? Guests = null);
 public sealed record ServiceChanges(string Role, long Id, ChangeProposal? Proposal = null, int? ChangeId = null,
     ChangeDecision? Decision = null) : IRequest<Result<ChangesView>>;
 
@@ -81,6 +81,9 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
             ? await Alternatives(booking.Service).SingleOrDefaultAsync(service => service.Id == other, ct)
             : booking.Service;
         if (target is null) return Failure(ProviderRequestErrors.InvalidInput, "Dịch vụ thay thế không hợp lệ.");
+        var terms = LateFeePolicy.For(target);
+        if (target.Id != booking.ServiceId && !terms.Matches(proposal.ExpectedTerms, target.ServiceCategory == CommercialService.CategoryHotel))
+            return Failure(ProviderRequestErrors.InvalidState, "Điều kiện dịch vụ đã thay đổi. Vui lòng tải lại trước khi đề xuất.");
         // A service in use can only be extended: its start, count and service are the booking's own, whatever is sent.
         var extending = booking.ChangeMode(now) == "extend";
         var start = extending ? booking.StartAtUtc : proposal.StartsAt.ToUniversalTime();
@@ -104,7 +107,7 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
         if (await ServiceCapacity.CheckAnyAsync(db, locks, target, start, end, quantity, ct, booking.Id, !extending)
             != ServiceCapacityResult.Fits)
             return Failure(NoCapacity, "Thời gian hoặc số lượng mới không còn đủ chỗ. Đơn hiện tại được giữ nguyên.");
-        if (booking.ProposeChange(role, now, start, end, quantity, target.Id, target.Name, amount, proposal.Note) is string reason)
+        if (booking.ProposeChange(role, now, start, end, quantity, target.Id, target.Name, amount, proposal.Note, proposal.Guests, terms) is string reason)
             return Failure(ProviderRequestErrors.InvalidState, reason);
         var change = booking.ChangesAt(now)[^1];
         Audit(actor, "ServiceChangeProposed", booking, change, now);
@@ -148,14 +151,18 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
     private async Task<ChangesView> ViewAsync(ServiceBooking booking, string role, CancellationToken ct)
     {
         var now = clock.UtcNow;
-        var options = await Alternatives(booking.Service).AsNoTracking().OrderBy(service => service.Name)
-            .Select(service => new ChangeOption(service.Id, service.Name, service.PriceAmount, service.PriceUnit)).ToArrayAsync(ct);
+        var services = await Alternatives(booking.Service).AsNoTracking().OrderBy(service => service.Name).ToArrayAsync(ct);
+        var use = booking.ReadUse();
+        var options = services.Select(service => new ChangeOption(service.Id, service.Name, service.PriceAmount, service.PriceUnit,
+            service.Id == booking.ServiceId && use != null
+                ? new ReturnTerms(use.Security / booking.Quantity, use.LatePolicy)
+                : LateFeePolicy.For(service))).ToArray();
         var changes = booking.ChangesAt(now).Select(change => new ChangeItemView(change,
             change.Status != ServiceBooking.ChangePending ? []
                 : change.By == role ? ["withdraw"] : ["accept", "reject"])).ToArray();
         return new ChangesView(booking.Id, Convert.ToBase64String(booking.RowVersion), booking.Service.ServiceCategory,
             booking.StartAtUtc, booking.EndAtUtc, booking.Quantity, booking.ServiceId, booking.Service.Name, booking.TotalPrice,
-            booking.NetPrepaid, booking.ChangeMode(now), changes, options);
+            booking.NetPrepaid, booking.ChangeMode(now), changes, options, use?.Guests);
     }
 
     /// <summary>Services the booking may move to: same category, same place (POI) or same provider, open for booking.</summary>
@@ -171,6 +178,8 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
     internal static decimal PriceFor(ServiceBooking booking, CommercialService target, DateTimeOffset start, DateTimeOffset? end,
         int quantity)
     {
+        if (target.Id == booking.ServiceId && start == booking.StartAtUtc && end == booking.EndAtUtc && quantity == booking.Quantity)
+            return booking.TotalPrice;
         var units = CommercialServiceBookingHandler.CalculateBillingUnits(target, start, end);
         if (target.Id != booking.ServiceId)
             return decimal.Floor(target.PriceAmount * quantity * units);
@@ -192,6 +201,7 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
         var parts = new List<string>();
         if (change.Start != change.OldStart) parts.Add($"bắt đầu {ProviderRequestEvents.VietnamTime(change.Start)}");
         if (change.End != change.OldEnd && change.End is DateTimeOffset end) parts.Add($"kết thúc {ProviderRequestEvents.VietnamTime(end)}");
+        if (change.Guests != null && change.Guests != change.OldGuests) parts.Add($"số khách {change.OldGuests} → {change.Guests}");
         if (change.Quantity != change.OldQuantity) parts.Add($"số lượng {change.OldQuantity} → {change.Quantity}");
         if (change.ServiceId != change.OldServiceId) parts.Add($"đổi sang {change.ServiceName}");
         parts.Add($"giá {ProviderRequestEvents.Vnd(change.OldAmount)} → {ProviderRequestEvents.Vnd(change.Amount)} VND");

@@ -106,6 +106,27 @@ public static class PoiCategoryNames
         "Thuê phương tiện",
     ];
 
+    /// <summary>
+    /// Places that are not sightseeing (universities, stations, rentals, sports grounds, hospitals, public offices),
+    /// keyed by <see cref="Fold"/>. A traveler may still choose or add one; the system never suggests one.
+    /// </summary>
+    private static readonly HashSet<string> NonSightseeingFolded =
+        new[]
+        {
+            "Giáo dục", "Education",
+            "Giao thông", "Transport", "Transportation",
+            "Thể thao", "Sports",
+            "Y tế", "Healthcare", "Medical",
+            "Dịch vụ công cộng", "Public Service", "Public Services",
+        }
+        .Concat(VehicleRentalAliases)
+        .Select(Fold)
+        .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Recognizes non-sightseeing categories in either language, ignoring case and accents.</summary>
+    public static bool IsNonSightseeing(string? categoryName) =>
+        NonSightseeingFolded.Contains(Fold(categoryName));
+
     /// <summary>Recognizes restaurant and café category aliases used by planning and cost rules.</summary>
     public static bool IsFoodAndDrink(string? categoryName) =>
         MatchesAnyAlias(categoryName, FoodAndDrinkAliases);

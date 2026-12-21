@@ -70,9 +70,15 @@ public static class DailyPayoutAmountCalculator
     public static decimal CalculateAdvanceAmount(decimal paidAmount) =>
         Math.Floor(paidAmount * AdvanceRatePercent / 100m);
 
-    /// <summary>See <see cref="CalculateAdvanceAmount"/> for the rounding rule.</summary>
-    public static decimal CalculateFinalAmount(decimal paidAmount, decimal refundAmount) =>
-        Math.Floor((paidAmount - refundAmount) * FinalRatePercent / 100m);
+    /// <summary>See <see cref="CalculateAdvanceAmount"/> for the rounding rule.
+    /// Uses the booking's applied commission rate so Advance (70%) + Final (100% - 70% - rate)
+    /// matches the operator's true net share (20% for the default 10% commission, 22% for 8%).</summary>
+    public static decimal CalculateFinalAmount(
+        decimal paidAmount, decimal refundAmount, decimal commissionRatePercent = 10m)
+    {
+        var finalRatePercent = Math.Max(0m, 100m - AdvanceRatePercent - commissionRatePercent);
+        return Math.Floor((paidAmount - refundAmount) * finalRatePercent / 100m);
+    }
 
     /// <summary>Informational only in v6 (see <see cref="DailySettlementCalculation"/>): the
     /// commission TripMate keeps, for future reporting integration. Not subtracted again from
@@ -90,7 +96,7 @@ public static class DailyPayoutAmountCalculator
 
         if (input.Kind == PayoutSettlementKind.Final)
         {
-            var amount = CalculateFinalAmount(input.PaidAmount, input.RefundAmount);
+            var amount = CalculateFinalAmount(input.PaidAmount, input.RefundAmount, input.CommissionRatePercent);
             return new(amount, input.CommissionRatePercent, 0m, amount);
         }
 
@@ -100,16 +106,20 @@ public static class DailyPayoutAmountCalculator
             throw new ArgumentOutOfRangeException(nameof(input), "Settled and returned operator amounts cannot be negative.");
 
         decimal cancellationFee = Math.Max(input.PaidAmount - input.RefundAmount, 0m);
-        decimal targetOperatorShare = Math.Floor(cancellationFee * CancellationOperatorRatePercent / 100m);
+        decimal commissionRate = input.CommissionRatePercent > 0m && input.CommissionRatePercent < 100m
+            ? input.CommissionRatePercent
+            : CancellationCommissionRatePercent;
+        decimal operatorRate = 100m - commissionRate;
+        decimal targetOperatorShare = Math.Floor(cancellationFee * operatorRate / 100m);
         decimal retainedByOperator = Math.Max(input.SettledToOperatorAmount - input.OperatorReturnShare, 0m);
         decimal additionalPayout = Math.Max(targetOperatorShare - retainedByOperator, 0m);
 
-        // With no prior transfer, this row records the whole fee and its 90/10 split. Otherwise
+        // With no prior transfer, this row records the whole fee and its operator/commission split. Otherwise
         // it records only the payout true-up; the earlier rows already represented the commission.
         if (input.SettledToOperatorAmount == 0m)
         {
             decimal commission = cancellationFee - targetOperatorShare;
-            return new(cancellationFee, CancellationCommissionRatePercent, commission, targetOperatorShare);
+            return new(cancellationFee, commissionRate, commission, targetOperatorShare);
         }
 
         return new(additionalPayout, 0m, 0m, additionalPayout);

@@ -32,6 +32,33 @@ public sealed class TravelerPreferencesHandlerTests
         catalog.Canonicalize("Trong nhà").Should().Be("Giải trí");
     }
 
+    /// <summary>Lodging-class and Michelin tags describe a POI, not a travel interest, so no chip is offered for them.</summary>
+    [Fact]
+    public async Task Interests_OmitLodgingClassAndMichelinTags()
+    {
+        await using var db = CreateDbContext();
+        db.Tags.AddRange(
+            Tag.Create("Ẩm thực"),
+            Tag.Create("Biển"),
+            Tag.Create("Khách sạn 2 sao"),
+            Tag.Create("Khách sạn 3 sao"),
+            Tag.Create("Khách sạn 4 sao"),
+            Tag.Create("Khách sạn 5 sao"),
+            Tag.Create("Căn hộ dịch vụ"),
+            Tag.Create("Farmstay / Glamping"),
+            Tag.Create("Homestay"),
+            Tag.Create("Hostel"),
+            Tag.Create("Villa"),
+            Tag.Create("Michelin"));
+        await db.SaveChangesAsync();
+
+        var catalog = await InterestOptionCatalog.LoadAsync(db, default);
+
+        catalog.Options.Select(option => option.Key).Should().Equal("beach", "culinary");
+        catalog.Canonicalize("Michelin").Should().Be("culinary");
+        catalog.Canonicalize("Khách sạn 5 sao").Should().BeNull();
+    }
+
     [Fact]
     public async Task GetOptions_ReturnsOnlyGeneralDatabaseTagsWithStableLegacyKeysAndVietnameseLabels()
     {

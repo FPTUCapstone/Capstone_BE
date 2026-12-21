@@ -70,6 +70,7 @@ public sealed class ListOperatorToursQueryHandler(
                     tour.DestinationSummary)
                 {
                     PublishedAtUtc = tour.PublishedAtUtc,
+                    RejectionReason = tour.RejectionReason,
                     UpcomingDepartureCount = tour.Schedules.Count(schedule =>
                         schedule.Status == TourScheduleStatus.Scheduled && schedule.StartAtUtc > now),
                     CompletedDepartureCount = tour.Schedules.Count(schedule =>
@@ -78,6 +79,42 @@ public sealed class ListOperatorToursQueryHandler(
                     TotalDepartureCount = tour.Schedules.Count,
                 })
                 .ToListAsync(cancellationToken);
+
+        List<long> missingDestinationTourIds = items
+            .Where(item => string.IsNullOrWhiteSpace(item.Destination))
+            .Select(item => item.Id)
+            .ToList();
+        if (missingDestinationTourIds.Count > 0)
+        {
+            var destinationRows = await dbContext.TourDestinations
+                .AsNoTracking()
+                .Where(link => missingDestinationTourIds.Contains(link.TourId))
+                .OrderBy(link => link.SequenceNo)
+                .Select(link => new { link.TourId, Name = link.Destination.Name })
+                .ToListAsync(cancellationToken);
+
+            var destinationLookup = destinationRows
+                .GroupBy(row => row.TourId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => string.Join(", ", group.Select(row => row.Name).Where(name => !string.IsNullOrWhiteSpace(name))));
+
+            items = items
+                .Select(item =>
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Destination))
+                    {
+                        return item;
+                    }
+
+                    return destinationLookup.TryGetValue(item.Id, out string? fallbackDestination)
+                        && !string.IsNullOrWhiteSpace(fallbackDestination)
+                        ? item with { Destination = fallbackDestination }
+                        : item;
+                })
+                .ToList();
+        }
+
         return Result.Success(new OperatorTourListResponse(items, page, pageSize, totalCount));
     }
 

@@ -29,6 +29,8 @@ public sealed record OperatorTourListItemDto(
     public int TotalDepartureCount { get; init; }
 
     public DateTimeOffset? PublishedAtUtc { get; init; }
+
+    public string? RejectionReason { get; init; }
 }
 
 public sealed record OperatorTourListResponse(

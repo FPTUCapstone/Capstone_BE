@@ -1,16 +1,23 @@
+using System.Data.Common;
 using System.Globalization;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.PointsOfInterest.Explore;
 
-internal sealed record DiscoveryMatch(string Reason, bool StyleMatch, decimal Score);
+/// <param name="RecentlyVisited">
+/// The traveler marked the place as already visited within the cooldown: it stays a match but comes after the
+/// other matches.
+/// </param>
+internal sealed record DiscoveryMatch(string Reason, bool StyleMatch, decimal Score, bool RecentlyVisited = false);
 
 internal sealed record DiscoveryPromotion(bool HasPreferences, IReadOnlyDictionary<long, DiscoveryMatch> Matches)
 {
@@ -21,7 +28,9 @@ internal sealed class DiscoveryRanker(
     IApplicationDbContext db,
     PersonalBehaviorFeatureAggregator behavior,
     PersonalizationRankingOptions options,
-    IMemoryCache cache)
+    IMemoryCache cache,
+    IDateTimeProvider clock,
+    ILogger? logger = null)
 {
     internal async Task<DiscoveryPromotion> RankFromCandidatesAsync(
         IReadOnlyList<CachedPoiEntry> candidates, long travelerId, string? style,
@@ -29,7 +38,7 @@ internal sealed class DiscoveryRanker(
     {
         var cacheable = !string.IsNullOrWhiteSpace(filters.City) && string.IsNullOrWhiteSpace(filters.Search)
             && !filters.CategoryId.HasValue && !filters.OpenNow && !filters.MaxDistanceKm.HasValue;
-        var key = ("PoiDiscoveryPromotion.v2", travelerId, filters.City?.Trim(), style);
+        var key = ("PoiDiscoveryPromotion.v3", travelerId, filters.City?.Trim(), style);
         if (cacheable && cache.TryGetValue<DiscoveryPromotion>(key, out var cached) && cached is not null)
         {
             return cached;
@@ -64,11 +73,70 @@ internal sealed class DiscoveryRanker(
         }).Where(p => p.Reason != null)
           .OrderByDescending(p => p.Style).ThenByDescending(p => p.Score).ThenBy(p => p.Id)
           .ToArray();
+        var matchedIds = ranked.Select(p => p.Id).ToHashSet();
+        var dismissed = await DismissedAsync(travelerId, matchedIds, ct);
+        var recentlyVisited = await RecentlyVisitedAsync(travelerId, matchedIds, ct);
         var promotion = new DiscoveryPromotion(
             hasPreferences,
-            ranked.ToDictionary(p => p.Id, p => new DiscoveryMatch(p.Reason!, p.Style, p.Score)));
+            ranked.Where(p => !dismissed.Contains(p.Id)).ToDictionary(p => p.Id,
+                p => new DiscoveryMatch(p.Reason!, p.Style, p.Score, recentlyVisited.Contains(p.Id))));
         if (cacheable) cache.Set(key, promotion, TimeSpan.FromSeconds(30));
         return promotion;
+    }
+
+    /// <summary>
+    /// Places the traveler said "Không quan tâm" to: the latest explicit like or dislike given from Explore or a
+    /// POI detail page is a dislike. Signals derived from itineraries or navigation only weigh on the score.
+    /// </summary>
+    private Task<HashSet<long>> DismissedAsync(long travelerId, IReadOnlySet<long> matchedIds, CancellationToken ct) =>
+        ReadOptionalAsync("RecommendationBehaviorEvents", travelerId, matchedIds, async () =>
+        {
+            var events = await db.RecommendationBehaviorEvents.AsNoTracking()
+                .Where(e => e.TravelerUserId == travelerId
+                    && (e.Source == RecommendationCaptureSource.Explore
+                        || e.Source == RecommendationCaptureSource.PoiDetail)
+                    && (e.EventType == RecommendationEventType.Like
+                        || e.EventType == RecommendationEventType.Dislike))
+                .Select(e => new { e.Id, e.PointOfInterestId, e.EventType, e.OccurredAtUtc })
+                .ToListAsync(ct);
+            return events
+                .Where(e => matchedIds.Contains(e.PointOfInterestId))
+                .GroupBy(e => e.PointOfInterestId)
+                .Where(g => g.OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.Id).First().EventType
+                    == RecommendationEventType.Dislike)
+                .Select(g => g.Key)
+                .ToHashSet();
+        });
+
+    /// <summary>Places marked as already visited within the itinerary cooldown (D19), so they can rest.</summary>
+    private Task<HashSet<long>> RecentlyVisitedAsync(long travelerId, IReadOnlySet<long> matchedIds, CancellationToken ct) =>
+        ReadOptionalAsync("PoiVisitedMarks", travelerId, matchedIds, async () =>
+        {
+            var since = clock.UtcNow.AddDays(-options.VisitedStopCooldownDays);
+            var marked = await db.PoiVisitedMarks.AsNoTracking()
+                .Where(mark => mark.TravelerUserId == travelerId && mark.MarkedAtUtc >= since)
+                .Select(mark => mark.PointOfInterestId)
+                .ToListAsync(ct);
+            return marked.Where(matchedIds.Contains).ToHashSet();
+        });
+
+    // Same rule as the itinerary ranking: the traveler-feedback tables may be missing until their migration is
+    // applied, or the context may not expose them. The feed still works, without those signals.
+    private async Task<HashSet<long>> ReadOptionalAsync(
+        string table, long travelerId, IReadOnlySet<long> matchedIds, Func<Task<HashSet<long>>> read)
+    {
+        if (matchedIds.Count == 0) return [];
+        try
+        {
+            return await read();
+        }
+        catch (Exception exception)
+            when (exception is DbException or NotSupportedException && !db.IsDeadlock(exception))
+        {
+            logger?.LogWarning(
+                exception, "discovery_signal_unavailable table={Table} traveler={TravelerUserId}", table, travelerId);
+            return [];
+        }
     }
 
     internal async Task<DiscoveryPromotion> RankAsync(
@@ -77,7 +145,7 @@ internal sealed class DiscoveryRanker(
     {
         var cacheable = !string.IsNullOrWhiteSpace(filters.City) && string.IsNullOrWhiteSpace(filters.Search)
             && !filters.CategoryId.HasValue && !filters.OpenNow && !filters.MaxDistanceKm.HasValue;
-        var key = ("PoiDiscoveryPromotion.v2", travelerId, filters.City?.Trim(), style);
+        var key = ("PoiDiscoveryPromotion.v3", travelerId, filters.City?.Trim(), style);
         if (cacheable && cache.TryGetValue<DiscoveryPromotion>(key, out var cached) && cached is not null)
         {
             return cached;

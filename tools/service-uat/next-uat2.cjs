@@ -1,5 +1,6 @@
 // Round 2 browser UAT (TRIPMATE_CLAUDE_SERVICE_FOLLOWUP.md): real Next.js + Kestrel + SQL Server, login through the UI,
-// one page per role. Usage: node next-uat2.cjs R01 R03 ... | R | H | V | all. Results: <fixture>/uat2-results.json.
+// one page per role. Usage: node next-uat2.cjs R01 R03 ... | R | H | V | Y | all. Results: <fixture>/uat2-results.json.
+// Y covers hotel guests, security and automatic late charges for stays and rentals.
 // Test-only host commands (time shifts, competing holds, gateway callbacks) are logged as steps.
 const {login,origin,dir,command,dep}=require('./next-login.cjs');
 const fs=require('fs'),assert=require('assert/strict');
@@ -67,12 +68,13 @@ async function act(cat,role,id,action,{note,amount,lines,expectFail}={}){
  assert(r.ok,`${role} ${action} ${r.status} ${r.body.slice(0,300)}`);step(`${role} ${action}${amount!==undefined?' '+fmt(amount):''}${lines?' bảng kê '+lines.length+' dòng':''}`);return r;
 }
 // Change requests through the ServiceChanges section.
-async function propose(cat,role,id,{start,end,quantity,serviceId,amount,note='Đề xuất UAT'},hotel){
+async function propose(cat,role,id,{start,end,quantity,guests,serviceId,amount,note='Đề xuất UAT'},hotel){
  const pg=page(cat,role);await go(pg,views[role](id));
  const sec=pg.locator(`[data-changes="${id}"]`);await sec.locator('[data-propose]').click();
  if(start)await sec.getByLabel(hotel?'Ngày nhận phòng':'Bắt đầu (giờ Việt Nam)').fill(start);
  if(end)await sec.getByLabel(hotel?'Ngày trả phòng':'Kết thúc (giờ Việt Nam)').fill(end);
  if(quantity)await sec.getByLabel(cat==='Restaurant'?'Số khách':hotel?'Số phòng':'Số xe').fill(String(quantity));
+ if(guests!==undefined)await sec.locator('[data-guests]').fill(String(guests));
  if(serviceId)await sec.getByLabel(hotel?'Loại phòng':'Dịch vụ').selectOption(String(serviceId));
  if(amount!==undefined)await sec.getByLabel(/Giá mới do đối tác báo/).fill(String(amount));
  await sec.getByLabel('Ghi chú cho bên còn lại').fill(note);
@@ -109,11 +111,12 @@ async function bookSlot(cat,{policy='PayAtVenue',quantity=4,note,itinerary,retur
  if(skipAccept)return id;
  await accept(cat,id);if(policy==='Full')await pay(cat,id);return id;
 }
-async function bookStay(cat='Hotel',{policy='PayAtVenue',nights=2,rooms=1,price=800000,arrival,expectFail,itinerary,noPay}={}){
+async function bookStay(cat='Hotel',{policy='PayAtVenue',nights=2,rooms=1,price=800000,arrival,expectFail,itinerary,noPay,guests,changeTerms}={}){
  const day=arrival??nextDay('Hotel');await command(policy,fx.Hotel.service,day);
  const end=new Date(Date.parse(day)+nights*86400000).toISOString().slice(0,10);
  const t=page('Hotel','traveler');await go(t,'/stays/'+fx.Hotel.poi+(itinerary?'?itineraryId='+itinerary:''));
  await t.fill('#stay-arrival',day);await t.fill('#stay-departure',end);await t.fill('#stay-contact-name','Mai UAT');await t.fill('#stay-contact','0905123456');
+ if(guests!==undefined)await t.fill('#stay-guests',String(guests));
  const inquiry=(await must(t,'/stay-inquiries',()=>t.locator('button[type=submit]').last().click())).json().id;
  step(`khách hỏi phòng #${inquiry} ${day}→${end}`);
  const pv=page('Hotel','provider');await go(pv,'/provider/stays?requestId='+inquiry);
@@ -122,7 +125,9 @@ async function bookStay(cat='Hotel',{policy='PayAtVenue',nights=2,rooms=1,price=
  await pv.locator('#offer-qty-'+inquiry).fill(String(rooms));await pv.locator('#offer-price-'+inquiry).fill(String(price));
  await must(pv,'/offers',()=>pv.getByRole('button',{name:/Gửi báo giá/}).first().click());step(`đối tác báo giá ${rooms} phòng ${fmt(price)}`);
  await go(t,'/services/requests?tab=stays');await t.getByRole('button',{name:'Chấp nhận báo giá'}).first().click();
+ if(changeTerms)assert.equal(await command('terms',fx.Hotel.service,'enable'),'enabled');
  const r=await postOf(t,'/accept',()=>t.getByRole('button',{name:'Chấp nhận',exact:true}).click());
+ if(changeTerms)assert.equal(r.status,409,'expected stale quote conflict: '+r.status);
  if(expectFail){assert(!r.ok,'offer acceptance should fail');step('chấp nhận báo giá bị từ chối '+r.status);await shot(t,'offer-refused');return {inquiry}}
  assert(r.ok,'/accept '+r.status+' '+r.body.slice(0,200));
  const id=r.json().id||r.json().bookingId;ctx.bookings.add(id);step('khách chấp nhận báo giá → SR-'+id);
@@ -173,6 +178,56 @@ async function intruders(cat,id){
  const r=await pb.request.get(origin+'/api/provider/service-ops/'+id);assert(!r.ok());step('Provider B gọi API service-ops: '+r.status());
 }
 
+// Configure only the current fixture. Always restore the original listing; the booking keeps its quoted terms.
+async function withTerms(cat,fn){
+ const service=fx[cat].service;
+ assert.equal(await command('terms',service,'enable'),'enabled');
+ step('(thử nghiệm) '+cat+' phí 50.000/giờ, miễn 15 phút, trần 150.000 mỗi đơn vị');
+ try{return await fn()}finally{assert.equal(await command('terms',service,'restore'),'restored')}
+}
+async function securedStay({rooms=1,policy='PayAtVenue'}={}){
+ const price=400000*rooms;
+ const {id}=await withTerms('Hotel',()=>bookStay('Hotel',{policy,nights:1,price,rooms,guests:2}));
+ const balance=policy==='Full'?0:price;
+ await check(id,{Quantity:rooms,TotalPrice:price,AmountPaid:price-balance,'Use.Security':300000*rooms,'Use.Balance':balance});
+ await arrive(id);await handover('Hotel',id);
+ const b=await check(id,{'Use.Stage':'Active','Use.Collected':balance});
+ assert.equal(b.Use.Entries.find(e=>e.Action==='start').Amount,balance+300000*rooms);
+ const t=page('Hotel','traveler');await go(t,views.traveler(id));
+ await t.locator(`[data-use="${id}"]`).getByText(new RegExp(fmt(300000*rooms))).first().waitFor();
+ await shot(t,'check-in-security');
+ return id;
+}
+async function checkLate(cat,id,minutes,manual,late,security){
+ assert.equal(await command('minuteslate',id,String(minutes)),'shifted');
+ step(`(thử nghiệm) kết thúc cách đây ${minutes} phút`);
+ const note=manual?'Vỡ kính, đối chiếu biên bản và ảnh hiện trạng':'Trả nguyên trạng, kiểm tra giờ trả thực tế';
+ await act(cat,'provider',id,'finish',cat==='Hotel'?
+  {note,lines:[{name:manual?'Bồi thường kính':'Không có phụ thu khác',kind:manual?'damage':'surcharge',quantity:1,unitPrice:manual}]}:
+  {note,amount:manual});
+ await check(id,{'Use.Stage':'Condition','Use.LateFee':late,'Use.Bill':manual+late,'Use.Deduction':Math.min(manual+late,security)});
+ const t=page(cat,'traveler');await go(t,views.traveler(id));
+ const card=t.locator(`[data-use="${id}"]`);await card.locator('[data-action="agree"]').waitFor();
+ if(late)await card.locator('[data-late-fee]').filter({hasText:fmt(late)}).first().waitFor();
+ await shot(t,'bill-security');
+}
+async function repaySecurity(cat,id,amount,retry=false){
+ await check(id,{'Use.Stage':'Repay',Status:'Confirmed'});
+ await act(cat,'provider',id,'repay',{note:`SEC-${id}-1`});
+ await check(id,{'Use.Stage':'Refund',Status:'Confirmed'});
+ if(retry){
+  await act(cat,'traveler',id,'dispute',{note:'Chưa nhận lại tiền bảo đảm, vui lòng đối chiếu'});
+  await check(id,{'Use.Issue':'Refund',NeedsReview:true});
+  await act(cat,'staff',id,'retry',{note:'Sao kê cho thấy lệnh hoàn bị trả lại, đề nghị thử lại'});
+  await check(id,{'Use.Stage':'Repay',NeedsReview:false});
+  await act(cat,'provider',id,'repay',{note:`SEC-${id}-2`});
+ }
+ const t=page(cat,'traveler');await go(t,views.traveler(id));
+ await t.locator(`[data-use="${id}"]`).getByText(new RegExp(fmt(amount))).first().waitFor();await shot(t,'security-repay');
+ await act(cat,'traveler',id,'received');
+ const b=await check(id,{Status:'Completed','Use.Stage':'Closed',NeedsReview:false});
+ assert.deepEqual(b.Use.Entries.filter(e=>e.Action==='repay').map(e=>e.Amount),retry?[amount,amount]:[amount]);
+}
 const S={
  // ---------------- Restaurant ----------------
  R01:async()=>{ // + R18 (bill above estimate), R17 (actual guest count)
@@ -615,11 +670,99 @@ const S={
   const s=P['all:staff'];await go(s,views.staff());await see(s,/Biên bản quá hạn/,'staff-overdue');
   await act('Restaurant','staff',id,'retry',{note:'Đã gọi hai bên, yêu cầu hoàn tất hóa đơn'});
  },
+ Y01:async()=>{ // H14: change guests without changing rooms, dates or the quoted rate.
+  const {id}=await bookStay('Hotel',{guests:1,nights:1,rooms:1,price:400000});
+  const initial=await check(id,{'Use.Guests':1,Quantity:1,TotalPrice:400000});
+  const r=await propose('Hotel','traveler',id,{guests:2,note:'Thêm một khách cùng phòng'},true);assert(r.ok,r.body);
+  await check(id,{'Use.Guests':1,'Use.Changes.0.Guests':2,'Use.Changes.0.Status':'Pending'});
+  const d=await decide('Hotel','provider',id,'accept');assert(d.ok,d.body);
+  await check(id,{'Use.Guests':2,Quantity:1,TotalPrice:400000,StartAtUtc:initial.StartAtUtc,EndAtUtc:initial.EndAtUtc,
+   'Use.Changes.0.Due':0,'Use.Changes.0.Refund':0});
+  const t=page('Hotel','traveler');await go(t,views.traveler(id));
+  await t.locator(`[data-changes="${id}"]`).getByText(/2 khách/).first().waitFor();await shot(t,'guest-count');
+ },
+ Y02:async()=>{ // Rejected and withdrawn requests do not alter a prepaid booking.
+  const {id}=await bookStay('Hotel',{policy:'Full',guests:2,nights:1,price:400000});
+  for(const [role,decision] of [['traveler','reject'],['provider','withdraw']]){
+   const p=await propose('Hotel','provider',id,{guests:1,note:'Điều chỉnh số khách, giữ nguyên phòng'},true);assert(p.ok,p.body);
+   const d=await decide('Hotel',role,id,decision);assert(d.ok,d.body);
+   await check(id,{Status:'Confirmed','Use.Guests':2,Quantity:1,TotalPrice:400000,AmountPaid:400000,RefundAmount:0});
+  }
+ },
+ Y03:async()=>{ // H20: security is per room, separate from prepayment. Inside grace there is no late fee.
+  const id=await securedStay({rooms:2,policy:'Full'});
+  await checkLate('Hotel',id,5,0,0,600000);
+  await act('Hotel','traveler',id,'agree');await repaySecurity('Hotel',id,600000);
+  await check(id,{ActualAmount:800000,AmountPaid:800000,CommissionAmount:80000,RefundAmount:0});
+ },
+ Y04:async()=>{ // 85 min - 15 min = two started hours. A failed repayment must remain open until retry.
+  const id=await securedStay();
+  await checkLate('Hotel',id,85,50000,100000,300000);
+  await act('Hotel','traveler',id,'agree');await repaySecurity('Hotel',id,150000,true);
+  await check(id,{ActualAmount:550000,CommissionAmount:40000,'Use.Deduction':150000});
+ },
+ Y05:async()=>{ // Above security, collect only the difference. Staff reduces the disputed amount.
+  const id=await securedStay();
+  await checkLate('Hotel',id,310,300000,150000,300000);
+  await act('Hotel','traveler',id,'dispute',{note:'Đề nghị kiểm tra lại chi phí kính'});
+  await act('Hotel','staff',id,'assess',{note:'Đối chiếu chứng từ, chốt tổng ngoài giá phòng 400.000',amount:400000});
+  await check(id,{Status:'Confirmed','Use.Stage':'Payment','Use.Bill':400000,'Use.Deduction':300000,'Use.Due':100000});
+  await act('Hotel','provider',id,'collect');
+  await check(id,{Status:'Completed',ActualAmount:800000,CommissionAmount:40000,'Use.Due':0});
+ },
+ Y06:async()=>{ // Vehicle cap and a staff reduction after a dispute.
+  const id=await withTerms('Vehicle',()=>bookSlot('Vehicle',{quantity:1}));
+  await arrive(id);await handover('Vehicle',id);await checkLate('Vehicle',id,310,0,150000,500000);
+  await act('Vehicle','traveler',id,'dispute',{note:'Đã trả xe sớm hơn lúc lập biên bản'});
+  await act('Vehicle','staff',id,'assess',{note:'Đã xác minh giờ trả theo ảnh và nhật ký, tính 2 giờ',amount:100000});
+  await check(id,{'Use.Deduction':100000});
+  await repaySecurity('Vehicle',id,400000);
+  await check(id,{ActualAmount:300000,CommissionAmount:20000});
+ },
+ Y07:async()=>{ // Room count and security change only after the second party approves.
+  await withTerms('Hotel',async()=>{
+   const {id}=await bookStay('Hotel',{rooms:1,guests:2,nights:1,price:400000});
+   const r=await propose('Hotel','traveler',id,{quantity:2,note:'Bổ sung một phòng'},true);assert(r.ok,r.body);
+   await check(id,{'Use.Security':300000,Quantity:1});
+   const d=await decide('Hotel','provider',id,'accept');assert(d.ok,d.body);
+   await check(id,{'Use.Security':600000,'Use.Guests':2,Quantity:2,TotalPrice:800000});
+  });
+ },
+ Y08:async()=>{ // Late fee and manual damage share the deposit, not the commission base.
+  const id=await withTerms('Vehicle',()=>bookSlot('Vehicle',{quantity:1}));
+  await arrive(id);await handover('Vehicle',id);await checkLate('Vehicle',id,85,50000,100000,500000);
+  await act('Vehicle','traveler',id,'agree');await repaySecurity('Vehicle',id,350000);
+  await check(id,{ActualAmount:300000,CommissionAmount:20000});
+ },
+ Y09:async()=>{ // A new security policy after viewing a quote requires renewed consent.
+  try{await bookStay('Hotel',{changeTerms:true,expectFail:true,nights:1,price:400000})}
+  finally{assert.equal(await command('terms',fx.Hotel.service,'restore'),'restored')}
+ },
+ Y10:async()=>{ // Provider sets terms in the UI. Read them back after a hard reload.
+  const pv=page('Hotel','provider');
+  const open=async()=>{
+   await go(pv,'/provider/services');
+   await pv.locator('section[aria-labelledby=hotel-rooms-title] button[aria-label]').first().click({timeout:15000});
+   await pv.getByRole('button',{name:/Lưu loại phòng|Save room/}).waitFor({timeout:5000});
+  };
+  await open();
+  const fields=[['Không thu bảo đảm','350000'],['Không tính phí','60000'],['0','20'],['Không giới hạn','190000']];
+  const form=pv.locator('form').filter({has:pv.locator('#hotel-room-name')});
+  const count=form.locator('#hotel-room-count');
+  if(!Number(await count.inputValue()))await count.fill('5');
+  for(const [key,v] of fields)await form.getByPlaceholder(key,{exact:true}).fill(v);
+  await form.locator('button[type=submit]').click();
+  await form.locator('[role=status],[role=alert]').first().waitFor({timeout:15000});
+  assert.equal(await form.locator('[role=alert]').count(),0,await form.locator('[role=alert]').first().textContent({timeout:300}).catch(()=>''));
+  await pv.reload();await open();
+  for(const [key,v] of fields)assert.equal(await form.getByPlaceholder(key,{exact:true}).inputValue(),v);
+  step('cấu hình bảo đảm, phí, miễn, trần lưu sau tải lại');await shot(pv,'hotel-terms');
+ },
 };
 
 async function run(){
  const want=process.argv.slice(2);const codes=Object.keys(S).filter(c=>want.includes('all')||want.includes(c)||want.includes(c[0]));
- const cats=[...new Set(codes.map(c=>c[0]==='X'?'R':c[0]))];
+ const cats=[...new Set(codes.flatMap(c=>c[0]==='Y'?['H','V']:c[0]==='X'?'R':c[0]))];
  const browser=await dep('playwright').chromium.launch({executablePath:process.env.UAT_BROWSER});
  try{
   ctx={code:'login',steps:[],evidence:[],bookings:new Set(),days:[]};
@@ -638,7 +781,7 @@ async function run(){
     const pg=Object.values(P).find(p=>p.url&&!p.isClosed())||null;
     results[code]={status:'FAIL',error:e.message.slice(0,600),steps:ctx.steps,evidence:ctx.evidence,bookings:[...ctx.bookings]};
     log('FAIL',code,e.message.slice(0,400));
-    for(const [name,p] of Object.entries(P))if(name.includes(CAT[code[0]]||'Restaurant'))await p.screenshot({path:dir+`/uat2-${code}-error-${name.replace(':','-')}.png`}).catch(()=>{});
+    for(const [name,p] of Object.entries(P))if(code.startsWith('Y')||name.includes(CAT[code[0]]||'Restaurant'))await p.screenshot({path:dir+`/uat2-${code}-error-${name.replace(':','-')}.png`}).catch(()=>{});
    }
    fs.writeFileSync(resultsFile,JSON.stringify(results,null,1));
    // The traveler calendar lists 14 dates: close this scenario's days (test data only; its bookings stay).

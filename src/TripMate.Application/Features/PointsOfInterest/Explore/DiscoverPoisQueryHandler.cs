@@ -25,7 +25,7 @@ public sealed class DiscoverPoisQueryHandler(
     {
         var explore = new ExplorePoisQueryHandler(db, clock, logger, cache);
         var context = new DiscoveryContext(request.TravelerId, request.Feed, request.Style,
-            new DiscoveryRanker(db, behavior, options.Value, cache));
+            new DiscoveryRanker(db, behavior, options.Value, cache, clock, logger));
         var filters = request.Feed == DiscoverPoisQuery.FeedPersonalized
             ? request.Filters with { Sort = ExplorePoisQuery.SortPopular }
             : request.Filters;
