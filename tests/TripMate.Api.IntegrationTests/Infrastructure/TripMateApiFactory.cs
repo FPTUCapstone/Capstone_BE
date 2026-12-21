@@ -112,6 +112,7 @@ public sealed class TripMateApiFactory(
         // or depend on developer User Secrets being present on the test host.
         builder.UseSetting("AiRanking:Enabled", "false");
         builder.UseSetting("AiExplanation:Enabled", "false");
+        builder.UseSetting("TourSemanticSearch:Enabled", "false");
         builder.UseSetting("SchedulingRateLimit:Provider", "SingleInstance");
         builder.UseSetting("SchedulingGeneration:TimeFit:Version", "2026.1");
         builder.UseSetting("SchedulingGeneration:Shadow:Enabled", "false");
@@ -184,7 +185,8 @@ public sealed class TripMateApiFactory(
                             or "TripMate.Infrastructure.Services.ServiceRequestLifecycleHostedService"
                             or "TripMate.Infrastructure.Services.CommissionStatementLifecycleHostedService"
                             or "TripMate.Infrastructure.Services.DirectCommissionStatementLifecycleHostedService"
-                            or "TripMate.Infrastructure.DirectRefunds.DirectRefundDeadlineBackgroundService"))
+                            or "TripMate.Infrastructure.DirectRefunds.DirectRefundDeadlineBackgroundService"
+                            or "TripMate.Infrastructure.Services.TourSemanticSearch.TourSearchIndexSyncBackgroundService"))
                 {
                     services.RemoveAt(index);
                 }
@@ -209,6 +211,7 @@ public sealed class TripMateApiFactory(
                 services.RemoveAll<ISchedulingRequestLock>();
                 services.RemoveAll<ITourMediaUploadLock>();
                 services.RemoveAll<ITourMediaCleanupOutboxStore>();
+                services.RemoveAll<TripMate.Infrastructure.Persistence.ITourSearchIndexOutboxStore>();
                 services.RemoveAll<IAccountCredentialLock>();
                 services.RemoveAll<IRefundManualCompletionLock>();
                 services.RemoveAll<IAccountProvisioningLock>();
@@ -254,6 +257,7 @@ public sealed class TripMateApiFactory(
                 services.AddScoped<ISchedulingRequestLock, NoOpSchedulingRequestLock>();
                 services.AddScoped<ITourMediaUploadLock, NoOpTourMediaUploadLock>();
                 services.AddScoped<ITourMediaCleanupOutboxStore, NoOpTourMediaCleanupOutboxStore>();
+                services.AddScoped<TripMate.Infrastructure.Persistence.ITourSearchIndexOutboxStore, NoOpTourSearchIndexOutboxStore>();
                 services.AddScoped<IAccountCredentialLock, NoOpAccountCredentialLock>();
                 services.AddScoped<IRefundManualCompletionLock, NoOpRefundManualCompletionLock>();
                 services.AddScoped<IAccountProvisioningLock, UnsupportedInMemoryProvisioningLock>();
@@ -907,6 +911,27 @@ internal sealed class NoOpTourMediaUploadLock : ITourMediaUploadLock
         CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task AcquireTourAsync(long tourId, CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+internal sealed class NoOpTourSearchIndexOutboxStore : TripMate.Infrastructure.Persistence.ITourSearchIndexOutboxStore
+{
+    public Task<IReadOnlyList<TripMate.Infrastructure.Persistence.TourSearchIndexClaim>> ClaimDueAsync(
+        DateTimeOffset nowUtc,
+        TimeSpan leaseDuration,
+        int batchSize,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TripMate.Infrastructure.Persistence.TourSearchIndexClaim>>([]);
+
+    public Task CompleteBatchAsync(
+        IReadOnlyList<TripMate.Infrastructure.Persistence.TourSearchIndexClaim> claims,
+        DateTimeOffset completedAtUtc,
+        CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task FailBatchAsync(
+        IReadOnlyList<TripMate.Infrastructure.Persistence.TourSearchIndexClaim> claims,
+        string safeErrorCode,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 internal sealed class NoOpTourMediaCleanupOutboxStore : ITourMediaCleanupOutboxStore

@@ -136,6 +136,15 @@ public interface IApplicationDbContext
 
     DbSet<TourMediaCleanupOutboxItem> TourMediaCleanupOutbox { get; }
 
+    DbSet<TourSearchIndexOutboxItem> TourSearchIndexOutbox =>
+        throw new NotSupportedException("Tour search index outbox is unavailable in this context.");
+
+    void EnqueueTourSearchIndexSync(long tourId, DateTimeOffset requestedAtUtc)
+    {
+    }
+
+    bool SupportsSqlServerCollation => false;
+
     DbSet<TourSearchRequest> TourSearchRequests =>
         throw new NotSupportedException("Tour recommendation snapshots are unavailable in this context.");
 

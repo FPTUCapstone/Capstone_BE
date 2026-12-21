@@ -162,6 +162,28 @@ public class ApplicationDbContext(
     public DbSet<TourMediaCleanupOutboxItem> TourMediaCleanupOutbox =>
         Set<TourMediaCleanupOutboxItem>();
 
+    public DbSet<TourSearchIndexOutboxItem> TourSearchIndexOutbox =>
+        Set<TourSearchIndexOutboxItem>();
+
+    public void EnqueueTourSearchIndexSync(long tourId, DateTimeOffset requestedAtUtc)
+    {
+        if (tourId <= 0)
+        {
+            return;
+        }
+
+        bool alreadyQueuedInUnitOfWork = ChangeTracker.Entries<TourSearchIndexOutboxItem>()
+            .Any(entry => entry.State == EntityState.Added && entry.Entity.TourId == tourId);
+        if (alreadyQueuedInUnitOfWork)
+        {
+            return;
+        }
+
+        TourSearchIndexOutbox.Add(TourSearchIndexOutboxItem.Create(tourId, requestedAtUtc));
+    }
+
+    public bool SupportsSqlServerCollation => Database.IsSqlServer();
+
     public DbSet<TourSearchRequest> TourSearchRequests => Set<TourSearchRequest>();
 
     public DbSet<TourRecommendationLog> TourRecommendationLogs => Set<TourRecommendationLog>();
