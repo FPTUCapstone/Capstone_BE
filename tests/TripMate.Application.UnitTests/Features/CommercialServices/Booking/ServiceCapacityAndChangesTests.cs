@@ -145,8 +145,15 @@ public sealed class ServiceCapacityAndChangesTests
         ChangeProposal Proposal(decimal? expectedPriceAmount, string? expectedPriceUnit) =>
             JsonSerializer.Deserialize<ChangeProposal>(JsonSerializer.Serialize(new
             {
-                view.Version, startsAt = Five, endsAt = Seven, quantity = 2, serviceId = other.Id,
-                note = "Đổi thực đơn", expectedTerms = option.Terms?.Code, expectedPriceAmount, expectedPriceUnit,
+                view.Version,
+                startsAt = Five,
+                endsAt = Seven,
+                quantity = 2,
+                serviceId = other.Id,
+                note = "Đổi thực đơn",
+                expectedTerms = option.Terms?.Code,
+                expectedPriceAmount,
+                expectedPriceUnit,
             }), JsonSerializerOptions.Web)!;
 
         var refused = await handler.Handle(new ServiceChanges(role, mine.Id, Proposal(rate, unit)), CancellationToken.None);
