@@ -148,6 +148,60 @@ public sealed class GetItinerarySuggestionsQueryHandlerTests
         result.Value.PaceStopLimit.Should().Be(5);
     }
 
+    /// <summary>
+    /// A university the traveler added by hand stays in the plan, but neither a swap for it nor spare-time fill ever
+    /// offers a non-sightseeing place (another university, a station, a hospital).
+    /// </summary>
+    [Fact]
+    public async Task Handle_NeverSuggestsNonSightseeingPlaces()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var temple = await AddPoiAsync(dbContext, "Danh lam & Di sản", "Chùa Linh Ứng", StartLatitude, StartLongitude, 30);
+        var chosenUniversity = await AddPoiAsync(dbContext, "Giáo dục", "Đại học Bách khoa", 16.0473m, 108.2069m, 30);
+        var otherUniversity = await AddPoiAsync(dbContext, "Giáo dục", "Đại học Kinh tế", 16.0474m, 108.2069m, 30);
+        var station = await AddPoiAsync(dbContext, "Giao thông", "Ga Đà Nẵng", 16.0474m, 108.2070m, 30);
+        var hospital = await AddPoiAsync(dbContext, "Y tế", "Bệnh viện C", 16.0475m, 108.2070m, 30);
+        var museum = await AddPoiAsync(dbContext, "Bảo tàng", "Bảo tàng Chăm", 16.0478m, 108.2073m, 45);
+        var request = SchedulingRequest.Create(
+            42, Guid.NewGuid(), new string('a', SchedulingRequest.RequestHashLength), Now.AddHours(1),
+            "Asia/Ho_Chi_Minh", StartLatitude, StartLongitude, StartLatitude, StartLongitude, null, true, 300,
+            TransportMode.Motorbike, 10m, 800_000m, $"[{temple.Id},{chosenUniversity.Id}]", RestPreference.None, Now.AddHours(-12));
+        var ownerId = Guid.NewGuid();
+        request.ClaimGeneration(ownerId, Now.AddHours(-11), Now.AddHours(-12));
+        request.CompleteGeneration(ownerId, Now.AddHours(-12));
+        dbContext.SchedulingRequests.Add(request);
+        await dbContext.SaveChangesAsync();
+
+        var draft = Itinerary.CreateCspGenerated(request, "Draft trip", request.StartAtUtc, request.StartAtUtc.AddMinutes(90), 1);
+        draft.AddItem(ItineraryItem.CreateVisit(1, temple.Id, request.StartAtUtc.AddMinutes(10), request.StartAtUtc.AddMinutes(40), true, null, "Chosen"));
+        draft.AddItem(ItineraryItem.CreateVisit(2, chosenUniversity.Id, request.StartAtUtc.AddMinutes(50), request.StartAtUtc.AddMinutes(80), true, null, "Chosen"));
+        dbContext.Itineraries.Add(draft);
+        await dbContext.SaveChangesAsync();
+        var universityItemId = draft.Items.Single(item => item.PointOfInterestId == chosenUniversity.Id).Id;
+
+        var handler = new GetItinerarySuggestionsQueryHandler(
+            dbContext,
+            new ItineraryAccessService(dbContext),
+            new ItineraryVersionService(
+                dbContext,
+                new FixedRouteDurationProvider(),
+                new SchedulingGenerationOptions { TransitionBufferMinutes = 0, FinalReturnBufferMinutes = 0 }),
+            new DisabledTripadvisorClient());
+        long[] nonSightseeing = [otherUniversity.Id, station.Id, hospital.Id];
+
+        var replace = await handler.Handle(
+            new GetItinerarySuggestionsQuery(draft.Id, request.TravelerUserId, GetItinerarySuggestionsQuery.KindReplace, null, universityItemId),
+            CancellationToken.None);
+        var fill = await handler.Handle(
+            new GetItinerarySuggestionsQuery(draft.Id, request.TravelerUserId, GetItinerarySuggestionsQuery.KindFill, null, null),
+            CancellationToken.None);
+
+        replace.IsSuccess.Should().BeTrue(replace.ErrorMessage);
+        replace.Value.Items.Select(item => item.PoiId).Should().Contain(museum.Id).And.NotContain(nonSightseeing);
+        fill.IsSuccess.Should().BeTrue(fill.ErrorMessage);
+        fill.Value.Items.Select(item => item.PoiId).Should().Contain(museum.Id).And.NotContain(nonSightseeing);
+    }
+
     private static async Task<PointOfInterest> AddPoiAsync(
         TestDbContext dbContext,
         string categoryName,

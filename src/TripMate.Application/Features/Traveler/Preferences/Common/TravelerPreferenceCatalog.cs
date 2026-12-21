@@ -69,6 +69,9 @@ internal sealed class InterestOptionCatalog
             ["thu cong"] = "culture",
             ["am nhac"] = "culture",
 
+            // Michelin is a restaurant award -> Ẩm thực (culinary)
+            ["michelin"] = "culinary",
+
             // Indoor sub-tag -> Giải trí
             ["trong nha"] = "giai tri",
         };
@@ -93,6 +96,16 @@ internal sealed class InterestOptionCatalog
             "mien phi",
             "tiet kiem",
             "sang trong",
+            // Lodging classes describe where to sleep, not what to see.
+            "khach san 2 sao",
+            "khach san 3 sao",
+            "khach san 4 sao",
+            "khach san 5 sao",
+            "can ho dich vu",
+            "farmstay / glamping",
+            "homestay",
+            "hostel",
+            "villa",
         };
 
     private readonly Dictionary<string, string> _byToken = new(StringComparer.Ordinal);

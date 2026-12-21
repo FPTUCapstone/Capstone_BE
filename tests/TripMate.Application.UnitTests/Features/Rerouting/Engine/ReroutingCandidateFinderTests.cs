@@ -98,6 +98,21 @@ public sealed class ReroutingCandidateFinderTests
         found.Select(poi => poi.Id).Should().Equal(same.Id);
     }
 
+    [Fact]
+    public async Task Find_SkipsNonSightseeingPlaces()
+    {
+        await using var kit = await ReroutingTestKit.CreateAsync();
+        var affected = await kit.AddPoiAsync("Affected", ReroutingTestKit.NorthByKm(0), "Giáo dục");
+        _ = await kit.AddPoiAsync("University", ReroutingTestKit.NorthByKm(0.2), "Giáo dục");
+        _ = await kit.AddPoiAsync("Station", ReroutingTestKit.NorthByKm(0.3), "Giao thông");
+        _ = await kit.AddPoiAsync("Hospital", ReroutingTestKit.NorthByKm(0.4), "Y tế");
+        var museum = await kit.AddPoiAsync("Museum", ReroutingTestKit.NorthByKm(2), "Bảo tàng");
+
+        var found = await Finder(kit).FindAsync(Query(affected), CancellationToken.None);
+
+        found.Select(poi => poi.Id).Should().Equal(museum.Id);
+    }
+
     private static ReroutingCandidateFinder Finder(ReroutingTestKit kit) => new(kit.Db);
 
     private static ReroutingCandidateQuery Query(PointOfInterest affected) =>

@@ -38,6 +38,43 @@ public class PersonalizationConfigurationStartupTests
         options.TagToCategory["architecture"].Should().Contain(["Architecture", "Heritage", "History"]);
         options.TagToCategory["shopping"].Should().Contain("Shopping");
         options.TagToCategory["relaxation"].Should().Contain(["Beach", "Relaxation"]);
+        // Loving nature must not pull city parks (Relaxation) into the plan.
+        options.TagToCategory["nature"].Should().BeEquivalentTo(["Nature", "Natural attraction"]);
+    }
+
+    [Theory]
+    [InlineData("Architecture")]
+    [InlineData("Adventure")]
+    [InlineData("History")]
+    [InlineData("Shopping")]
+    [InlineData("Heritage")]
+    [InlineData("Beach")]
+    [InlineData("Relaxation")]
+    [InlineData("Culture & Museum")]
+    public void ShippedAppSettings_CapsRepeatableGroupsAtOneEvenWhenLoved(string group)
+    {
+        var appsettingsPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "../../../../../src/TripMate.Api/appsettings.json"));
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(appsettingsPath, optional: false)
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddOptions<TripMate.Application.Features.Scheduling.Common.SchedulingGenerationOptions>()
+            .Bind(configuration.GetSection(TripMate.Application.Features.Scheduling.Common.SchedulingGenerationOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<
+            IValidateOptions<TripMate.Application.Features.Scheduling.Common.SchedulingGenerationOptions>,
+            TripMate.Application.Features.Scheduling.Common.SchedulingGenerationOptionsValidator>();
+
+        using var provider = services.BuildServiceProvider();
+        var caps = provider.GetRequiredService<IOptions<TripMate.Application.Features.Scheduling.Common.SchedulingGenerationOptions>>()
+            .Value.DiversityCaps;
+
+        configuration[$"SchedulingGeneration:DiversityCaps:GroupOverrides:{group}:Loved"].Should().Be("1");
+        configuration[$"SchedulingGeneration:DiversityCaps:GroupOverrides:{group}:Other"].Should().Be("1");
+        caps.GetBaseCap(group, isLoved: true).Should().Be(1);
+        caps.GetBaseCap(group, isLoved: false).Should().Be(1);
     }
 
     [Fact]

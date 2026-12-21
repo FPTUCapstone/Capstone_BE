@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Geo;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -39,6 +40,7 @@ internal sealed class ReroutingCandidateFinder(IApplicationDbContext dbContext)
         return pois
             .Where(poi => poi.Id != affected.Id && !query.ExcludedPoiIds.Contains(poi.Id))
             .Where(poi => !accommodationPoiIds.Contains(poi.Id))
+            .Where(poi => !PoiCategoryNames.IsNonSightseeing(poi.Category?.Name))
             .Where(PlanningPoiEligibility.IsPlanningReady)
             .Where(poi => !query.RequireReviewedIndoor
                 || (poi.IndoorOutdoor == IndoorOutdoorType.Indoor && poi.IndoorOutdoorReviewedAtUtc.HasValue))

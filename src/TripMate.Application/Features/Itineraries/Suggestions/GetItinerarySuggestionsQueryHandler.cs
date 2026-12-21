@@ -387,6 +387,8 @@ public sealed class GetItinerarySuggestionsQueryHandler(
         List<PointOfInterest> FilterReady(IEnumerable<PointOfInterest> list) =>
             list.Where(poi => !currentIds.Contains(poi.Id) && !reservedIds.Contains(poi.Id))
                 .Where(PlanningPoiEligibility.IsPlanningReady)
+                // A university the traveler added stays, but is never swapped for another non-sightseeing place.
+                .Where(poi => !PoiCategoryNames.IsNonSightseeing(poi.Category?.Name))
                 .Where(poi => GeoDistance.EquirectangularKilometers(
                     request.ExplorationLatitude,
                     request.ExplorationLongitude,
