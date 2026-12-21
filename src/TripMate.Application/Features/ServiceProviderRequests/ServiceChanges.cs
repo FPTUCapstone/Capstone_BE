@@ -14,7 +14,8 @@ namespace TripMate.Application.Features.ServiceProviderRequests;
 
 /// <summary>A new time, end, party/room/vehicle count or service. Only a provider may set its own price.</summary>
 public sealed record ChangeProposal(string Version, DateTimeOffset StartsAt, DateTimeOffset? EndsAt, int Quantity,
-    long? ServiceId = null, decimal? Amount = null, string? Note = null, int? Guests = null, string? ExpectedTerms = null);
+    long? ServiceId = null, decimal? Amount = null, string? Note = null, int? Guests = null, string? ExpectedTerms = null,
+    decimal? ExpectedPriceAmount = null, string? ExpectedPriceUnit = null);
 public sealed record ChangeDecision(string Version, string Decision, string? Reason = null);
 public sealed record ChangeOption(long Id, string Name, decimal PriceAmount, string PriceUnit, ReturnTerms? Terms = null);
 public sealed record ChangeItemView(ServiceChange Change, string[] Actions);
@@ -81,6 +82,10 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
             ? await Alternatives(booking.Service).SingleOrDefaultAsync(service => service.Id == other, ct)
             : booking.Service;
         if (target is null) return Failure(ProviderRequestErrors.InvalidInput, "Dịch vụ thay thế không hợp lệ.");
+        // Changing the catalogue does not change the booking's row version.
+        if (target.Id != booking.ServiceId &&
+            (proposal.ExpectedPriceAmount != target.PriceAmount || proposal.ExpectedPriceUnit != target.PriceUnit))
+            return Failure(ProviderRequestErrors.InvalidState, "Vui lòng tải lại để xác nhận đơn giá và đơn vị tính của dịch vụ thay thế.");
         var terms = LateFeePolicy.For(target);
         if (target.Id != booking.ServiceId && !terms.Matches(proposal.ExpectedTerms, target.ServiceCategory == CommercialService.CategoryHotel))
             return Failure(ProviderRequestErrors.InvalidState, "Điều kiện dịch vụ đã thay đổi. Vui lòng tải lại trước khi đề xuất.");

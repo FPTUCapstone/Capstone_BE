@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
@@ -116,6 +118,47 @@ public sealed class ServiceCapacityAndChangesTests
             Role = role == "traveler" ? nameof(UserRole.Traveler) : nameof(UserRole.ServiceProvider),
         },
         new FakeDateTimeProvider { UtcNow = now }, f.Locks);
+
+    [Theory]
+    [InlineData("traveler", null, null)]
+    [InlineData("traveler", 250000, null)]
+    [InlineData("traveler", null, "PerPerson")]
+    [InlineData("traveler", 200000, "PerPerson")]
+    [InlineData("traveler", 300000, "PerPerson")]
+    [InlineData("traveler", 250000, "PerItem")]
+    [InlineData("provider", 200000, "PerPerson")]
+    public async Task Switching_service_requires_the_displayed_rate_and_unit_before_recording_a_proposal(
+        string role, int? rate, string? unit)
+    {
+        var f = await SeedAsync(CommercialService.CategoryRestaurant, null, (Five, 6));
+        var mine = await HoldAsync(f, Five, Seven, 2);
+        var other = CommercialService.Create(f.Service.Provider, CommercialService.CategoryRestaurant, "Thực đơn mới",
+            250_000m, CommercialService.PriceUnitPerPerson, CommercialService.AvailabilityAvailable,
+            "VND", true, null, null, null, Now.AddDays(-1));
+        f.Db.CommercialServices.Add(other);
+        await f.Db.SaveChangesAsync();
+        f.Db.ServiceAvailability.Add(new ServiceAvailability(other.Id, Five, 6));
+        await f.Db.SaveChangesAsync();
+        var handler = Changes(f, role, Now);
+        var view = (await handler.Handle(new ServiceChanges(role, mine.Id), CancellationToken.None)).Value;
+        var option = view.Options.Single(o => o.Id == other.Id);
+        ChangeProposal Proposal(decimal? expectedPriceAmount, string? expectedPriceUnit) =>
+            JsonSerializer.Deserialize<ChangeProposal>(JsonSerializer.Serialize(new
+            {
+                view.Version, startsAt = Five, endsAt = Seven, quantity = 2, serviceId = other.Id,
+                note = "Đổi thực đơn", expectedTerms = option.Terms?.Code, expectedPriceAmount, expectedPriceUnit,
+            }), JsonSerializerOptions.Web)!;
+
+        var refused = await handler.Handle(new ServiceChanges(role, mine.Id, Proposal(rate, unit)), CancellationToken.None);
+        refused.ErrorCode.Should().Be(ProviderRequestErrors.InvalidState);
+        var unchanged = (await handler.Handle(new ServiceChanges(role, mine.Id), CancellationToken.None)).Value;
+        unchanged.Changes.Should().BeEmpty();
+        unchanged.TotalPrice.Should().Be(400_000);
+        unchanged.ServiceId.Should().Be(f.Service.Id);
+        var retry = await handler.Handle(new ServiceChanges(role, mine.Id, Proposal(option.PriceAmount, option.PriceUnit)), CancellationToken.None);
+        retry.IsSuccess.Should().BeTrue(retry.ErrorMessage);
+        retry.Value.Changes.Single().Change.Amount.Should().Be(500_000);
+    }
 
     [Fact]
     public async Task More_guests_than_the_window_can_seat_is_refused_and_the_booking_kept()
