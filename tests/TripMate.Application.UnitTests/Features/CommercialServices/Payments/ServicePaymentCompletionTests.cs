@@ -125,6 +125,28 @@ public sealed class ServicePaymentCompletionTests
         (await fixture.BookingAsync(bookingId)).Status.Should().Be(ServiceBooking.Cancelled);
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(true, 1)]
+    public async Task In_time_payment_first_seen_at_or_after_the_end_is_refunded_once(bool expired, int minutesAfter)
+    {
+        await using var fixture = await Fixture.Create(slots: 1);
+        var end = Day.AddHours(8);
+        var (bookingId, attempt) = await fixture.AwaitingPaymentAsync(endsAt: end);
+        if (expired) await fixture.ExpireAsync(bookingId);
+        var paid = Paid(attempt, Deadline.AddSeconds(-30));
+        var arrived = end.AddMinutes(minutesAfter);
+
+        var result = await fixture.CompleteAsync(paid, arrived);
+        result.Outcome.Should().Be(ServicePaymentOutcome.RefundPending);
+        (await fixture.CompleteAsync(paid, arrived.AddMinutes(1))).Status.Should().Be(ServicePaymentCompletionStatus.Replayed);
+        var booking = await fixture.BookingAsync(bookingId);
+        booking.Status.Should().Be(ServiceBooking.Cancelled);
+        booking.RefundAmount.Should().Be(attempt.AmountVnd);
+        booking.RefundStatus.Should().Be(ServiceBooking.RefundStatusPending);
+    }
+
     [Fact]
     public async Task PaidInTime_AfterTheExpiryJob_WithTheUnitStillFree_IsReinstated()
     {
