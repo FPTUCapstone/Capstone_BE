@@ -9,7 +9,7 @@ using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.DirectChat;
 
-public sealed class DirectChatHandlers(IApplicationDbContext db) :
+public sealed class DirectChatHandlers(IApplicationDbContext db, IChatMessageActions? actions = null) :
     IRequestHandler<SearchDirectUsers, Result<IReadOnlyList<DirectUserDto>>>,
     IRequestHandler<StartDirectConversation, Result<DirectConversationDto>>,
     IRequestHandler<ListDirectConversations, Result<DirectConversationPage>>,
@@ -66,7 +66,7 @@ public sealed class DirectChatHandlers(IApplicationDbContext db) :
             }
         }
         var dto = await Project(Accessible(r.ActorId).Where(c => c.Id == conversation.Id), r.ActorId).FirstOrDefaultAsync(ct);
-        return dto is null ? Missing<DirectConversationDto>() : Result.Success(dto);
+        return dto is null ? Missing<DirectConversationDto>() : Result.Success(Preview(dto));
     }
 
     private IQueryable<DirectConversationDto> Project(IQueryable<DirectConversation> conversations, long actorId) => conversations.AsNoTracking().Select(c =>
@@ -76,7 +76,13 @@ public sealed class DirectChatHandlers(IApplicationDbContext db) :
             db.DirectMessages.Where(m => m.ConversationId == c.Id).OrderByDescending(m => m.Id).Select(m => m.Content).FirstOrDefault(),
             db.DirectMessages.Where(m => m.ConversationId == c.Id).OrderByDescending(m => m.Id).Select(m => (DateTimeOffset?)m.CreatedAtUtc).FirstOrDefault(),
             db.DirectMessages.Count(m => m.ConversationId == c.Id && m.SenderUserId != actorId && m.Id > (c.LowerUserId == actorId ? c.LowerReadThroughMessageId : c.UpperReadThroughMessageId)),
-            c.CreatedAtUtc));
+            c.CreatedAtUtc,
+            db.DirectMessages.Where(m => m.ConversationId == c.Id).OrderByDescending(m => m.Id).Select(m => (long?)m.Id).FirstOrDefault()));
+
+    private DirectConversationDto Preview(DirectConversationDto row) => row with
+    {
+        LastMessage = ChatMessagePresentation.Preview(actions, ChatMessagePresentation.Direct, row.ConversationId, row.LastMessageId, row.LastMessage)
+    };
 
     public async Task<Result<DirectConversationPage>> Handle(ListDirectConversations r, CancellationToken ct)
     {
@@ -87,12 +93,16 @@ public sealed class DirectChatHandlers(IApplicationDbContext db) :
         var items = await Project(conversations, r.ActorId).ToListAsync(ct);
         var more = items.Count > r.Limit;
         if (more) items.RemoveAt(items.Count - 1);
-        return Result.Success(new DirectConversationPage(items, more ? items[^1].ConversationId : null));
+        return Result.Success(new DirectConversationPage(items.Select(Preview).ToArray(), more ? items[^1].ConversationId : null));
     }
 
-    private static DirectMessageDto ToDto(DirectMessage m, string name) => new(m.Id, m.ConversationId,
-        m.SenderUserId, name, m.Content, m.CreatedAtUtc, m.ClientMessageId.ToString("D"),
-        m.Id <= (m.SenderUserId == m.Conversation.LowerUserId ? m.Conversation.UpperReadThroughMessageId : m.Conversation.LowerReadThroughMessageId));
+    private DirectMessageDto ToDto(DirectMessage m, string name)
+    {
+        var content = actions?.Read(ChatMessagePresentation.Direct, m.ConversationId, m.Id, m.Content);
+        return new(m.Id, m.ConversationId, m.SenderUserId, name, content?.Content ?? m.Content, m.CreatedAtUtc,
+            m.ClientMessageId.ToString("D"), m.Id <= (m.SenderUserId == m.Conversation.LowerUserId
+                ? m.Conversation.UpperReadThroughMessageId : m.Conversation.LowerReadThroughMessageId), content?.Recalled ?? false);
+    }
 
     public async Task<Result<IReadOnlyList<DirectMessageDto>>> Handle(GetDirectMessages r, CancellationToken ct)
     {

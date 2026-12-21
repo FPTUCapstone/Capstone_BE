@@ -12,10 +12,10 @@ public static class ChatGroupErrors
 }
 public sealed record ChatGroupConversationDto(long GroupId, string GroupName, int MemberCount, long HostUserId,
     string? LastMessage, DateTimeOffset? LastMessageAtUtc, int UnreadCount, bool IsClosed = false,
-    DateTimeOffset? CreatedAtUtc = null, string? AvatarUrl = null);
+    DateTimeOffset? CreatedAtUtc = null, string? AvatarUrl = null, [property: System.Text.Json.Serialization.JsonIgnore] long? LastMessageId = null);
 public sealed record ChatGroupPage(IReadOnlyList<ChatGroupConversationDto> Items, long? NextBeforeGroupId);
 public sealed record ChatGroupMessageDto(long MessageId, long GroupId, long SenderUserId, string SenderName,
-    string Content, DateTimeOffset CreatedAtUtc, string ClientMessageId);
+    string Content, DateTimeOffset CreatedAtUtc, string ClientMessageId, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool Recalled = false);
 public sealed record CreateChatGroup(long ActorId, string? Name, long[]? MemberUserIds, Guid ClientRequestId) : IRequest<Result<ChatGroupConversationDto>>;
 public sealed record ListChatGroups(long ActorId, int Limit = 50, long? BeforeGroupId = null) : IRequest<Result<ChatGroupPage>>;
 public sealed record GetChatGroupMessages(long ActorId, long GroupId, int Limit = 50, long? BeforeMessageId = null) : IRequest<Result<IReadOnlyList<ChatGroupMessageDto>>>;

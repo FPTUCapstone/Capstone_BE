@@ -97,6 +97,56 @@ public sealed class GroupChatHardeningEndpointTests
         history![0].ReadByCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task RecalledTravelGroupCardsCannotBeEditedAndRetriesRemainRedacted()
+    {
+        var directory = Directory.CreateTempSubdirectory("tripmate-group-recall-");
+        try
+        {
+            await using var factory = new TripMateApiFactory(configurationOverrides: new Dictionary<string, string?>
+            {
+                ["ChatImages:Root"] = directory.FullName
+            });
+            var (host, member, _, group, _) = await SeedTwoGroupsAsync(factory);
+            using var hostClient = factory.CreateAuthenticatedClient(host, UserRole.Traveler);
+            using var memberClient = factory.CreateAuthenticatedClient(member, UserRole.Traveler);
+            var route = $"/api/v1/travel-groups/{group}/messages";
+            var request = new SendGroupMessageRequest("broadcast", "Private notice",
+                """{"title":"Private notice","content":"Private details"}""", Guid.NewGuid());
+            var first = (await (await hostClient.PostAsJsonAsync(route, request)).Content.ReadFromJsonAsync<GroupMessageDto>())!;
+            var edit = new
+            {
+                content = "Updated",
+                metadataJson = """{"title":"Updated","content":"Private details"}""",
+                expectedRevision = first.Revision,
+                clientRequestId = Guid.NewGuid()
+            };
+            var edited = await hostClient.PutAsJsonAsync($"{route}/{first.MessageId}", edit);
+            edited.StatusCode.Should().Be(HttpStatusCode.OK);
+            var actions = $"/api/v1/travel-groups/{group}/chat-images/actions/{first.MessageId}";
+            (await hostClient.PutAsJsonAsync(actions, new { operation = "recall" })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var replay = (await (await hostClient.PostAsJsonAsync(route, request)).Content.ReadFromJsonAsync<GroupMessageDto>())!;
+            replay.Recalled.Should().BeTrue();
+            replay.Content.Should().Be("Tin nhắn đã được thu hồi");
+            replay.MetadataJson.Should().BeNull();
+            (await hostClient.PutAsJsonAsync($"{route}/{first.MessageId}", edit)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var newEdit = new
+            {
+                content = "Again",
+                metadataJson = """{"title":"Again"}""",
+                expectedRevision = first.Revision + 1,
+                clientRequestId = Guid.NewGuid()
+            };
+            (await hostClient.PutAsJsonAsync($"{route}/{first.MessageId}", newEdit)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var history = (await memberClient.GetFromJsonAsync<List<GroupMessageDto>>(route))!;
+            history.Single().Content.Should().Be("Tin nhắn đã được thu hồi");
+            history.Single().MetadataJson.Should().BeNull();
+            (await memberClient.GetFromJsonAsync<ImportantGroupMessagePage>(route + "/important"))!.Items.Should().BeEmpty();
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private sealed class RecordingHub : IHubContext<GroupChatHub>
     {
         public List<string> Users { get; } = [];

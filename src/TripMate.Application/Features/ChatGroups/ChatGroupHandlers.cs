@@ -9,7 +9,7 @@ using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 namespace TripMate.Application.Features.ChatGroups;
 
-public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvider clock) :
+public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvider clock, IChatMessageActions? actions = null) :
     IRequestHandler<RenameChatGroup, Result<ChatGroupConversationDto>>,
     IRequestHandler<KickChatGroupMember, Result<bool>>,
     IRequestHandler<DissolveChatGroup, Result<bool>>,
@@ -35,7 +35,13 @@ public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvide
             db.ChatGroupMessages.Where(m => m.GroupId == g.Id).OrderByDescending(m => m.Id).Select(m => m.Content).FirstOrDefault(),
             db.ChatGroupMessages.Where(m => m.GroupId == g.Id).OrderByDescending(m => m.Id).Select(m => (DateTimeOffset?)m.CreatedAtUtc).FirstOrDefault(),
             db.ChatGroupMessages.Count(m => m.GroupId == g.Id && m.SenderUserId != actor && m.Id >
-                g.Members.Where(member => member.UserId == actor).Select(member => member.ReadThroughMessageId).First()), g.IsClosed, g.CreatedAtUtc, g.AvatarUrl));
+                g.Members.Where(member => member.UserId == actor).Select(member => member.ReadThroughMessageId).First()), g.IsClosed, g.CreatedAtUtc, g.AvatarUrl,
+            db.ChatGroupMessages.Where(m => m.GroupId == g.Id).OrderByDescending(m => m.Id).Select(m => (long?)m.Id).FirstOrDefault()));
+
+    private ChatGroupConversationDto Preview(ChatGroupConversationDto row) => row with
+    {
+        LastMessage = ChatMessagePresentation.Preview(actions, ChatMessagePresentation.ChatGroup, row.GroupId, row.LastMessageId, row.LastMessage)
+    };
 
     public async Task<Result<ChatGroupConversationDto>> Handle(CreateChatGroup r, CancellationToken ct)
     {
@@ -73,7 +79,7 @@ public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvide
                 return Result.Failure<ChatGroupConversationDto>(ChatGroupErrors.Conflict, "Client request ID was already used with different group details.");
             if (!current.Members.Any(m => m.UserId == r.ActorId))
                 return Result.Failure<ChatGroupConversationDto>(ChatGroupErrors.Conflict, "This creation request already succeeded, but you have left the group.");
-            return Result.Success(await Project(Accessible(r.ActorId).Where(g => g.Id == groupId), r.ActorId).SingleAsync(token));
+            return Result.Success(Preview(await Project(Accessible(r.ActorId).Where(g => g.Id == groupId), r.ActorId).SingleAsync(token)));
         }, ct);
     }
 
@@ -85,9 +91,14 @@ public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvide
             .OrderByDescending(g => g.Id).Take(r.Limit + 1), r.ActorId).ToListAsync(ct);
         var more = items.Count > r.Limit;
         if (more) items.RemoveAt(items.Count - 1);
-        return Result.Success(new ChatGroupPage(items, more ? items[^1].GroupId : null));
+        return Result.Success(new ChatGroupPage(items.Select(Preview).ToArray(), more ? items[^1].GroupId : null));
     }
-    private static ChatGroupMessageDto ToDto(ChatGroupMessage m, string name) => new(m.Id, m.GroupId, m.SenderUserId, name, m.Content, m.CreatedAtUtc, m.ClientMessageId.ToString("D"));
+    private ChatGroupMessageDto ToDto(ChatGroupMessage m, string name)
+    {
+        var content = actions?.Read(ChatMessagePresentation.ChatGroup, m.GroupId, m.Id, m.Content);
+        return new(m.Id, m.GroupId, m.SenderUserId, name, content?.Content ?? m.Content, m.CreatedAtUtc,
+            m.ClientMessageId.ToString("D"), content?.Recalled ?? false);
+    }
 
     public Task<Result<IReadOnlyList<ChatGroupMessageDto>>> Handle(GetChatGroupMessages r, CancellationToken ct) =>
         InGroupTransaction(r.GroupId, token => HandleCore(r, token), ct);
@@ -176,7 +187,7 @@ public sealed class ChatGroupHandlers(IApplicationDbContext db, IDateTimeProvide
             if (string.IsNullOrEmpty(name) || name.Length > ChatGroup.MaxNameLength) return Invalid<ChatGroupConversationDto>();
             group.Rename(r.ActorId, name);
             await db.SaveChangesAsync(token);
-            return Result.Success(await Project(Accessible(r.ActorId).Where(g => g.Id == r.GroupId), r.ActorId).SingleAsync(token));
+            return Result.Success(Preview(await Project(Accessible(r.ActorId).Where(g => g.Id == r.GroupId), r.ActorId).SingleAsync(token)));
         }, ct);
 
     public Task<Result<bool>> Handle(KickChatGroupMember r, CancellationToken ct) =>

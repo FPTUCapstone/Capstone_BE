@@ -11,7 +11,7 @@ using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 namespace TripMate.Application.Features.TravelGroups.Chat;
 
-public sealed class GroupCardHandlers(IApplicationDbContext db, IDateTimeProvider clock) :
+public sealed class GroupCardHandlers(IApplicationDbContext db, IDateTimeProvider clock, IChatMessageActions? actions = null) :
     IRequestHandler<EditGroupMessage, Result<GroupMessageDto>>,
     IRequestHandler<GetImportantGroupMessages, Result<ImportantGroupMessagePage>>,
     IRequestHandler<GetGroupPollVotes, Result<IReadOnlyList<GroupPollVoterDto>>>
@@ -32,9 +32,10 @@ public sealed class GroupCardHandlers(IApplicationDbContext db, IDateTimeProvide
     private static Result<T> Invalid<T>() => Result.Failure<T>(TravelGroupErrorCodes.InvalidMessageContent, "Dữ liệu hoặc phân trang không hợp lệ.");
     private async Task<Result<GroupMessageDto>> Load(long groupId, long messageId, long actor, CancellationToken ct)
     {
-        var items = await GroupMessageReader.ReadAsync(db, groupId, actor, [messageId], ct);
+        var items = await GroupMessageReader.ReadAsync(db, groupId, actor, [messageId], ct, actions);
         var item = items.SingleOrDefault();
-        return item is null ? Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.MessageNotFound, "Không tìm thấy tin nhắn.") : Result.Success(item);
+        if (item is null) return Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.MessageNotFound, "Không tìm thấy tin nhắn.");
+        return item.Recalled ? Recalled() : Result.Success(item);
     }
 
     public async Task<Result<GroupMessageDto>> Handle(EditGroupMessage r, CancellationToken ct)
@@ -44,6 +45,7 @@ public sealed class GroupCardHandlers(IApplicationDbContext db, IDateTimeProvide
             .SingleOrDefaultAsync(m => m.GroupId == r.GroupId && m.Id == r.MessageId, ct);
         if (m is null) return Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.MessageNotFound, "Không tìm thấy tin nhắn.");
         if (m.SenderUserId != r.ActorId) return Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.MessageCreatorRequired, "Chỉ người tạo tin nhắn được chỉnh sửa.");
+        if (actions?.Read(ChatMessagePresentation.TravelGroup, r.GroupId, m.Id, m.Content).Recalled == true) return Recalled();
         if (m.MessageType is not (GroupMessage.PollType or GroupMessage.BroadcastType or GroupMessage.SplitBillType))
             return Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.InvalidMessageType, "Loại tin nhắn này không hỗ trợ chỉnh sửa.");
         if (r.ClientRequestId == Guid.Empty || r.ExpectedRevision < 0 || string.IsNullOrWhiteSpace(r.Content) || r.Content.Trim().Length > 4000
@@ -87,6 +89,8 @@ public sealed class GroupCardHandlers(IApplicationDbContext db, IDateTimeProvide
             return Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.IdempotencyKeyPayloadMismatch, "Mã yêu cầu đã được dùng với nội dung khác.");
         return await Load(r.GroupId, r.MessageId, r.ActorId, ct);
     }
+    private static Result<GroupMessageDto> Recalled() => Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.MessageEditConflict, "Tin nhắn đã được thu hồi.");
+
     private static Result<GroupMessageDto> Conflict(string type) => Result.Failure<GroupMessageDto>(TravelGroupErrorCodes.MessageEditConflict,
         type switch
         {
@@ -120,8 +124,8 @@ public sealed class GroupCardHandlers(IApplicationDbContext db, IDateTimeProvide
             && (m.MessageType == GroupMessage.PollType || m.MessageType == GroupMessage.BroadcastType || m.MessageType == GroupMessage.RollCallType)
             && (r.BeforeMessageId == null || m.Id < r.BeforeMessageId)).OrderByDescending(m => m.Id).Select(m => m.Id).Take(r.Limit + 1).ToListAsync(ct);
         var more = ids.Count > r.Limit; if (more) ids.RemoveAt(ids.Count - 1);
-        var items = await GroupMessageReader.ReadAsync(db, r.GroupId, r.ActorId, ids, ct);
-        return Result.Success(new ImportantGroupMessagePage(items.OrderByDescending(m => m.MessageId).ToArray(), more ? ids[^1] : null));
+        var items = await GroupMessageReader.ReadAsync(db, r.GroupId, r.ActorId, ids, ct, actions);
+        return Result.Success(new ImportantGroupMessagePage(items.Where(m => !m.Recalled).OrderByDescending(m => m.MessageId).ToArray(), more ? ids[^1] : null));
     }
     public async Task<Result<IReadOnlyList<GroupPollVoterDto>>> Handle(GetGroupPollVotes r, CancellationToken ct)
     {

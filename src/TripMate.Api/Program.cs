@@ -46,6 +46,9 @@ try
     builder.Services.AddInfrastructure(builder.Configuration);
     builder.Services.AddDevTourSearch(builder.Configuration, builder.Environment);
     builder.Services.AddSignalR();
+    builder.Services.AddScoped<SignalRChatActionNotifier>();
+    builder.Services.AddSingleton<FileChatMessageActions>();
+    builder.Services.AddSingleton<IChatMessageActions>(sp => sp.GetRequiredService<FileChatMessageActions>());
     builder.Services.AddScoped<TripMate.Application.Features.DirectChat.IDirectChatNotifier, SignalRDirectChatNotifier>();
     builder.Services.AddScoped<TripMate.Application.Features.ChatGroups.IChatGroupNotifier, SignalRChatGroupNotifier>();
     builder.Services.AddSingleton<IWeatherSafetyReviewNotifier, SignalRWeatherSafetyReviewNotifier>();
