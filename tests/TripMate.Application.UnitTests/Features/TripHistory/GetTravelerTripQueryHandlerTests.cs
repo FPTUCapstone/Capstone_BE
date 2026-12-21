@@ -64,6 +64,44 @@ public sealed class GetTravelerTripQueryHandlerTests
     }
 
     [Fact]
+    public async Task Booking_ReturnsOnlyTheSavedStopsWithinTheBookedDeparture()
+    {
+        var data = await NewDataAsync();
+        await using var db = data.Db;
+        var schedule = await data.AddScheduleAsync(Departure);
+        var booking = await data.AddBookingAsync(TravelerId, schedule, BookingStatus.Completed);
+        var seed = await data.AddItineraryAsync(TravelerId);
+        var poiId = seed.Items.First().PointOfInterestId!.Value;
+        var saved = Itinerary.CreateBookedTour(TravelerId, booking.BookingCode, booking.Id, schedule.TourId,
+            Departure.AddDays(-1), Departure, Departure.AddHours(8));
+        saved.AddItem(ItineraryItem.CreateVisit(1, poiId, Departure.AddHours(7), Departure.AddHours(8), true, null, null));
+        db.Itineraries.Add(saved);
+        await db.SaveChangesAsync();
+
+        var result = await Handle(data, TripRecordKinds.CommerceBooking, booking.Id);
+
+        result.Value.Stops.Should().ContainSingle().Which.PlannedDepartureUtc.Should().Be(Departure.AddHours(8));
+    }
+
+    [Fact]
+    public async Task Booking_WithInvalidSavedTimeline_OmitsTheContradictorySnapshot()
+    {
+        var data = await NewDataAsync();
+        await using var db = data.Db;
+        var schedule = await data.AddScheduleAsync(Departure);
+        var booking = await data.AddBookingAsync(TravelerId, schedule, BookingStatus.Completed);
+        var seed = await data.AddItineraryAsync(TravelerId);
+        var saved = Itinerary.CreateBookedTour(TravelerId, booking.BookingCode, booking.Id, schedule.TourId,
+            Departure.AddDays(-1), Departure, Departure.AddHours(8));
+        saved.AddItem(ItineraryItem.CreateVisit(1, seed.Items.First().PointOfInterestId!.Value,
+            Departure.AddHours(7), Departure.AddHours(9), true, null, null));
+        db.Itineraries.Add(saved);
+        await db.SaveChangesAsync();
+
+        (await Handle(data, TripRecordKinds.CommerceBooking, booking.Id)).Value.Stops.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Booking_WithNoParticipantRows_HasZeroCounts()
     {
         var data = await NewDataAsync();

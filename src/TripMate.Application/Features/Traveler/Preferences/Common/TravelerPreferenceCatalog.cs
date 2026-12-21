@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Scheduling.Common;
+using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
@@ -96,6 +97,12 @@ internal sealed class InterestOptionCatalog
 
     private readonly Dictionary<string, string> _byToken = new(StringComparer.Ordinal);
 
+    // Scoring groups entertainment and adventure together. Selection must keep both tags independent.
+    private static string PreferenceToken(string value) =>
+        PoiCategoryNames.Fold(value) == "giai tri"
+            ? "giai tri"
+            : TravelerPreferenceScoring.NormalizePoiPreferenceToken(value);
+
     private InterestOptionCatalog(IEnumerable<string> tagNames)
     {
         Options = tagNames
@@ -106,11 +113,12 @@ internal sealed class InterestOptionCatalog
                 name))
             .OrderBy(option => option.Key, StringComparer.OrdinalIgnoreCase)
             .ThenBy(option => option.Label, StringComparer.Ordinal)
+            .DistinctBy(option => PreferenceToken(option.Key), StringComparer.Ordinal)
             .ToArray();
         foreach (var option in Options)
         {
-            _byToken.TryAdd(TravelerPreferenceScoring.NormalizePoiPreferenceToken(option.Key), option.Key);
-            _byToken.TryAdd(TravelerPreferenceScoring.NormalizePoiPreferenceToken(option.Label!), option.Key);
+            _byToken.TryAdd(PreferenceToken(option.Key), option.Key);
+            _byToken.TryAdd(PreferenceToken(option.Label!), option.Key);
         }
 
         foreach (var (subTagToken, parentToken) in GranularSubTagToParentToken)
@@ -129,7 +137,7 @@ internal sealed class InterestOptionCatalog
             return false;
         }
 
-        var normalized = TravelerPreferenceScoring.NormalizePoiPreferenceToken(name);
+        var normalized = PreferenceToken(name);
         return !GranularSubTagToParentToken.ContainsKey(normalized)
             && !ExcludedAttributeTagTokens.Contains(normalized);
     }
@@ -146,7 +154,7 @@ internal sealed class InterestOptionCatalog
     /// <summary>Resolves only currently selectable dictionary values and their aliases.</summary>
     public string? Canonicalize(string? value) =>
         !string.IsNullOrWhiteSpace(value)
-        && _byToken.TryGetValue(TravelerPreferenceScoring.NormalizePoiPreferenceToken(value), out var key)
+        && _byToken.TryGetValue(PreferenceToken(value), out var key)
             ? key
             : null;
 
@@ -155,7 +163,7 @@ internal sealed class InterestOptionCatalog
         string.IsNullOrWhiteSpace(value)
             ? null
             : TravelerPreferenceKeys.InterestKeys.FirstOrDefault(key =>
-                key == TravelerPreferenceScoring.NormalizePoiPreferenceToken(value));
+                key == PreferenceToken(value));
 }
 
 /// <summary>Serialization and mapping helpers shared by the UC-09 handlers.</summary>
