@@ -7,6 +7,7 @@ using TripMate.Application.Features.PointsOfInterest.Explore;
 using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
+using TripMate.Domain.Enums;
 using TripMate.Infrastructure.Persistence;
 
 namespace TripMate.Application.UnitTests.Features.PointsOfInterest.Explore;
@@ -169,11 +170,142 @@ public sealed class DiscoverPoisTests
         Assert.Equal(beach.Id, Assert.Single(byAddress.Items).Id);
     }
 
+    [Theory]
+    [InlineData(3, new[] { "B place", "A place" })]
+    [InlineData(20, new[] { "A place", "B place" })]
+    public async Task RecentlyVisitedMatchComesLastAmongMatchesUntilCooldownEnds(int daysAgo, string[] expected)
+    {
+        await using var db = CreateDb();
+        var (a, _) = await SeedTwoCultureMatchesAsync(db);
+        db.PoiVisitedMarks.Add(PoiVisitedMark.Create(11, a.Id, Now.AddDays(-daysAgo)));
+        await db.SaveChangesAsync();
+
+        var page = await DiscoverAsync(db);
+
+        Assert.Equal(expected, page.Items.Select(p => p.Name).ToArray());
+        Assert.Equal(2, page.PersonalizedCount);
+        Assert.All(page.Items, p => Assert.NotNull(p.RecommendationReason));
+    }
+
+    [Fact]
+    public async Task NotInterestedFromExploreDropsPlaceFromMatchesButKeepsItInTheList()
+    {
+        await using var db = CreateDb();
+        var (a, b) = await SeedTwoCultureMatchesAsync(db);
+        db.RecommendationBehaviorEvents.Add(ExploreEvent(11, a.Id, RecommendationEventType.Dislike,
+            RecommendationCaptureSource.Explore, Now.AddMinutes(-5)));
+        await db.SaveChangesAsync();
+
+        var page = await DiscoverAsync(db);
+
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal(1, page.PersonalizedCount);
+        Assert.Equal(new[] { b.Id, a.Id }, page.Items.Select(p => p.Id).ToArray());
+        Assert.Null(page.Items.Single(p => p.Id == a.Id).RecommendationReason);
+        Assert.NotNull(page.Items.Single(p => p.Id == b.Id).RecommendationReason);
+    }
+
+    [Fact]
+    public async Task NotInterestedIsDroppedFromStyleMatchesToo()
+    {
+        await using var db = CreateDb();
+        var (a, _) = await SeedTwoCultureMatchesAsync(db);
+        db.RecommendationBehaviorEvents.Add(ExploreEvent(11, a.Id, RecommendationEventType.Dislike,
+            RecommendationCaptureSource.Explore, Now.AddMinutes(-5)));
+        await db.SaveChangesAsync();
+
+        var page = await DiscoverAsync(db, style: "culture");
+
+        Assert.Equal(1, page.PersonalizedCount);
+        Assert.Null(page.Items.Single(p => p.Id == a.Id).RecommendationReason);
+    }
+
+    [Fact]
+    public async Task LaterLikeFromPoiDetailPromotesADismissedPlaceAgain()
+    {
+        await using var db = CreateDb();
+        var (a, _) = await SeedTwoCultureMatchesAsync(db);
+        db.RecommendationBehaviorEvents.AddRange(
+            ExploreEvent(11, a.Id, RecommendationEventType.Dislike, RecommendationCaptureSource.Explore, Now.AddDays(-2)),
+            ExploreEvent(11, a.Id, RecommendationEventType.Like, RecommendationCaptureSource.PoiDetail, Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var page = await DiscoverAsync(db);
+
+        Assert.Equal(2, page.PersonalizedCount);
+        Assert.NotNull(page.Items.Single(p => p.Id == a.Id).RecommendationReason);
+    }
+
+    [Fact]
+    public async Task DislikeFromAnItineraryEditDoesNotDismissThePlace()
+    {
+        await using var db = CreateDb();
+        var (a, _) = await SeedTwoCultureMatchesAsync(db);
+        db.RecommendationBehaviorEvents.Add(RecommendationBehaviorEvent.Create(11, a.Id, 1,
+            RecommendationEventType.Dislike, null, null, false, RecommendationCaptureSource.ItineraryEdit,
+            Now.AddMinutes(-5), Guid.NewGuid()));
+        await db.SaveChangesAsync();
+
+        var page = await DiscoverAsync(db);
+
+        Assert.Equal(2, page.PersonalizedCount);
+        Assert.NotNull(page.Items.Single(p => p.Id == a.Id).RecommendationReason);
+    }
+
+    [Fact]
+    public async Task AnotherTravelersSignalsDoNotChangeTheRanking()
+    {
+        await using var db = CreateDb();
+        var (a, b) = await SeedTwoCultureMatchesAsync(db);
+        db.RecommendationBehaviorEvents.Add(ExploreEvent(12, a.Id, RecommendationEventType.Dislike,
+            RecommendationCaptureSource.Explore, Now.AddMinutes(-5)));
+        db.PoiVisitedMarks.Add(PoiVisitedMark.Create(12, a.Id, Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var page = await DiscoverAsync(db);
+
+        Assert.Equal(2, page.PersonalizedCount);
+        Assert.Equal(new[] { a.Id, b.Id }, page.Items.Select(p => p.Id).ToArray());
+    }
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 21, 3, 0, 0, TimeSpan.Zero);
+
+    private static async Task<(PointOfInterest A, PointOfInterest B)> SeedTwoCultureMatchesAsync(ApplicationDbContext db)
+    {
+        var culture = PoiCategory.Create("Culture", null);
+        var a = PointOfInterest.Create(culture, "A place", 16m, 108m, 1, Now);
+        var b = PointOfInterest.Create(culture, "B place", 16m, 108m, 1, Now);
+        a.SetCity("Đà Nẵng");
+        b.SetCity("Đà Nẵng");
+        db.PointsOfInterest.AddRange(a, b);
+        db.TravelerProfiles.AddRange(
+            TravelerProfile.Create(11, "[\"culture\"]", Now),
+            TravelerProfile.Create(12, "[\"culture\"]", Now));
+        await db.SaveChangesAsync();
+        return (a, b);
+    }
+
+    private static RecommendationBehaviorEvent ExploreEvent(
+        long travelerId, long poiId, RecommendationEventType type, RecommendationCaptureSource source,
+        DateTimeOffset occurredAt) =>
+        RecommendationBehaviorEvent.Create(travelerId, poiId, null, type, null, null, null, source, occurredAt,
+            Guid.NewGuid());
+
+    private static async Task<PagedPoiResponseDto> DiscoverAsync(ApplicationDbContext db, string? style = null)
+    {
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var handler = CreateHandler(db, cache, Now);
+        var result = await handler.Handle(new DiscoverPoisQuery(11, new ExplorePoisQuery { City = "Đà Nẵng" },
+            DiscoverPoisQuery.FeedPersonalized, style), default);
+        return result.Value;
+    }
+
     private static ApplicationDbContext CreateDb() =>
         new(new DbContextOptionsBuilder<ApplicationDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
-    private static DiscoverPoisQueryHandler CreateHandler(ApplicationDbContext db, IMemoryCache cache) =>
-        new(db, new FakeDateTimeProvider { UtcNow = DateTimeOffset.UtcNow },
+    private static DiscoverPoisQueryHandler CreateHandler(
+        ApplicationDbContext db, IMemoryCache cache, DateTimeOffset? now = null) =>
+        new(db, new FakeDateTimeProvider { UtcNow = now ?? DateTimeOffset.UtcNow },
             NullLogger<ExplorePoisQueryHandler>.Instance, cache, new PersonalBehaviorFeatureAggregator(db),
             Options.Create(new PersonalizationRankingOptions()));
 }
