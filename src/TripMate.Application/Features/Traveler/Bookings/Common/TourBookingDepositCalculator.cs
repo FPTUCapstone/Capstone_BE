@@ -15,6 +15,7 @@ public sealed record TourBookingDepositQuote(
 {
     public const string ReasonNotEnabled = "NotEnabled";
     public const string ReasonBalanceDeadlinePassed = "BalanceDeadlinePassed";
+    public const string ReasonBalanceDeadlineTooSoon = "BalanceDeadlineTooSoon";
     public const string ReasonZeroOrMinimalTotal = "ZeroOrMinimalTotal";
 }
 
@@ -26,6 +27,12 @@ public sealed record TourBookingDepositQuote(
 /// </summary>
 public static class TourBookingDepositCalculator
 {
+    /// <summary>
+    /// Minimum buffer required before the balance settlement deadline so a traveler who selects
+    /// deposit payment always has at least 48 hours to pay the remaining balance.
+    /// </summary>
+    public static readonly TimeSpan MinLeadBeforeBalanceDeadline = TimeSpan.FromHours(48);
+
     public static TourBookingDepositQuote Evaluate(
         Tour tour,
         TourSchedule schedule,
@@ -50,13 +57,27 @@ public static class TourBookingDepositCalculator
         decimal depositPercent = tour.DepositPercent.Value;
         int dueDays = tour.BalanceDueDaysBeforeDeparture.Value;
         DateTimeOffset balanceDueAtUtc = schedule.StartAtUtc.AddDays(-dueDays);
+        DateTimeOffset utcNow = nowUtc.ToUniversalTime();
 
-        if (nowUtc.ToUniversalTime() >= balanceDueAtUtc)
+        if (utcNow >= balanceDueAtUtc)
         {
             return new TourBookingDepositQuote(
                 AllowDeposit: true,
                 DepositEligible: false,
                 DepositIneligibleReason: TourBookingDepositQuote.ReasonBalanceDeadlinePassed,
+                DepositPercent: depositPercent,
+                BalanceDueDaysBeforeDeparture: dueDays,
+                BalanceDueAtUtc: balanceDueAtUtc,
+                DepositAmount: null,
+                BalanceAmount: 0m);
+        }
+
+        if (balanceDueAtUtc - utcNow < MinLeadBeforeBalanceDeadline)
+        {
+            return new TourBookingDepositQuote(
+                AllowDeposit: true,
+                DepositEligible: false,
+                DepositIneligibleReason: TourBookingDepositQuote.ReasonBalanceDeadlineTooSoon,
                 DepositPercent: depositPercent,
                 BalanceDueDaysBeforeDeparture: dueDays,
                 BalanceDueAtUtc: balanceDueAtUtc,
