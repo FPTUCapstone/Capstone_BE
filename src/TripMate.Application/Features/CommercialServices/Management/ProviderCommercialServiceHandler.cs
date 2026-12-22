@@ -79,6 +79,7 @@ public sealed class ProviderCommercialServiceHandler(
         }
 
         var ownedPoiIds = await GetActiveLinkedPoiIdsAsync(provider.Id, cancellationToken);
+        var paymentChannelReady = await HasReadyPaymentChannelAsync(provider.UserId, cancellationToken);
         var now = clock.UtcNow;
 
         var rows = await db.CommercialServices.AsNoTracking()
@@ -113,6 +114,8 @@ public sealed class ProviderCommercialServiceHandler(
                 FutureOpenSlotCount = db.ServiceAvailability.Count(slot =>
                     slot.ServiceId == service.Id && slot.StartsAtUtc > now && slot.Quantity > 0),
                 service.LastUpdatedAtUtc,
+                service.PaymentPolicy,
+                service.DepositPercent,
             })
             .ToListAsync(cancellationToken);
 
@@ -136,7 +139,10 @@ public sealed class ProviderCommercialServiceHandler(
             item.CancellationPolicySummary,
             CommercialServiceAttributeSanitizer.Sanitize(item.ServiceCategory, item.AttributesJson),
             item.FutureOpenSlotCount,
-            item.LastUpdatedAtUtc)).ToList();
+            item.LastUpdatedAtUtc,
+            item.PaymentPolicy,
+            item.DepositPercent,
+            paymentChannelReady)).ToList();
 
         return Result.Success<IReadOnlyList<ProviderManagedServiceDto>>(items);
     }
@@ -195,7 +201,8 @@ public sealed class ProviderCommercialServiceHandler(
         db.CommercialServices.Add(entity);
         await db.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(ToDto(entity, linkedPoi.Name, futureOpenSlotCount: 0));
+        var paymentChannelReady = await HasReadyPaymentChannelAsync(provider.UserId, cancellationToken);
+        return Result.Success(ToDto(entity, linkedPoi.Name, futureOpenSlotCount: 0, paymentChannelReady));
     }
 
     public async Task<Result<ProviderManagedServiceDto>> Handle(
@@ -285,7 +292,8 @@ public sealed class ProviderCommercialServiceHandler(
         var openSlotCount = await db.ServiceAvailability.AsNoTracking()
             .CountAsync(slot => slot.ServiceId == entity.Id && slot.StartsAtUtc > now && slot.Quantity > 0, cancellationToken);
 
-        return Result.Success(ToDto(entity, poiName, openSlotCount));
+        var paymentChannelReady = await HasReadyPaymentChannelAsync(provider.UserId, cancellationToken);
+        return Result.Success(ToDto(entity, poiName, openSlotCount, paymentChannelReady));
     }
 
     public async Task<Result<ProviderManagedServiceDto>> Handle(
@@ -371,7 +379,8 @@ public sealed class ProviderCommercialServiceHandler(
             var openSlotCount = await db.ServiceAvailability.AsNoTracking()
                 .CountAsync(slot => slot.ServiceId == entity.Id && slot.StartsAtUtc > now && slot.Quantity > 0, cancellationToken);
 
-            return Result.Success(ToDto(entity, poiName, openSlotCount));
+            var paymentChannelReady = await HasReadyPaymentChannelAsync(provider.UserId, cancellationToken);
+            return Result.Success(ToDto(entity, poiName, openSlotCount, paymentChannelReady));
         }
         finally
         {
@@ -405,6 +414,13 @@ public sealed class ProviderCommercialServiceHandler(
             .Where(link => link.ServiceProviderId == providerId && link.Poi.Status == PointOfInterestStatus.Active)
             .Select(link => link.PointOfInterestId)
             .ToListAsync(cancellationToken);
+
+    private Task<bool> HasReadyPaymentChannelAsync(long? providerUserId, CancellationToken cancellationToken) =>
+        providerUserId is long userId
+            ? db.OperatorPaymentChannels.AsNoTracking()
+                .AnyAsync(channel => channel.TourOperatorUserId == userId
+                    && channel.Status == OperatorPaymentChannel.StatusReady, cancellationToken)
+            : Task.FromResult(false);
 
     private static Result<ValidatedServiceFields> ValidateInput(
         SaveProviderCommercialServiceInput? input,
@@ -549,7 +565,8 @@ public sealed class ProviderCommercialServiceHandler(
     private static ProviderManagedServiceDto ToDto(
         CommercialService service,
         string? poiName,
-        int futureOpenSlotCount) =>
+        int futureOpenSlotCount,
+        bool paymentChannelReady) =>
         new(
             service.Id,
             service.PoiId,
@@ -570,7 +587,10 @@ public sealed class ProviderCommercialServiceHandler(
             service.CancellationPolicySummary,
             CommercialServiceAttributeSanitizer.Sanitize(service.ServiceCategory, service.AttributesJson),
             futureOpenSlotCount,
-            service.LastUpdatedAtUtc);
+            service.LastUpdatedAtUtc,
+            service.PaymentPolicy,
+            service.DepositPercent,
+            paymentChannelReady);
 
     private async Task DeleteUncommittedPhotoAsync(string publicId)
     {

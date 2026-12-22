@@ -64,4 +64,16 @@ public sealed class StayInquiry : BaseEntity
         Status = Replied;
         return true;
     }
+
+    /// <summary>
+    /// Allows declining a <see cref="Sent"/> or <see cref="Replied"/> inquiry (for example after withdrawing an offer
+    /// or running out of rooms). The caller must guard against an accepted offer under the inquiry lock.
+    /// </summary>
+    public bool TryDecline(string reply)
+    {
+        if (Status == Declined || string.IsNullOrWhiteSpace(reply)) return false;
+        Status = Declined;
+        Reply = reply.Trim();
+        return true;
+    }
 }

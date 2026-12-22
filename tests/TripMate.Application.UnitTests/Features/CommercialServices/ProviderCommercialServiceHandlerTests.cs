@@ -434,6 +434,25 @@ public sealed class ProviderCommercialServiceHandlerTests
 
         var listed = await handler.Handle(new ListProviderManagedServicesQuery(), default);
         listed.Value.Should().ContainSingle(item => item.Id == created.Value.Id);
+        listed.Value![0].PaymentPolicy.Should().Be(CommercialService.PaymentPolicyPayAtVenue);
+        listed.Value[0].DepositPercent.Should().BeNull();
+        listed.Value[0].PaymentChannelReady.Should().BeFalse();
+
+        // Once the provider configures Full payment and has a Ready channel, the managed list exposes both.
+        var roomEntity = await fixture.Database.CommercialServices.AsTracking().SingleAsync(item => item.Id == created.Value.Id);
+        roomEntity.SetPaymentPolicy(CommercialService.PaymentPolicyFull, null, Now);
+        var channel = OperatorPaymentChannel.Create(30L, Now);
+        channel.SetCredentialRefs("client", "api", "checksum", "0123456789", "PARTNER", "970436", Now);
+        channel.MarkReady("0123456789", "PARTNER", "970436", "https://api.example.test/webhooks/payos", Now);
+        fixture.Database.OperatorPaymentChannels.Add(channel);
+        await fixture.Database.SaveChangesAsync();
+
+        var refreshed = await handler.Handle(new ListProviderManagedServicesQuery(), default);
+        refreshed.Value!.Should().ContainSingle(item =>
+            item.Id == created.Value.Id
+            && item.PaymentPolicy == CommercialService.PaymentPolicyFull
+            && item.DepositPercent == null
+            && item.PaymentChannelReady);
 
         var updated = await handler.Handle(new UpdateProviderCommercialServiceCommand(created.Value.Id,
             Room(fixture.Poi.Id, name: "Deluxe Ocean", capacity: 6, price: 1_500_000m, availability: CommercialService.AvailabilityUnavailable)), default);

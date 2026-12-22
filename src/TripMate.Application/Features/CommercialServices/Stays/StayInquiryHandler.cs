@@ -37,7 +37,8 @@ public sealed record StayNearbyOrigin(decimal? Latitude, decimal? Longitude, dec
 }
 public sealed record StayInquiryView(long Id, long PoiId, string FacilityName, long? ItineraryId, DateOnly Arrival,
     DateOnly Departure, int Guests, string ContactName, string Contact, string? Note, string Status, string? Reply,
-    bool CanUseStartPoint = false, ServiceOfferView? Offer = null);
+    bool CanUseStartPoint = false, ServiceOfferView? Offer = null,
+    string? FacilityAddress = null, decimal? FacilityLatitude = null, decimal? FacilityLongitude = null);
 public sealed record StayInquiryBody(long PoiId, DateOnly Arrival, DateOnly Departure, int Guests,
     string? ContactName, string? Contact, string? Note, long? ItineraryId);
 public sealed record ListStayFacilities(long? ItineraryId, string? Query, long? BeforeId, bool Provider, long? PoiId = null,
@@ -454,8 +455,39 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
             var inquiry = await db.StayInquiries.AsTracking().SingleOrDefaultAsync(item =>
                 item.Id == request.Id && OwnedPoiIds(actorId).Contains(item.PoiId), ct);
             if (inquiry is null) return NotFound<StayInquiryView>();
-            if (!inquiry.TryReply(request.Declined, reply))
-                return inquiry.Reply == reply && inquiry.Status == (request.Declined ? StayInquiry.Declined : StayInquiry.Replied)
+            if (request.Declined)
+            {
+                if (inquiry.Status == StayInquiry.Declined)
+                    return inquiry.Reply == reply
+                        ? Result.Success(await FindView(inquiry.Id, ct))
+                        : Conflict<StayInquiryView>("Yêu cầu đã được xử lý.");
+                if (await db.ServiceOffers.AnyAsync(
+                        item => item.StayInquiryId == inquiry.Id && item.Status == ServiceOffer.Accepted, ct))
+                    return Conflict<StayInquiryView>("Khách đã chấp nhận báo giá nên không thể từ chối yêu cầu này.");
+
+                var now = clock.UtcNow;
+                var openOffer = await db.ServiceOffers.AsTracking().SingleOrDefaultAsync(
+                    item => item.StayInquiryId == inquiry.Id && item.Status == ServiceOffer.Open, ct);
+                if (openOffer is not null)
+                {
+                    if (openOffer.TryWithdraw(now))
+                    {
+                        AddAudit(actorId, OfferWithdrawnAction, openOffer, now, null);
+                    }
+                    else
+                    {
+                        openOffer.TryExpire(now);
+                    }
+                }
+
+                inquiry.TryDecline(reply);
+                AddNotice(inquiry.TravelerId, inquiry.Id, "StayInquiryResponded", "Phản hồi yêu cầu lưu trú",
+                    "Cơ sở đã cập nhật yêu cầu của bạn.", now);
+                await db.SaveChangesAsync(ct);
+                return Result.Success(await FindView(inquiry.Id, ct));
+            }
+            if (!inquiry.TryReply(false, reply))
+                return inquiry.Reply == reply && inquiry.Status == StayInquiry.Replied
                     ? Result.Success(await FindView(inquiry.Id, ct))
                     : Conflict<StayInquiryView>("Yêu cầu đã được xử lý.");
             AddNotice(inquiry.TravelerId, inquiry.Id, "StayInquiryResponded", "Phản hồi yêu cầu lưu trú",
@@ -486,7 +518,13 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
                select new StayInquiryView(inquiry.Id, inquiry.PoiId, poi.Name, inquiry.ItineraryId, inquiry.Arrival, inquiry.Departure,
                    inquiry.Guests, inquiry.ContactName, inquiry.Contact, inquiry.Note, inquiry.Status, inquiry.Reply,
                    poi.Latitude >= -90m && poi.Latitude <= 90m && poi.Longitude >= -180m && poi.Longitude <= 180m
-                       && (poi.Latitude != 0m || poi.Longitude != 0m) && publicPoiIds.Contains(poi.Id));
+                       && (poi.Latitude != 0m || poi.Longitude != 0m) && publicPoiIds.Contains(poi.Id),
+                   null,
+                   poi.Address,
+                   poi.Latitude >= -90m && poi.Latitude <= 90m && poi.Longitude >= -180m && poi.Longitude <= 180m
+                       && (poi.Latitude != 0m || poi.Longitude != 0m) ? poi.Latitude : null,
+                   poi.Latitude >= -90m && poi.Latitude <= 90m && poi.Longitude >= -180m && poi.Longitude <= 180m
+                       && (poi.Latitude != 0m || poi.Longitude != 0m) ? poi.Longitude : null);
     }
 
     private async Task<StayInquiryView> FindView(long id, CancellationToken ct) =>
