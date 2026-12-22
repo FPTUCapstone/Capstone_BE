@@ -11,11 +11,11 @@ public sealed record SelectablePoiDto(
     decimal? EstimatedVisitCost,
     bool OpeningHoursKnown,
     bool HasShelter,
-    /// <summary>Opening time for today (Asia/Ho_Chi_Minh), null when unknown or closed all day.</summary>
+    /// <summary>Opening time on the visit day (today in Asia/Ho_Chi_Minh when none is given), null when unknown or closed all day.</summary>
     TimeOnly? TodayOpenTime = null,
-    /// <summary>Closing time for today (Asia/Ho_Chi_Minh), null when unknown or closed all day.</summary>
+    /// <summary>Closing time on the visit day (today in Asia/Ho_Chi_Minh when none is given), null when unknown or closed all day.</summary>
     TimeOnly? TodayCloseTime = null,
-    /// <summary>True when the POI is explicitly closed today (IsClosed=true for today's day-of-week).</summary>
+    /// <summary>True when the POI is explicitly closed on the visit day (IsClosed=true for that day-of-week).</summary>
     bool? IsClosedToday = null);
 
 public sealed record SelectablePoiSearchResult(

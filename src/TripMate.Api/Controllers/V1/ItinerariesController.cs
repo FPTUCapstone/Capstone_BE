@@ -10,6 +10,7 @@ using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.Itineraries.Accept;
 using TripMate.Application.Features.Itineraries.AdjustItems;
 using TripMate.Application.Features.Itineraries.Common;
+using TripMate.Application.Features.Itineraries.Delete;
 using TripMate.Application.Features.Itineraries.FillPrompt;
 using TripMate.Application.Features.Itineraries.GetDetail;
 using TripMate.Application.Features.Itineraries.List;
@@ -175,6 +176,31 @@ public sealed class ItinerariesController(
             new AcceptItineraryCommand(itineraryId, currentUserService.UserId.Value),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
+
+    /// <summary>
+    /// The owner deletes a draft with every version of it. 422 when it is past the draft stage or a trip, booking,
+    /// group, review or pre-trip check points at it.
+    /// </summary>
+    [HttpDelete("{itineraryId:long}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> DeleteDraft(
+        long itineraryId,
+        CancellationToken cancellationToken)
+    {
+        if (!currentUserService.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await Sender.Send(
+            new DeleteDraftItineraryCommand(itineraryId, currentUserService.UserId.Value),
+            cancellationToken);
+        return result.IsSuccess ? NoContent() : HandleFailure(result);
     }
 
     [HttpPost("{itineraryId:long}/regenerate")]

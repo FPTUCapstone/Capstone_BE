@@ -162,10 +162,11 @@ public sealed class SearchSelectablePoisQueryHandler(
         {
             orderedPois = rankedPois.ThenBy(poi => poi.Name).ThenBy(poi => poi.Id);
         }
-        // Compute today's day-of-week in Vietnam time (0=Sunday … 6=Saturday).
+        // The visit day's day-of-week (0=Sunday … 6=Saturday); without one, today in Vietnam time.
         var vietnamZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
-        var todayVietnam = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTime.UtcNow, vietnamZone).Date);
-        var todayDow = (byte)todayVietnam.DayOfWeek;
+        var visitDay = request.VisitDate
+            ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTime.UtcNow, vietnamZone).Date);
+        var todayDow = (byte)visitDay.DayOfWeek;
 
         // Project only the columns we need; loading full entities would SELECT unmapped columns.
         var items = offset > int.MaxValue
