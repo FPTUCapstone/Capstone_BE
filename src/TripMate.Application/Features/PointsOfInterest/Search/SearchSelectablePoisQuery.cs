@@ -13,5 +13,7 @@ public sealed record SearchSelectablePoisQuery(
     int PageSize,
     bool ExcludeFoodAndDrink = false,
     bool ExcludeAccommodation = false,
-    bool FavoritesOnly = false)
+    bool FavoritesOnly = false,
+    // The day the traveler visits: the hours returned are that day's. Null means today (Vietnam time).
+    DateOnly? VisitDate = null)
     : IRequest<Result<SelectablePoiSearchResult>>;
