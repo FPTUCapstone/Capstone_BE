@@ -78,12 +78,15 @@ public static class ServiceCapacity
         }
         if (outOnHire == 0) return true;
 
-        var slots = db.ServiceAvailability.AsNoTracking().Where(s => s.ServiceId == booking.ServiceId);
+        // TM-253 service terms §3.5: a slot with no quantity is closed to new bookings, not a fleet without vehicles,
+        // so only open slots tell how many vehicles the provider runs.
+        var slots = db.ServiceAvailability.AsNoTracking().Where(s => s.ServiceId == booking.ServiceId && s.Quantity > 0);
         var pickupLimit = await slots.Where(s => s.StartsAtUtc == booking.StartAtUtc)
             .Select(s => (int?)s.Quantity).SingleOrDefaultAsync(token);
         var currentLimit = await slots.Where(s => s.StartsAtUtc <= now).OrderByDescending(s => s.StartsAtUtc)
-            .Select(s => s.Quantity).FirstOrDefaultAsync(token);
-        return outOnHire + booking.Quantity <= Math.Min(pickupLimit ?? currentLimit, currentLimit);
+            .Select(s => (int?)s.Quantity).FirstOrDefaultAsync(token);
+        if (currentLimit is not int current) return false;
+        return outOnHire + booking.Quantity <= Math.Min(pickupLimit ?? current, current);
     }
 
     public static async Task<ServiceCapacityResult> CheckAsync(IApplicationDbContext db,

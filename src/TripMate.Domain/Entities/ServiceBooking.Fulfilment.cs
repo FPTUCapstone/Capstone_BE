@@ -26,13 +26,14 @@ public record BillLine(string Name, string Kind, decimal Quantity, decimal UnitP
 /// <see cref="Bill"/> the restaurant bill or a stay's check-out charges, <see cref="Due"/> what is awaiting collection,
 /// <see cref="Collected"/> what the provider confirmed receiving at the venue, <see cref="Outstanding"/> what Staff
 /// concluded was never paid, <see cref="Added"/> approved changes made after the service started.
+/// <see cref="Terms"/> (TM-253) are the service terms agreed when the request was sent; null on older records.
 /// </summary>
 public record ServiceUse(bool Vehicle, decimal Security, decimal Balance, string Stage, List<ServiceEntry> Entries,
     decimal Deduction = 0, string? Issue = null, string? Delivery = null, decimal Bill = 0, bool Restaurant = false,
     List<BillLine>? Lines = null, decimal Due = 0, bool Reported = false, decimal Collected = 0, decimal Outstanding = 0,
     string? After = null, decimal Added = 0, DateTimeOffset? Suggested = null, List<ServiceChange>? Changes = null,
     DateTimeOffset? Reminded = null, int HoldMinutes = 15, int EarlyMinutes = 60, int? Guests = null,
-    LateFeePolicy? LatePolicy = null, decimal LateFee = 0);
+    LateFeePolicy? LatePolicy = null, decimal LateFee = 0, ServiceTerms? Terms = null);
 
 public sealed partial class ServiceBooking
 {
@@ -47,18 +48,20 @@ public sealed partial class ServiceBooking
     public string? FulfilmentJson { get; private set; }
     public bool NeedsReview { get; private set; }
 
-    public void PlanUse(CommercialService? service, int? guests = null)
+    /// <param name="terms">TM-253 (D3): the terms the traveler agreed to, frozen with the record.</param>
+    public void PlanUse(CommercialService? service, int? guests = null, ServiceTerms? terms = null)
     {
         if (FulfilmentJson != null || service?.ServiceCategory is not ("Hotel" or "Vehicle" or "Restaurant")) return;
         var vehicle = service.ServiceCategory == "Vehicle";
-        var terms = LateFeePolicy.For(service);
+        var returnTerms = LateFeePolicy.For(service);
         // A restaurant has no security deposit: the balance is what the estimate leaves to pay at the table. Its hold
         // terms are stored with the booking so later policy changes never alter it.
         FulfilmentJson = JsonSerializer.Serialize(new ServiceUse(vehicle,
-            terms.SecurityPerUnit * Quantity,
+            returnTerms.SecurityPerUnit * Quantity,
             TotalPrice - AmountDueOnline, "Ready", [], Restaurant: service.ServiceCategory == "Restaurant",
             HoldMinutes: (int)RestaurantHoldTime.TotalMinutes, EarlyMinutes: (int)RestaurantEarlySeating.TotalMinutes,
-            Guests: service.ServiceCategory == CommercialService.CategoryHotel ? guests : null, LatePolicy: terms.Policy));
+            Guests: service.ServiceCategory == CommercialService.CategoryHotel ? guests : null, LatePolicy: returnTerms.Policy,
+            Terms: terms));
     }
 
     /// <summary>A hotel stay record: neither a vehicle rental nor a restaurant reservation.</summary>

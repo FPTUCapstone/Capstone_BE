@@ -195,6 +195,30 @@ public sealed class ServiceCapacityAndChangesTests
     private static decimal ToCollect(ServiceBooking booking) => booking.ReadUse()!.Balance + booking.ReadUse()!.Security;
 
     [Theory]
+    [InlineData(2, 0, true)]
+    [InlineData(1, 0, false)]
+    [InlineData(0, 0, true)] // the 10:00 slot is still open with 2 vehicles
+    public async Task A_closed_slot_stops_new_bookings_but_not_the_handover_of_a_confirmed_one(int pickupQty, int nowQty,
+        bool canStart)
+    {
+        // TM-253 service terms §3.5: the provider closed the current hour (Quantity 0) after both rentals were confirmed.
+        var f = await SeedAsync(CommercialService.CategoryVehicle, null, (Five, 2), (Six, pickupQty), (Seven, nowQty));
+        var first = await HoldAsync(f, Five, Seven.AddHours(1), 1);
+        var next = await HoldAsync(f, Six, Seven.AddHours(2), 1);
+        first.ApplyUse("provider", f.Provider.Id, Five, "start", "Biên bản giao xe", ToCollect(first)).Should().BeTrue();
+        first.ApplyUse("traveler", f.Traveler.Id, Five, "receive", null, 0).Should().BeTrue();
+        await f.Db.SaveChangesAsync();
+        var handler = new ServiceOperationsHandler(f.Db,
+            new FakeCurrentUserService { UserId = f.Provider.Id, Role = nameof(UserRole.ServiceProvider) },
+            new FakeDateTimeProvider { UtcNow = Seven.AddMinutes(5) }, f.Locks);
+
+        var result = await handler.Handle(new ServiceOperations("provider", next.Id,
+            new UseChange(Convert.ToBase64String(next.RowVersion), "start", "Giao xe", ToCollect(next))), CancellationToken.None);
+
+        result.IsSuccess.Should().Be(canStart, result.ErrorMessage);
+    }
+
+    [Theory]
     [InlineData(1, true, false, false)]
     [InlineData(1, false, false, false)]
     [InlineData(2, true, false, true)]

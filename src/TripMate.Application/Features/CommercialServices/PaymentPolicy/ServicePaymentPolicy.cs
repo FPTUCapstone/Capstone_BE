@@ -59,6 +59,12 @@ public sealed class ServicePaymentPolicyHandler(IApplicationDbContext db, ICurre
         var service = await ProviderRequestAccess.OwnedServices(db, actorId).AsTracking()
             .SingleOrDefaultAsync(item => item.Id == request.ServiceId, token);
         if (service is null) return NotFound();
+        // TM-253 (D1): a restaurant price is a budget estimate settled on the bill, so it is paid at the venue only.
+        // Restaurant bookings already made with another policy keep their own snapshot and lifecycle.
+        if (service.ServiceCategory == CommercialService.CategoryRestaurant
+            && request.PaymentPolicy != CommercialService.PaymentPolicyPayAtVenue)
+            return Result.Failure<ServicePaymentPolicyDto>(ProviderRequestErrors.InvalidInput,
+                "Nhà hàng chỉ nhận thanh toán tại nhà hàng.");
 
         var channelStatus = await ChannelStatusAsync(actorId, token);
         // Spec P2 / B2: money goes to the provider's own payOS channel, which must be Staff-approved (Ready).

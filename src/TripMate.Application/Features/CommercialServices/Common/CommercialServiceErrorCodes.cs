@@ -13,6 +13,15 @@ public static class CommercialServiceErrorCodes
     /// <summary>TM-231 §12.2 B6: the traveler already has an active request for this service and start (409).</summary>
     public const string DuplicateActiveRequest = "ServiceBooking.DuplicateActiveRequest";
 
+    /// <summary>
+    /// TM-253 (D4): the requested start is less than <c>ServiceBooking.MinimumRequestLead</c> away, so the provider
+    /// would have no time to answer before its response deadline (422).
+    /// </summary>
+    public const string TooSoon = "ServiceBooking.TooSoon";
+
+    /// <summary>TM-253 (D3): the unit price or unit the traveler saw no longer matches the service (409).</summary>
+    public const string PriceChanged = "ServiceBooking.PriceChanged";
+
     /// <summary>TM-231 §12.2 B8: accepting a prepaid request would leave less than the minimum time to pay (422).</summary>
     public const string PaymentWindowTooShort = "ServiceBooking.PaymentWindowTooShort";
 

@@ -32,6 +32,22 @@ public sealed class PaymentPolicyHandlerTests
     }
 
     [Fact]
+    public async Task A_restaurant_is_paid_at_the_venue_only_even_with_a_ready_channel()
+    {
+        await using var fixture = await Fixture.Create(OperatorPaymentChannel.StatusReady, CommercialService.CategoryRestaurant);
+
+        var full = await fixture.Handler().Handle(
+            new UpdateServicePaymentPolicy(fixture.ServiceId, CommercialService.PaymentPolicyFull, null), default);
+        var atVenue = await fixture.Handler().Handle(
+            new UpdateServicePaymentPolicy(fixture.ServiceId, CommercialService.PaymentPolicyPayAtVenue, null), default);
+
+        full.ErrorCode.Should().Be(ProviderRequestErrors.InvalidInput);
+        full.ErrorMessage.Should().Be("Nhà hàng chỉ nhận thanh toán tại nhà hàng.");
+        atVenue.IsSuccess.Should().BeTrue();
+        (await fixture.StoredPolicyAsync()).Should().Be((CommercialService.PaymentPolicyPayAtVenue, (int?)null));
+    }
+
+    [Fact]
     public async Task Pay_at_venue_is_always_allowed()
     {
         await using var fixture = await Fixture.Create();
@@ -151,22 +167,23 @@ public sealed class PaymentPolicyHandlerTests
         public long ServiceId { get; private set; }
         private User Actor { get; set; } = null!;
 
-        public static async Task<Fixture> Create(string? channelStatus = null)
+        public static async Task<Fixture> Create(string? channelStatus = null,
+            string category = CommercialService.CategoryHotel)
         {
             var fixture = new Fixture();
             var db = fixture.Database;
             fixture.Actor = NewProviderUser(30, "partner@example.test");
             db.Users.Add(fixture.Actor);
-            var provider = ServiceProvider.Create("Da Nang Stay", CommercialService.CategoryHotel, ServiceProvider.StatusActive);
+            var provider = ServiceProvider.Create("Da Nang Stay", category, ServiceProvider.StatusActive);
             provider.AssignAccount(fixture.Actor);
             db.ServiceProviders.Add(provider);
-            var poiCategory = PoiCategory.Create(CommercialService.CategoryHotel, null);
+            var poiCategory = PoiCategory.Create(category, null);
             var poi = PointOfInterest.Create(poiCategory, "Da Nang Hotel", 16.05m, 108.2m, 1, Now);
             db.PointsOfInterest.Add(poi);
             await db.SaveChangesAsync();
             db.ProviderPoiLinks.Add(ProviderPoiLink.Create(provider, poi));
-            var service = CommercialService.Create(provider, CommercialService.CategoryHotel, "Deluxe Room", 900000m,
-                CommercialService.PriceUnitPerNight, CommercialService.AvailabilityAvailable, "VND", true,
+            var service = CommercialService.Create(provider, category, "Deluxe Room", 900000m,
+                category == CommercialService.CategoryRestaurant ? CommercialService.PriceUnitPerPerson : CommercialService.PriceUnitPerNight, CommercialService.AvailabilityAvailable, "VND", true,
                 null, null, null, Now, poiId: poi.Id);
             db.CommercialServices.Add(service);
             if (channelStatus is not null) db.OperatorPaymentChannels.Add(Channel(fixture.Actor.Id, channelStatus));
