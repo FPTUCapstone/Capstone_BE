@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
+using TripMate.Application.Features.Operator.CommissionStatements;
 using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Bookings.Common;
 using TripMate.Application.Features.Traveler.Bookings.Contracts;
@@ -95,7 +96,8 @@ public sealed class CreateTourBookingCommandHandler(
             if (!schedule.IsOpenForBooking(now))
                 return Result.Failure<CreateTourBookingResponse>(
                     TourBookingErrorCodes.ScheduleNotOpen, "This tour departure is no longer open for booking.");
-            if (await OverdueRefundTransfers.HasUnsettledAsync(dbContext, schedule.Tour.OperatorUserId, now, transactionCancellationToken))
+            if (await OverdueRefundTransfers.HasUnsettledAsync(dbContext, schedule.Tour.OperatorUserId, now, transactionCancellationToken)
+                || await DirectCommissionAccess.HasOverdueAsync(dbContext, schedule.Tour.OperatorUserId, now, transactionCancellationToken))
                 return Result.Failure<CreateTourBookingResponse>(
                     TourBookingErrorCodes.OperatorBookingsSuspended,
                     "This tour operator is temporarily not accepting new bookings.");
