@@ -1,8 +1,8 @@
 using MediatR;
 
-using Moq;
-
 using Microsoft.Extensions.Caching.Memory;
+
+using Moq;
 
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.PointsOfInterest.Cities;
