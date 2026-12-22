@@ -494,6 +494,12 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             PostTripComplaintErrorCodes.EvidenceLimit or PostTripComplaintErrorCodes.EvidenceType or
                 PostTripComplaintErrorCodes.InvalidInput => StatusCodes.Status422UnprocessableEntity,
             PostTripComplaintErrorCodes.StorageUnavailable => StatusCodes.Status503ServiceUnavailable,
+            TripMate.Application.Features.Traveler.PostTripComplaints.Escalate.EscalateComplaintErrorCodes.InvalidReason =>
+                StatusCodes.Status400BadRequest,
+            TripMate.Application.Features.Traveler.PostTripComplaints.Escalate.EscalateComplaintErrorCodes.NotEligible =>
+                StatusCodes.Status409Conflict,
+            TripMate.Application.Features.Traveler.PostTripComplaints.Escalate.EscalateComplaintErrorCodes.Forbidden =>
+                StatusCodes.Status403Forbidden,
 
             TripMate.Application.Features.Operator.PostTripComplaints.Common.OperatorPostTripComplaintErrorCodes.Unauthorized =>
                 StatusCodes.Status401Unauthorized,

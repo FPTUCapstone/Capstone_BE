@@ -7,6 +7,7 @@ using TripMate.Api.Authorization;
 using TripMate.Api.Common;
 using TripMate.Api.Controllers.V1.Requests;
 using TripMate.Application.Features.Complaints.PartialRefundProposals;
+using TripMate.Application.Features.Traveler.PostTripComplaints.Escalate;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Api.Controllers.V1;
@@ -47,4 +48,21 @@ public sealed class TravelerComplaintsController(ISender sender) : ApiController
                 request.RequestedAmount), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
+
+    [HttpPost("{complaintId:long}/escalate")]
+    [ProducesResponseType(typeof(EscalateRejectedComplaintResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> EscalateRejectedComplaint(long complaintId,
+        EscalateRejectedComplaintRequest request, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(
+            new EscalateRejectedComplaintCommand(complaintId, request.Reason), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
+    }
 }
+
+public sealed record EscalateRejectedComplaintRequest(string? Reason);
