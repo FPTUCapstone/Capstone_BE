@@ -30,7 +30,8 @@ public sealed record UpdatePoiCommand(
     bool ConfirmDuplicate = false,
     string? ReferenceSnapshotToken = null,
     [property: JsonConverter(typeof(StrictStringEnumJsonConverterFactory))]
-    OpeningHoursStatus? OpeningHoursStatus = null)
+    OpeningHoursStatus? OpeningHoursStatus = null,
+    IReadOnlyCollection<PoiOpeningBreakInput>? OpeningBreaks = null)
     : IRequest<Result<UpdatePoiResultDto>>
 {
     public IReadOnlyCollection<long>? RetainedPhotoIds { get; init; }

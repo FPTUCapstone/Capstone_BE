@@ -157,6 +157,12 @@ public sealed class CreatePoiCommandHandler(
                 hours.IsClosed));
         }
 
+        foreach (var pause in request.OpeningBreaks ?? [])
+        {
+            var value = pause.ToValue();
+            pointOfInterest.AddOpeningBreak(PoiOpeningBreak.Create(value.DayOfWeek, value.BreakStart, value.BreakEnd));
+        }
+
         foreach (var tag in tags)
         {
             pointOfInterest.AddTag(tag);
@@ -290,5 +296,9 @@ public sealed class CreatePoiCommandHandler(
                 .ToArray(),
             poi.EstimatedVisitCost,
             poi.SourceUrl,
-            poi.OpeningHoursStatus);
+            poi.OpeningHoursStatus,
+            poi.OpeningBreaks
+                .OrderBy(pause => pause.DayOfWeek)
+                .Select(pause => new PoiOpeningBreakDto(pause.DayOfWeek, pause.BreakStart, pause.BreakEnd))
+                .ToArray());
 }

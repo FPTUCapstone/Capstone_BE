@@ -55,6 +55,7 @@ public sealed class UpdatePoiCommandHandler(
                     // Tracked on purpose: EF must see the child rows to delete the ones that are no longer wanted.
                     var poi = await dbContext.PointsOfInterest
                     .Include(p => p.OpeningHours)
+                    .Include(p => p.OpeningBreaks)
                     .Include(p => p.PoiTags)
                     .FirstOrDefaultAsync(p => p.Id == request.PoiId, token);
                     if (poi is null)
@@ -149,7 +150,11 @@ public sealed class UpdatePoiCommandHandler(
                         hour.IsClosed)),
                     requestedTagIds,
                     // A client that does not send the status keeps the stored one (UC-52 batch C, H3).
-                    request.OpeningHoursStatus ?? poi.OpeningHoursStatus);
+                    request.OpeningHoursStatus ?? poi.OpeningHoursStatus,
+                    // A client that does not send breaks keeps those that still fit the new hours (batch D, B1).
+                    request.OpeningBreaks is null
+                        ? KeptBreaks(before, request.OpeningHours)
+                        : request.OpeningBreaks.Select(pause => pause.ToValue()));
 
                     var changedFields = before.ChangedFields(after);
                     if (changedFields.Count == 0 && !photosChanged)
@@ -284,6 +289,16 @@ public sealed class UpdatePoiCommandHandler(
             logger?.LogWarning(exception, "Could not remove POI photo {PublicId}", publicId);
         }
     }
+
+    /// <summary>The stored breaks that still lie inside the requested hours (a client that sends no breaks).</summary>
+    private static IEnumerable<PoiOpeningBreakValue> KeptBreaks(
+        PoiMasterData stored,
+        IReadOnlyCollection<CreatePoiOpeningHourInput>? hours) =>
+        (stored.OpeningBreaks ?? []).Where(pause =>
+            hours?.FirstOrDefault(day => day?.DayOfWeek == pause.DayOfWeek)
+                is { IsClosed: false, OpenTime: { } open, CloseTime: { } close }
+            && pause.BreakStart > open
+            && pause.BreakEnd < close);
 
     private static Result<UpdatePoiResultDto> InvalidPhoto() =>
         Result.Failure<UpdatePoiResultDto>(

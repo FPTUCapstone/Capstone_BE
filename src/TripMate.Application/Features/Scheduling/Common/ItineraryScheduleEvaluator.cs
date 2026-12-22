@@ -556,19 +556,18 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
         for (var day = 0; day <= lookaheadDays; day++)
         {
             var date = localArrival.Date.AddDays(day);
-            var opening = candidate.OpeningHours.SingleOrDefault(hours =>
-                hours.DayOfWeek == (byte)date.DayOfWeek);
-            if (opening is null)
+            // A break splits the day and a special day replaces it (UC-52 batch D): the visit fits one interval.
+            var intervals = GenerationOpeningSchedule.IntervalsOn(candidate, date);
+            for (var index = 0; index < intervals.Count; index++)
             {
-                continue;
-            }
-
-            DateTimeOffset openUtc = TimeZoneInfo.ConvertTimeToUtc(date.Add(opening.OpenTime.ToTimeSpan()), timeZone);
-            DateTimeOffset closeUtc = TimeZoneInfo.ConvertTimeToUtc(date.Add(opening.CloseTime.ToTimeSpan()), timeZone);
-            var start = arrivalUtc > openUtc ? arrivalUtc : openUtc;
-            if (start.AddMinutes(candidate.VisitDurationMinutes) <= closeUtc)
-            {
-                return start;
+                var opening = intervals[index];
+                DateTimeOffset openUtc = TimeZoneInfo.ConvertTimeToUtc(date.Add(opening.Open.ToTimeSpan()), timeZone);
+                DateTimeOffset closeUtc = TimeZoneInfo.ConvertTimeToUtc(date.Add(opening.Close.ToTimeSpan()), timeZone);
+                var start = arrivalUtc > openUtc ? arrivalUtc : openUtc;
+                if (start.AddMinutes(candidate.VisitDurationMinutes) <= closeUtc)
+                {
+                    return start;
+                }
             }
         }
 
@@ -583,12 +582,22 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
     {
         var localArrival = TimeZoneInfo.ConvertTime(arrivalUtc, timeZone);
         var localDeparture = TimeZoneInfo.ConvertTime(departureUtc, timeZone);
-        var opening = candidate.OpeningHours.SingleOrDefault(hours =>
-            hours.DayOfWeek == (byte)localArrival.DayOfWeek);
+        if (localArrival.Date != localDeparture.Date)
+        {
+            return false;
+        }
 
-        return opening is not null
-            && localArrival.Date == localDeparture.Date
-            && localArrival.TimeOfDay >= opening.OpenTime.ToTimeSpan()
-            && localDeparture.TimeOfDay <= opening.CloseTime.ToTimeSpan();
+        var intervals = GenerationOpeningSchedule.IntervalsOn(candidate, localArrival.Date);
+        for (var index = 0; index < intervals.Count; index++)
+        {
+            var opening = intervals[index];
+            if (localArrival.TimeOfDay >= opening.Open.ToTimeSpan()
+                && localDeparture.TimeOfDay <= opening.Close.ToTimeSpan())
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

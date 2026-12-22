@@ -185,18 +185,31 @@ public sealed class SearchSelectablePoisQueryHandler(
                     poi.EstimatedVisitCost,
                     true,
                     poi.HasShelter,
-                    poi.OpeningHours
-                        .Where(h => h.DayOfWeek == todayDow && !h.IsClosed)
-                        .Select(h => h.OpenTime)
-                        .FirstOrDefault(),
-                    poi.OpeningHours
-                        .Where(h => h.DayOfWeek == todayDow && !h.IsClosed)
-                        .Select(h => h.CloseTime)
-                        .FirstOrDefault(),
-                    poi.OpeningHours
-                        .Where(h => h.DayOfWeek == todayDow)
-                        .Select(h => (bool?)h.IsClosed)
-                        .FirstOrDefault(),
+                    // A special day of the visit day replaces its weekday hours (UC-52 batch D, B6).
+                    poi.OpeningExceptions.Any(e => e.Date == visitDay)
+                        ? poi.OpeningExceptions
+                            .Where(e => e.Date == visitDay && !e.IsClosed)
+                            .Select(e => e.OpenTime)
+                            .FirstOrDefault()
+                        : poi.OpeningHours
+                            .Where(h => h.DayOfWeek == todayDow && !h.IsClosed)
+                            .Select(h => h.OpenTime)
+                            .FirstOrDefault(),
+                    poi.OpeningExceptions.Any(e => e.Date == visitDay)
+                        ? poi.OpeningExceptions
+                            .Where(e => e.Date == visitDay && !e.IsClosed)
+                            .Select(e => e.CloseTime)
+                            .FirstOrDefault()
+                        : poi.OpeningHours
+                            .Where(h => h.DayOfWeek == todayDow && !h.IsClosed)
+                            .Select(h => h.CloseTime)
+                            .FirstOrDefault(),
+                    poi.OpeningExceptions.Any(e => e.Date == visitDay)
+                        ? poi.OpeningExceptions.Any(e => e.Date == visitDay && e.IsClosed)
+                        : poi.OpeningHours
+                            .Where(h => h.DayOfWeek == todayDow)
+                            .Select(h => (bool?)h.IsClosed)
+                            .FirstOrDefault(),
                     poi.OpeningHoursStatus))
                 .ToArrayAsync(cancellationToken);
 

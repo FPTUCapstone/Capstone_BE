@@ -143,6 +143,7 @@ public sealed class CreatePoiSqlServerTests
             "estimatedVisitCost",
             "commercialSourceUrl",
             "openingHoursStatus",
+            "openingBreaks",
         ]);
         payload.GetProperty("id").GetInt64().Should().Be(poi.Id);
         payload.GetProperty("categoryId").GetInt32().Should().Be(poi.CategoryId);

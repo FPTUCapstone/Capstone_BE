@@ -117,6 +117,8 @@ public class ApplicationDbContext(
     public DbSet<RouteSegment> RouteSegments => Set<RouteSegment>();
 
     public DbSet<PoiOpeningHour> PoiOpeningHours => Set<PoiOpeningHour>();
+    public DbSet<PoiOpeningBreak> PoiOpeningBreaks => Set<PoiOpeningBreak>();
+    public DbSet<PoiOpeningException> PoiOpeningExceptions => Set<PoiOpeningException>();
 
     public DbSet<Tag> Tags => Set<Tag>();
 

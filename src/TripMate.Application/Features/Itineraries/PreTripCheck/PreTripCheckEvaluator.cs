@@ -44,7 +44,13 @@ public sealed class PreTripCheckEvaluator(
         foreach (var stop in stops)
         {
             var risks = new List<PreTripRiskDto>();
-            if (PreTripRiskRules.Closure(stop.Status, stop.OpeningHours, stop.ArrivalUtc, stop.DepartureUtc) is { } closure)
+            if (PreTripRiskRules.Closure(
+                    stop.Status,
+                    stop.OpeningHours,
+                    stop.ArrivalUtc,
+                    stop.DepartureUtc,
+                    stop.OpeningBreaks,
+                    stop.OpeningExceptions) is { } closure)
             {
                 risks.Add(closure);
             }
@@ -84,6 +90,11 @@ public sealed class PreTripCheckEvaluator(
             .AsNoTracking()
             .Include(item => item.PointOfInterest!)
             .ThenInclude(poi => poi.OpeningHours)
+            .Include(item => item.PointOfInterest!)
+            .ThenInclude(poi => poi.OpeningBreaks)
+            .Include(item => item.PointOfInterest!)
+            .ThenInclude(poi => poi.OpeningExceptions.Where(
+                exception => exception.Date >= TripMate.Application.Features.Scheduling.Common.RecentSpecialDays.Cutoff()))
             .Where(item => item.ItineraryId == itineraryId
                 && item.Kind == ItineraryItemKind.Visit
                 && item.PlannedArrivalUtc != null
@@ -102,7 +113,9 @@ public sealed class PreTripCheckEvaluator(
                 item.PointOfInterest.Status,
                 item.PointOfInterest.IndoorOutdoor,
                 item.PointOfInterest.OpeningHours.ToArray(),
-                Cell.Of(item.PointOfInterest.Latitude, item.PointOfInterest.Longitude)))
+                Cell.Of(item.PointOfInterest.Latitude, item.PointOfInterest.Longitude),
+                item.PointOfInterest.OpeningBreaks.ToArray(),
+                item.PointOfInterest.OpeningExceptions.ToArray()))
             .ToList();
     }
 
@@ -189,7 +202,9 @@ public sealed class PreTripCheckEvaluator(
         PointOfInterestStatus Status,
         IndoorOutdoorType IndoorOutdoor,
         IReadOnlyCollection<PoiOpeningHour> OpeningHours,
-        Cell Cell);
+        Cell Cell,
+        IReadOnlyCollection<PoiOpeningBreak> OpeningBreaks,
+        IReadOnlyCollection<PoiOpeningException> OpeningExceptions);
 
     /// <summary>About 11 km wide, the same cell as <c>weather-tips</c>, so both share the provider cache.</summary>
     private readonly record struct Cell(decimal Latitude, decimal Longitude)

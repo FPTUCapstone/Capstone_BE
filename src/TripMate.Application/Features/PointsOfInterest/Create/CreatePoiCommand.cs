@@ -26,7 +26,8 @@ public sealed record CreatePoiCommand(
     decimal? EstimatedVisitCost = null,
     string? CommercialSourceUrl = null,
     [property: JsonConverter(typeof(StrictStringEnumJsonConverterFactory))]
-    OpeningHoursStatus? OpeningHoursStatus = null)
+    OpeningHoursStatus? OpeningHoursStatus = null,
+    IReadOnlyCollection<PoiOpeningBreakInput>? OpeningBreaks = null)
     : IRequest<Result<PoiResponseDto>>
 {
     [JsonIgnore]

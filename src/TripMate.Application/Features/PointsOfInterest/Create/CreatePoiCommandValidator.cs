@@ -42,6 +42,10 @@ public sealed class CreatePoiCommandValidator : AbstractValidator<CreatePoiComma
             .Must(value => value is null || Enum.IsDefined(value.Value))
             .WithMessage("Opening hours status must be Verified or Estimated.");
 
+        RuleFor(command => command.OpeningBreaks)
+            .Must((command, breaks) => PoiOpeningBreakInput.FitHours(breaks, command.OpeningHours))
+            .WithMessage(PoiOpeningBreakInput.InvalidMessage);
+
         RuleFor(command => command.AverageVisitDurationMinutes)
             .InclusiveBetween(1, 1_440)
             .When(command => command.AverageVisitDurationMinutes.HasValue);

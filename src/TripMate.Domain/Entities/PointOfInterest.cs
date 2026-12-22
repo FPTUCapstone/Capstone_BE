@@ -17,6 +17,8 @@ public class PointOfInterest : BaseEntity
     public const int DefaultAverageVisitDurationMinutes = 60;
 
     private readonly List<PoiOpeningHour> _openingHours = [];
+    private readonly List<PoiOpeningBreak> _openingBreaks = [];
+    private readonly List<PoiOpeningException> _openingExceptions = [];
     private readonly List<PoiTag> _poiTags = [];
 
     private PointOfInterest()
@@ -100,6 +102,12 @@ public class PointOfInterest : BaseEntity
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
     public IReadOnlyCollection<PoiOpeningHour> OpeningHours => _openingHours.AsReadOnly();
+
+    /// <summary>At most one lunch break per weekday (UC-52 batch D, B1).</summary>
+    public IReadOnlyCollection<PoiOpeningBreak> OpeningBreaks => _openingBreaks.AsReadOnly();
+
+    /// <summary>Special days; managed on their own, never through the master data (UC-52 batch D, B2).</summary>
+    public IReadOnlyCollection<PoiOpeningException> OpeningExceptions => _openingExceptions.AsReadOnly();
 
     public IReadOnlyCollection<PoiTag> PoiTags => _poiTags.AsReadOnly();
 
@@ -414,7 +422,11 @@ public class PointOfInterest : BaseEntity
                     hour.IsClosed))
                 .ToList(),
             _poiTags.Select(ResolveTagId).Distinct().Order().ToList(),
-            OpeningHoursStatus);
+            OpeningHoursStatus,
+            _openingBreaks
+                .OrderBy(pause => pause.DayOfWeek)
+                .Select(pause => new PoiOpeningBreakValue(pause.DayOfWeek, pause.BreakStart, pause.BreakEnd))
+                .ToList());
 
     /// <summary>
     /// Applies validated master data. Child rows are reconciled in place by key (opening hours by
@@ -448,7 +460,8 @@ public class PointOfInterest : BaseEntity
             data.HasShelter,
             data.OpeningHours,
             data.TagIds,
-            data.OpeningHoursStatus);
+            data.OpeningHoursStatus,
+            data.OpeningBreaks);
 
         if (category.Id != normalized.CategoryId)
         {
@@ -480,6 +493,7 @@ public class PointOfInterest : BaseEntity
         }
 
         ReconcileOpeningHours(normalized.OpeningHours);
+        ReconcileOpeningBreaks(normalized.OpeningBreaks ?? []);
         ReconcileTags(normalized.TagIds, tags);
 
         UpdatedAtUtc = nowUtc.ToUniversalTime();
@@ -506,6 +520,55 @@ public class PointOfInterest : BaseEntity
                 existing.Update(value.OpenTime, value.CloseTime, value.IsClosed);
             }
         }
+    }
+
+    private void ReconcileOpeningBreaks(IReadOnlyList<PoiOpeningBreakValue> requested)
+    {
+        var requestedDays = requested.Select(pause => pause.DayOfWeek).ToHashSet();
+        _openingBreaks.RemoveAll(existing => !requestedDays.Contains(existing.DayOfWeek));
+
+        foreach (var value in requested)
+        {
+            var existing = _openingBreaks.SingleOrDefault(pause => pause.DayOfWeek == value.DayOfWeek);
+            if (existing is null)
+            {
+                AddOpeningBreak(PoiOpeningBreak.Create(value.DayOfWeek, value.BreakStart, value.BreakEnd));
+            }
+            else
+            {
+                existing.Update(value.BreakStart, value.BreakEnd);
+            }
+        }
+    }
+
+    /// <summary>Adds a weekday break; the master data checks it lies inside that day's hours.</summary>
+    public void AddOpeningBreak(PoiOpeningBreak openingBreak)
+    {
+        ArgumentNullException.ThrowIfNull(openingBreak);
+
+        if (_openingBreaks.Any(existing => existing.DayOfWeek == openingBreak.DayOfWeek))
+        {
+            throw new InvalidOperationException("Only one break is allowed per day.");
+        }
+
+        openingBreak.AttachTo(this);
+        _openingBreaks.Add(openingBreak);
+    }
+
+    /// <summary>
+    /// The open intervals on a local date by <see cref="PoiOpeningCalendar"/>: a special day wins, otherwise the
+    /// weekday hours split by the break. Null when nothing is known. Needs the hours, breaks and special days loaded.
+    /// </summary>
+    public OpeningIntervals? OpeningIntervalsOn(DateOnly date)
+    {
+        var dayOfWeek = (byte)date.DayOfWeek;
+        var special = _openingExceptions.FirstOrDefault(exception => exception.Date == date);
+        var weekday = _openingHours.FirstOrDefault(hours => hours.DayOfWeek == dayOfWeek);
+        var pause = _openingBreaks.FirstOrDefault(item => item.DayOfWeek == dayOfWeek);
+        return PoiOpeningCalendar.IntervalsOn(
+            weekday is null ? null : new OpeningDay(weekday.IsClosed, weekday.OpenTime, weekday.CloseTime),
+            pause is null ? null : (pause.BreakStart, pause.BreakEnd),
+            special?.ToOpeningDay());
     }
 
     private void ReconcileTags(IReadOnlyList<int> requestedTagIds, IReadOnlyCollection<Tag> tags)

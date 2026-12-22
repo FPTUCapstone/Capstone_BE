@@ -43,4 +43,7 @@ public sealed record PoiDetailDto(
     string? GoogleMapsUrl = null,
     string? GooglePlaceId = null,
     [property: JsonConverter(typeof(StrictStringEnumJsonConverterFactory))]
-    OpeningHoursStatus OpeningHoursStatus = OpeningHoursStatus.Verified);
+    OpeningHoursStatus OpeningHoursStatus = OpeningHoursStatus.Verified,
+    IReadOnlyCollection<PoiOpeningBreakDto>? OpeningBreaks = null,
+    IReadOnlyCollection<OpeningExceptions.PoiOpeningExceptionDto>? UpcomingOpeningExceptions = null,
+    bool IsOnBreakNow = false);
