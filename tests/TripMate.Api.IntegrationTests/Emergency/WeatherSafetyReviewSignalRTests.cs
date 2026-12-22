@@ -4,6 +4,8 @@ using System.Net;
 using FluentAssertions;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -119,6 +121,22 @@ public sealed class WeatherSafetyReviewSignalRTests
         lines.Should().Contain(line => line.Contains("/health"), "other requests stay logged");
         lines.Should().NotContain(line => line.Contains(token));
         lines.Should().NotContain(line => line.Contains("access_token"));
+    }
+
+    [Fact]
+    public async Task IdlePolls_EndBeforeTheWebProxyTimeout()
+    {
+        await using var factory = new TripMateApiFactory();
+
+        var options = factory.Services.GetServices<EndpointDataSource>()
+            .SelectMany(source => source.Endpoints)
+            .Where(endpoint => endpoint.Metadata.GetMetadata<HubMetadata>()?.HubType == typeof(WeatherSafetyReviewHub))
+            .Select(endpoint => endpoint.Metadata.GetMetadata<HttpConnectionDispatcherOptions>())
+            .OfType<HttpConnectionDispatcherOptions>()
+            .ToArray();
+
+        options.Should().NotBeEmpty();
+        options.Should().OnlyContain(option => option.LongPolling.PollTimeout == TimeSpan.FromSeconds(20));
     }
 
     private static User HubUser(long userId, UserRole role) => new()
