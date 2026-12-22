@@ -190,9 +190,9 @@ public sealed class PlanFeasibilityAnalyzer(
     {
         var localStart = TimeZoneInfo.ConvertTime(chosenOnly.StartAtUtc, chosenOnly.TimeZone);
         var latestOpening = chosenOnly.Candidates
-            .SelectMany(candidate => candidate.OpeningHours)
-            .Where(hours => hours.DayOfWeek == (byte)localStart.DayOfWeek)
-            .Select(hours => (TimeSpan?)hours.OpenTime.ToTimeSpan())
+            .Select(candidate => GenerationOpeningSchedule.IntervalsOn(candidate, localStart.Date))
+            .Where(intervals => intervals.Count > 0)
+            .Select(intervals => (TimeSpan?)intervals[0].Open.ToTimeSpan())
             .Max();
         if (latestOpening is not { } opening || opening <= localStart.TimeOfDay)
         {

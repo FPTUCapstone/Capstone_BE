@@ -73,6 +73,8 @@ internal static class PoiUpdateAuditPayload
             PoiMasterDataFields.HasShelter => data.HasShelter,
             PoiMasterDataFields.OpeningHours => data.OpeningHours.ToArray(),
             PoiMasterDataFields.TagIds => data.TagIds.Order().ToArray(),
+            PoiMasterDataFields.OpeningHoursStatus => data.OpeningHoursStatus.ToString(),
+            PoiMasterDataFields.OpeningBreaks => (data.OpeningBreaks ?? []).ToArray(),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(field),
                 field,

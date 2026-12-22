@@ -89,6 +89,8 @@ public class TestDbContext(
     public DbSet<RouteSegment> RouteSegments => Set<RouteSegment>();
 
     public DbSet<PoiOpeningHour> PoiOpeningHours => Set<PoiOpeningHour>();
+    public DbSet<PoiOpeningBreak> PoiOpeningBreaks => Set<PoiOpeningBreak>();
+    public DbSet<PoiOpeningException> PoiOpeningExceptions => Set<PoiOpeningException>();
 
     public DbSet<Tag> Tags => Set<Tag>();
 
@@ -578,6 +580,12 @@ public class TestDbContext(
 
         modelBuilder.Entity<PoiOpeningHour>()
             .HasKey(hours => new { hours.PointOfInterestId, hours.DayOfWeek });
+
+        modelBuilder.Entity<PoiOpeningBreak>()
+            .HasKey(pause => new { pause.PointOfInterestId, pause.DayOfWeek });
+
+        modelBuilder.Entity<PoiOpeningException>()
+            .HasKey(exception => new { exception.PointOfInterestId, exception.Date });
 
         modelBuilder.Entity<SystemConfig>()
             .HasKey(config => config.ConfigKey);

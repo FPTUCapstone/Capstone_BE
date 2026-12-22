@@ -20,6 +20,9 @@ public sealed class GetPoiDetailQueryHandler(
     ILogger<GetPoiDetailQueryHandler> logger)
     : IRequestHandler<GetPoiDetailQuery, Result<PoiDetailDto>>
 {
+    /// <summary>Special days shown to travelers: the next 60 days (UC-52 batch D, B6).</summary>
+    public const int UpcomingSpecialDayHorizonDays = 60;
+
     public async Task<Result<PoiDetailDto>> Handle(
         GetPoiDetailQuery request,
         CancellationToken cancellationToken)
@@ -40,6 +43,7 @@ public sealed class GetPoiDetailQueryHandler(
                 p.Address,
                 p.City,
                 p.IndoorOutdoor,
+                p.OpeningHoursStatus,
                 p.AverageVisitDurationMinutes,
                 p.HasShelter,
                 p.ScenicScore,
@@ -109,7 +113,28 @@ public sealed class GetPoiDetailQueryHandler(
         var averageRating = TripReviewAggregateDto.Round(poi.AverageRating);
         var reviewCount = poi.ReviewCount;
 
-        var isOpenNow = PoiOpeningState.IsOpenNow(openingHours, dateTimeProvider.UtcNow);
+        // UC-52 batch D: the weekday breaks and the special days of the next weeks change "open now".
+        var openingBreaks = await dbContext.PoiOpeningBreaks
+            .AsNoTracking()
+            .Where(pause => pause.PointOfInterestId == request.Id)
+            .OrderBy(pause => pause.DayOfWeek)
+            .Select(pause => new PoiOpeningBreakDto(pause.DayOfWeek, pause.BreakStart, pause.BreakEnd))
+            .ToListAsync(cancellationToken);
+        var today = DateOnly.FromDateTime(dateTimeProvider.UtcNow.ToOffset(TimeSpan.FromHours(7)).Date);
+        var horizon = today.AddDays(UpcomingSpecialDayHorizonDays);
+        var specialDays = await dbContext.PoiOpeningExceptions
+            .AsNoTracking()
+            .Where(exception => exception.PointOfInterestId == request.Id
+                && exception.Date >= today
+                && exception.Date <= horizon)
+            .OrderBy(exception => exception.Date)
+            .ToListAsync(cancellationToken);
+        var upcoming = specialDays.Select(OpeningExceptions.PoiOpeningExceptionDto.From).ToArray();
+        var (isOpenNow, isOnBreakNow) = PoiOpeningState.StateNow(
+            openingHours,
+            openingBreaks,
+            upcoming.Select(item => (item.Date, item.IsClosed, item.OpenTime, item.CloseTime)),
+            dateTimeProvider.UtcNow);
 
         var revision = await dbContext.PoiGuideRevisions.AsNoTracking()
             .Include(r => r.Evidence)
@@ -156,7 +181,11 @@ public sealed class GetPoiDetailQueryHandler(
             poi.City,
             guide,
             poi.GoogleMapsUrl ?? (poi.GooglePlaceId is null ? PoiGoogleMaps.FromSource(poi.SourceUrl) : null),
-            poi.GooglePlaceId);
+            poi.GooglePlaceId,
+            poi.OpeningHoursStatus,
+            openingBreaks,
+            upcoming,
+            isOnBreakNow);
 
         return Result.Success(detailDto);
     }

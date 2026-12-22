@@ -228,6 +228,8 @@ public class ConfirmPasswordResetFlowTests
         DbSet<Domain.Entities.RouteSegment> IApplicationDbContext.RouteSegments => throw new NotSupportedException();
 
         DbSet<Domain.Entities.PoiOpeningHour> IApplicationDbContext.PoiOpeningHours => throw new NotSupportedException();
+        DbSet<Domain.Entities.PoiOpeningBreak> IApplicationDbContext.PoiOpeningBreaks => throw new NotSupportedException();
+        DbSet<Domain.Entities.PoiOpeningException> IApplicationDbContext.PoiOpeningExceptions => throw new NotSupportedException();
 
         DbSet<Domain.Entities.Tag> IApplicationDbContext.Tags => throw new NotSupportedException();
 
@@ -446,6 +448,8 @@ public class ConfirmPasswordResetFlowTests
             modelBuilder.Ignore<Domain.Entities.PoiCategory>();
             modelBuilder.Ignore<Domain.Entities.PointOfInterest>();
             modelBuilder.Ignore<Domain.Entities.PoiOpeningHour>();
+            modelBuilder.Ignore<Domain.Entities.PoiOpeningBreak>();
+            modelBuilder.Ignore<Domain.Entities.PoiOpeningException>();
             modelBuilder.Ignore<Domain.Entities.Tag>();
             modelBuilder.Ignore<Domain.Entities.PoiTag>();
             modelBuilder.Ignore<Domain.Entities.OperatorProfile>();

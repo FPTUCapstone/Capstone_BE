@@ -137,7 +137,8 @@ public sealed class CreatePoiCommandHandler(
             request.IndoorOutdoor ?? IndoorOutdoorType.Outdoor,
             request.AverageVisitDurationMinutes
                 ?? PointOfInterest.DefaultAverageVisitDurationMinutes,
-            request.HasShelter ?? false);
+            request.HasShelter ?? false,
+            request.OpeningHoursStatus ?? OpeningHoursStatus.Verified);
         if (request.IndoorOutdoor.HasValue)
         {
             pointOfInterest.ReviewIndoorOutdoor(request.IndoorOutdoor.Value, now);
@@ -154,6 +155,12 @@ public sealed class CreatePoiCommandHandler(
                 hours.OpenTime,
                 hours.CloseTime,
                 hours.IsClosed));
+        }
+
+        foreach (var pause in request.OpeningBreaks ?? [])
+        {
+            var value = pause.ToValue();
+            pointOfInterest.AddOpeningBreak(PoiOpeningBreak.Create(value.DayOfWeek, value.BreakStart, value.BreakEnd));
         }
 
         foreach (var tag in tags)
@@ -288,5 +295,10 @@ public sealed class CreatePoiCommandHandler(
                 .OrderBy(tagId => tagId)
                 .ToArray(),
             poi.EstimatedVisitCost,
-            poi.SourceUrl);
+            poi.SourceUrl,
+            poi.OpeningHoursStatus,
+            poi.OpeningBreaks
+                .OrderBy(pause => pause.DayOfWeek)
+                .Select(pause => new PoiOpeningBreakDto(pause.DayOfWeek, pause.BreakStart, pause.BreakEnd))
+                .ToArray());
 }

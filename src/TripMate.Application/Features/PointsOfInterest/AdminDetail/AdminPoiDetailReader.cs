@@ -29,6 +29,7 @@ internal static class AdminPoiDetailReader
                 p.Longitude,
                 p.Address,
                 p.IndoorOutdoor,
+                p.OpeningHoursStatus,
                 p.AverageVisitDurationMinutes,
                 p.HasShelter,
                 p.Status,
@@ -53,6 +54,13 @@ internal static class AdminPoiDetailReader
             .Where(h => h.PointOfInterestId == poiId)
             .OrderBy(h => h.DayOfWeek)
             .Select(h => new PoiOpeningHourDto(h.DayOfWeek, h.OpenTime, h.CloseTime, h.IsClosed))
+            .ToListAsync(cancellationToken);
+
+        var openingBreaks = await db.PoiOpeningBreaks
+            .AsNoTracking()
+            .Where(pause => pause.PointOfInterestId == poiId)
+            .OrderBy(pause => pause.DayOfWeek)
+            .Select(pause => new PoiOpeningBreakDto(pause.DayOfWeek, pause.BreakStart, pause.BreakEnd))
             .ToListAsync(cancellationToken);
 
         var tagIds = await db.PoiTags
@@ -114,6 +122,8 @@ internal static class AdminPoiDetailReader
             poi.VisitTips,
             poi.GoogleMapsUrl,
             poi.GooglePlaceId,
-            PoiGoogleMaps.FromSource(poi.SourceUrl));
+            PoiGoogleMaps.FromSource(poi.SourceUrl),
+            poi.OpeningHoursStatus,
+            openingBreaks);
     }
 }

@@ -40,6 +40,13 @@ public class PointOfInterestConfiguration : IEntityTypeConfiguration<PointOfInte
             .IsUnicode(false)
             .HasDefaultValueSql("'Outdoor'")
             .IsRequired();
+
+        builder.Property(poi => poi.OpeningHoursStatus)
+            .HasColumnName("opening_hours_status")
+            .HasConversion<string>()
+            .HasMaxLength(10)
+            .IsUnicode(false)
+            .IsRequired();
         builder.Property(poi => poi.IndoorOutdoorReviewedAtUtc)
             .HasColumnName("indoor_outdoor_reviewed_at_utc").AsUtcDateTime2();
         builder.Property(poi => poi.ScenicScore).HasColumnName("scenic_score").HasPrecision(3, 1);

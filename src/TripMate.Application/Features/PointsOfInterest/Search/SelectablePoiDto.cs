@@ -16,7 +16,11 @@ public sealed record SelectablePoiDto(
     /// <summary>Closing time on the visit day (today in Asia/Ho_Chi_Minh when none is given), null when unknown or closed all day.</summary>
     TimeOnly? TodayCloseTime = null,
     /// <summary>True when the POI is explicitly closed on the visit day (IsClosed=true for that day-of-week).</summary>
-    bool? IsClosedToday = null);
+    bool? IsClosedToday = null,
+    /// <summary>Whether the hours are published or a TripMate estimate (UC-52 batch C).</summary>
+    [property: System.Text.Json.Serialization.JsonConverter(
+        typeof(TripMate.Application.Common.Serialization.StrictStringEnumJsonConverterFactory))]
+    TripMate.Domain.Enums.OpeningHoursStatus OpeningHoursStatus = TripMate.Domain.Enums.OpeningHoursStatus.Verified);
 
 public sealed record SelectablePoiSearchResult(
     IReadOnlyCollection<SelectablePoiDto> Items,

@@ -137,6 +137,7 @@ public sealed class GetSchedulingRequestInputQueryHandler(
             poi.HasShelter,
             open ? hours!.OpenTime : null,
             open ? hours!.CloseTime : null,
-            hours?.IsClosed);
+            hours?.IsClosed,
+            poi.OpeningHoursStatus);
     }
 }

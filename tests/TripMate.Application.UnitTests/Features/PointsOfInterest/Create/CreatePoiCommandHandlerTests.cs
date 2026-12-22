@@ -326,6 +326,56 @@ public class CreatePoiCommandHandlerTests
         result.Value.CommercialSourceUrl.Should().Be("https://example.com/rentals");
     }
 
+    [Theory]
+    [InlineData(null, OpeningHoursStatus.Verified)]
+    [InlineData(OpeningHoursStatus.Estimated, OpeningHoursStatus.Estimated)]
+    public async Task Handle_StoresTheOpeningHoursStatus_VerifiedByDefault(
+        OpeningHoursStatus? requested,
+        OpeningHoursStatus expected)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var (staff, category) = await SeedStaffAndCategory(dbContext);
+
+        var result = await CreateHandler(dbContext, staff.Id).Handle(
+            ValidCommand(category.Id) with { OpeningHoursStatus = requested },
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.OpeningHoursStatus.Should().Be(expected);
+        (await dbContext.PointsOfInterest.SingleAsync()).OpeningHoursStatus.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Handle_StoresTheLunchBreaks_AndReturnsThem()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var (staff, category) = await SeedStaffAndCategory(dbContext);
+        var command = ValidCommand(category.Id) with
+        {
+            OpeningHours = [new CreatePoiOpeningHourInput(2, new TimeOnly(7, 30), new TimeOnly(17, 0), false)],
+            OpeningBreaks = [new PoiOpeningBreakInput(2, new TimeOnly(11, 30), new TimeOnly(13, 30))],
+        };
+
+        var result = await CreateHandler(dbContext, staff.Id).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.OpeningBreaks.Should().Equal(new PoiOpeningBreakDto(2, new TimeOnly(11, 30), new TimeOnly(13, 30)));
+        (await dbContext.PoiOpeningBreaks.SingleAsync()).BreakEnd.Should().Be(new TimeOnly(13, 30));
+    }
+
+    [Fact]
+    public void Validator_RejectsABreakOutsideTheHours()
+    {
+        var command = ValidCommand(1) with
+        {
+            OpeningHours = [new CreatePoiOpeningHourInput(2, new TimeOnly(7, 30), new TimeOnly(11, 0), false)],
+            OpeningBreaks = [new PoiOpeningBreakInput(2, new TimeOnly(11, 30), new TimeOnly(13, 30))],
+        };
+
+        new CreatePoiCommandValidator().Validate(command).Errors
+            .Should().Contain(error => error.ErrorMessage == PoiOpeningBreakInput.InvalidMessage);
+    }
+
     private static CreatePoiCommandHandler CreateHandler(
         TestDbContext dbContext,
         long? currentUserId) =>

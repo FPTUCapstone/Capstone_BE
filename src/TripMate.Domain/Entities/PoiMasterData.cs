@@ -8,6 +8,9 @@ public sealed record PoiOpeningHourValue(
     TimeOnly? CloseTime,
     bool IsClosed);
 
+/// <summary>The lunch break of one weekday (UC-52 batch D).</summary>
+public sealed record PoiOpeningBreakValue(byte DayOfWeek, TimeOnly BreakStart, TimeOnly BreakEnd);
+
 /// <summary>Camel-case request names of the editable POI master-data fields, used in change logs.</summary>
 public static class PoiMasterDataFields
 {
@@ -21,6 +24,8 @@ public static class PoiMasterDataFields
     public const string AverageVisitDurationMinutes = "averageVisitDurationMinutes";
     public const string HasShelter = "hasShelter";
     public const string OpeningHours = "openingHours";
+    public const string OpeningHoursStatus = "openingHoursStatus";
+    public const string OpeningBreaks = "openingBreaks";
     public const string TagIds = "tagIds";
     public const string Photos = "photos";
 }
@@ -40,7 +45,9 @@ public sealed record PoiMasterData(
     int AverageVisitDurationMinutes,
     bool HasShelter,
     IReadOnlyList<PoiOpeningHourValue> OpeningHours,
-    IReadOnlyList<int> TagIds)
+    IReadOnlyList<int> TagIds,
+    OpeningHoursStatus OpeningHoursStatus = OpeningHoursStatus.Verified,
+    IReadOnlyList<PoiOpeningBreakValue>? OpeningBreaks = null)
 {
     public static PoiMasterData Normalize(
         string name,
@@ -53,7 +60,9 @@ public sealed record PoiMasterData(
         int averageVisitDurationMinutes,
         bool hasShelter,
         IEnumerable<PoiOpeningHourValue> openingHours,
-        IEnumerable<int> tagIds)
+        IEnumerable<int> tagIds,
+        OpeningHoursStatus openingHoursStatus = OpeningHoursStatus.Verified,
+        IEnumerable<PoiOpeningBreakValue>? openingBreaks = null)
     {
         ArgumentNullException.ThrowIfNull(openingHours);
         ArgumentNullException.ThrowIfNull(tagIds);
@@ -88,6 +97,11 @@ public sealed record PoiMasterData(
             throw new ArgumentOutOfRangeException(nameof(indoorOutdoor));
         }
 
+        if (!Enum.IsDefined(openingHoursStatus))
+        {
+            throw new ArgumentOutOfRangeException(nameof(openingHoursStatus));
+        }
+
         var hours = openingHours.OrderBy(hour => hour.DayOfWeek).ToList();
         foreach (var hour in hours)
         {
@@ -101,6 +115,26 @@ public sealed record PoiMasterData(
                 nameof(openingHours));
         }
 
+        var breaks = (openingBreaks ?? []).OrderBy(pause => pause.DayOfWeek).ToList();
+        if (breaks.Select(pause => pause.DayOfWeek).Distinct().Count() != breaks.Count)
+        {
+            throw new ArgumentException("Only one break is allowed per day.", nameof(openingBreaks));
+        }
+
+        foreach (var pause in breaks)
+        {
+            PoiOpeningBreak.Validate(pause.DayOfWeek, pause.BreakStart, pause.BreakEnd);
+            var day = hours.SingleOrDefault(hour => hour.DayOfWeek == pause.DayOfWeek);
+            if (day is not { IsClosed: false, OpenTime: { } open, CloseTime: { } close }
+                || pause.BreakStart <= open
+                || pause.BreakEnd >= close)
+            {
+                throw new ArgumentException(
+                    "A break must lie strictly inside the opening hours of an open day.",
+                    nameof(openingBreaks));
+            }
+        }
+
         return new PoiMasterData(
             normalizedName,
             categoryId,
@@ -112,7 +146,9 @@ public sealed record PoiMasterData(
             averageVisitDurationMinutes,
             hasShelter,
             hours,
-            tagIds.Distinct().Order().ToList());
+            tagIds.Distinct().Order().ToList(),
+            openingHoursStatus,
+            breaks);
     }
 
     /// <summary>Names of the fields whose normalized value differs, ordinal-sorted.</summary>
@@ -138,12 +174,20 @@ public sealed record PoiMasterData(
             !OpeningHours.SequenceEqual(requested.OpeningHours),
             PoiMasterDataFields.OpeningHours);
         AddIf(changed, !TagIds.SequenceEqual(requested.TagIds), PoiMasterDataFields.TagIds);
+        AddIf(
+            changed,
+            OpeningHoursStatus != requested.OpeningHoursStatus,
+            PoiMasterDataFields.OpeningHoursStatus);
+        AddIf(
+            changed,
+            !(OpeningBreaks ?? []).SequenceEqual(requested.OpeningBreaks ?? []),
+            PoiMasterDataFields.OpeningBreaks);
 
         changed.Sort(StringComparer.Ordinal);
         return changed;
     }
 
-    /// <summary>True when coordinates, opening hours or category differ (they change planning).</summary>
+    /// <summary>True when coordinates, opening hours, breaks or category differ (they change planning).</summary>
     public bool IsPlanningAffecting(PoiMasterData requested)
     {
         ArgumentNullException.ThrowIfNull(requested);
@@ -151,7 +195,8 @@ public sealed record PoiMasterData(
         return Latitude != requested.Latitude
             || Longitude != requested.Longitude
             || CategoryId != requested.CategoryId
-            || !OpeningHours.SequenceEqual(requested.OpeningHours);
+            || !OpeningHours.SequenceEqual(requested.OpeningHours)
+            || !(OpeningBreaks ?? []).SequenceEqual(requested.OpeningBreaks ?? []);
     }
 
     private static void AddIf(List<string> changed, bool differs, string field)

@@ -513,12 +513,11 @@ public sealed class ItineraryGenerationService(
         var localEnd = TimeZoneInfo.ConvertTime(input.StartAtUtc.AddMinutes(input.AvailableMinutes), input.TimeZone).DateTime;
         var date = localStart.Date;
         var openThatDay = places
-            .Select(place => (Place: place, Hours: place.OpeningHours.FirstOrDefault(hours => hours.DayOfWeek == (byte)date.DayOfWeek)))
-            .Where(entry => entry.Hours is not null)
-            .Select(entry => (
-                entry.Place,
-                Opens: date + entry.Hours!.OpenTime.ToTimeSpan(),
-                Closes: date + entry.Hours.CloseTime.ToTimeSpan()))
+            .SelectMany(place => GenerationOpeningSchedule.IntervalsOn(place, date).ToArray()
+                .Select(interval => (
+                    Place: place,
+                    Opens: date + interval.Open.ToTimeSpan(),
+                    Closes: date + interval.Close.ToTimeSpan())))
             .ToArray();
         if (openThatDay.Length == 0)
         {

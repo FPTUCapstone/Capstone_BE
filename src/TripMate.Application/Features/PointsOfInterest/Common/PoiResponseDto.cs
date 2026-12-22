@@ -27,7 +27,10 @@ public sealed record PoiResponseDto(
     IReadOnlyCollection<PoiOpeningHourDto> OpeningHours,
     IReadOnlyCollection<int> TagIds,
     decimal? EstimatedVisitCost = null,
-    string? CommercialSourceUrl = null);
+    string? CommercialSourceUrl = null,
+    [property: JsonConverter(typeof(StrictStringEnumJsonConverterFactory))]
+    OpeningHoursStatus OpeningHoursStatus = OpeningHoursStatus.Verified,
+    IReadOnlyCollection<PoiOpeningBreakDto>? OpeningBreaks = null);
 
 public sealed record PoiOpeningHourDto(
     int DayOfWeek,

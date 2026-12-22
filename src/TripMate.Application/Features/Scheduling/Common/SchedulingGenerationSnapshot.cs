@@ -123,7 +123,24 @@ internal sealed record SchedulingGenerationSnapshot(string Hash)
                 hours.IsClosed)).ToArray(),
             poi.PoiTags.Select(mapping => new SchedulingGenerationSnapshotTag(
                 mapping.TagId,
-                mapping.Tag.Name)).ToArray());
+                mapping.Tag.Name)).ToArray())
+        {
+            // Written only when present, so the hash of a place without them is unchanged (UC-52 batch D).
+            OpeningBreaks = poi.OpeningBreaks.Count == 0
+                ? null
+                : string.Join(';', poi.OpeningBreaks
+                    .OrderBy(pause => pause.DayOfWeek)
+                    .Select(pause => FormattableString.Invariant(
+                        $"{pause.DayOfWeek}:{pause.BreakStart:HH\\:mm}-{pause.BreakEnd:HH\\:mm}"))),
+            OpeningExceptions = poi.OpeningExceptions.Count == 0
+                ? null
+                : string.Join(';', poi.OpeningExceptions
+                    .OrderBy(exception => exception.Date)
+                    .Select(exception => exception.IsClosed
+                        ? FormattableString.Invariant($"{exception.Date:yyyy-MM-dd}:closed")
+                        : FormattableString.Invariant(
+                            $"{exception.Date:yyyy-MM-dd}:{exception.OpenTime:HH\\:mm}-{exception.CloseTime:HH\\:mm}"))),
+        };
     }
 }
 
@@ -162,7 +179,16 @@ internal sealed record SchedulingGenerationSnapshotPoi(
     string? SourceUrl,
     DateTimeOffset? VerifiedAtUtc,
     IReadOnlyCollection<SchedulingGenerationSnapshotOpeningHour> OpeningHours,
-    IReadOnlyCollection<SchedulingGenerationSnapshotTag> Tags);
+    IReadOnlyCollection<SchedulingGenerationSnapshotTag> Tags)
+{
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OpeningBreaks { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OpeningExceptions { get; init; }
+}
 
 internal sealed record SchedulingGenerationSnapshotOpeningHour(
     byte DayOfWeek,
