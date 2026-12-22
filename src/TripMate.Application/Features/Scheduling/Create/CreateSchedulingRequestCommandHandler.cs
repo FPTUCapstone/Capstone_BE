@@ -648,7 +648,12 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 effectiveGenerationOptions,
                 timeOfDayOptions ?? new TimeOfDayOptions(),
                 matrixCandidates,
-                cancellationToken);
+                cancellationToken,
+                primaryPoiId: ResolvePrimaryPoiId(
+                    input.Candidates,
+                    input.MandatoryPoiIds,
+                    canonical.ExplorationLatitude,
+                    canonical.ExplorationLongitude));
             plan = day.Plan;
             input = day.Input;
             isOvertimeDraft = day.IsOvertimeDraft;
@@ -1332,6 +1337,33 @@ public sealed class CreateSchedulingRequestCommandHandler(
             canonical.MandatoryPoiIds,
             lovedCategories,
             canonical.LunchBreak);
+
+    internal static long? ResolvePrimaryPoiId(
+        IReadOnlyCollection<GenerationCandidate> candidates,
+        IReadOnlyCollection<long> mandatoryPoiIds,
+        decimal explorationLatitude,
+        decimal explorationLongitude)
+    {
+        if (mandatoryPoiIds.Count == 0)
+        {
+            return null;
+        }
+
+        var expLat = Math.Round(explorationLatitude, 6, MidpointRounding.AwayFromZero);
+        var expLng = Math.Round(explorationLongitude, 6, MidpointRounding.AwayFromZero);
+        var byId = candidates.ToDictionary(candidate => candidate.Id);
+        foreach (var id in mandatoryPoiIds)
+        {
+            if (byId.TryGetValue(id, out var candidate)
+                && Math.Round(candidate.Location.Latitude, 6, MidpointRounding.AwayFromZero) == expLat
+                && Math.Round(candidate.Location.Longitude, 6, MidpointRounding.AwayFromZero) == expLng)
+            {
+                return id;
+            }
+        }
+
+        return null;
+    }
 
     internal static GenerationCandidate ToCandidate(
         PointOfInterest poi,

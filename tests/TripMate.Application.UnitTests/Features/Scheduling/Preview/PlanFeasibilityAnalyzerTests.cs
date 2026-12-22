@@ -483,9 +483,47 @@ public sealed class PlanFeasibilityAnalyzerTests
             .Should().ThrowAsync<InvalidOperationException>();
     }
 
-    private static Task<PlanFeasibility> Analyze(GenerationInput input, Roads roads, DateTimeOffset? now = null) =>
+    [Fact]
+    public async Task DropPlaces_PrefersKeepingPrimaryExplorationPoiOverDroppingIt()
+    {
+        // Primary POI 7 (like Bà Nà Hills: 300m) + 3 shorter POIs (90m each) in a 420m window:
+        // Dropping 1 place cannot fit if primary (300m) is kept, whereas dropping primary (1 drop) fits all 3 short POIs.
+        // Keeping primary alone (dropping 3) fits in 420m, so it must be offered first instead of only dropping primary.
+        var primary = Poi(7, 300);
+        var input = Trip(420, primary, Poi(1, 90), Poi(2, 90), Poi(3, 90));
+
+        var result = await Analyze(input, new Roads(10), primaryPoiId: 7);
+
+        var dropOptions = result.Options.Where(option => option.Kind == PlanOptionKind.DropPlaces).ToArray();
+        dropOptions.Should().NotBeEmpty();
+        dropOptions[0].MandatoryPoiIds.Should().Contain(7);
+        dropOptions[0].DroppedPoiIds.Should().NotContain(7);
+        await AssertEveryOfferCanBeCreated(input, result, new Roads(10), DayBefore);
+    }
+
+    [Fact]
+    public async Task DropPlaces_OrdersKeepPrimaryFirstAtSameDropCount()
+    {
+        // Primary POI 7 (240m) + two shorter POIs (120m each) in a 480m window:
+        // All 3 need ~580m (> 480m). Dropping 1 place works for [7, 1] (~465m), [7, 2] (~465m), or [1, 2] (~345m);
+        // [1, 2] ends earliest, but keeping primary 7 must rank first.
+        var input = Trip(480, Poi(7, 240), Poi(1, 120), Poi(2, 120));
+
+        var result = await Analyze(input, new Roads(10), primaryPoiId: 7);
+
+        var dropOptions = result.Options.Where(option => option.Kind == PlanOptionKind.DropPlaces).ToArray();
+        dropOptions.Should().NotBeEmpty();
+        dropOptions[0].MandatoryPoiIds.Should().Contain(7);
+        dropOptions[0].DroppedPoiIds.Should().HaveCount(1).And.NotContain(7);
+    }
+
+    private static Task<PlanFeasibility> Analyze(
+        GenerationInput input,
+        Roads roads,
+        DateTimeOffset? now = null,
+        long? primaryPoiId = null) =>
         new PlanFeasibilityAnalyzer(roads, new SchedulingGenerationOptions(), now ?? DayBefore)
-            .AnalyzeAsync(input, CancellationToken.None);
+            .AnalyzeAsync(input, CancellationToken.None, primaryPoiId);
 
     /// <summary>Creates each offer the way production does: the weighted CSP, and shortening only when asked for.</summary>
     private static async Task AssertEveryOfferCanBeCreated(
