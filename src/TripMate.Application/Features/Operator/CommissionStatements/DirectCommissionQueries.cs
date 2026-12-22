@@ -40,6 +40,19 @@ public static class DirectCommissionAccess
         s.CommissionAmountVnd > 0 && s.Status == DirectCommissionStatement.StatusIssued && DateOnly.FromDateTime(now.ToOffset(VietnamOffset).DateTime) > s.DueDate
             ? DirectCommissionStatement.StatusOverdue : s.Status;
 
+    /// <summary>UC-82: an operator with any positive overdue monthly commission invoice cannot accept new bookings.</summary>
+    public static Task<bool> HasOverdueAsync(
+        IApplicationDbContext db, long operatorUserId, DateTimeOffset nowUtc, CancellationToken ct)
+    {
+        var todayVn = DateOnly.FromDateTime(nowUtc.ToOffset(VietnamOffset).DateTime);
+        return db.DirectCommissionStatements.AsNoTracking().AnyAsync(
+            s => s.TourOperatorUserId == operatorUserId
+                && s.CommissionAmountVnd > 0
+                && (s.Status == DirectCommissionStatement.StatusOverdue
+                    || (s.Status == DirectCommissionStatement.StatusIssued && s.DueDate < todayVn)),
+            ct);
+    }
+
     public static async Task<List<DirectCommissionStatementDto>> MapAsync(IApplicationDbContext db,
         IReadOnlyList<DirectCommissionStatement> statements, DateTimeOffset now, PaymentOptions? options, CancellationToken ct, bool includeOperatorNames = false)
     {
