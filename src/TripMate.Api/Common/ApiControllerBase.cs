@@ -318,6 +318,16 @@ public abstract class ApiControllerBase(ISender sender) : ControllerBase
             TourErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
 
+            TripMate.Application.Features.Tours.MarketPrices.TourMarketPriceErrorCodes.AccessRequired =>
+                StatusCodes.Status403Forbidden,
+            TripMate.Application.Features.Tours.MarketPrices.TourMarketPriceErrorCodes.TourNotFound or
+                TripMate.Application.Features.Tours.MarketPrices.TourMarketPriceErrorCodes.ReferenceNotFound =>
+                StatusCodes.Status404NotFound,
+            TripMate.Application.Features.Tours.MarketPrices.TourMarketPriceErrorCodes.InvalidRequest =>
+                StatusCodes.Status400BadRequest,
+            TripMate.Application.Features.Tours.MarketPrices.TourMarketPriceErrorCodes.LimitReached =>
+                StatusCodes.Status409Conflict,
+
             CommercialServiceErrorCodes.NotFound =>
                 StatusCodes.Status404NotFound,
 

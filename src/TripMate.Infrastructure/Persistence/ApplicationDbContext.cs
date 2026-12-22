@@ -164,6 +164,9 @@ public class ApplicationDbContext(
     public DbSet<TourMediaCleanupOutboxItem> TourMediaCleanupOutbox =>
         Set<TourMediaCleanupOutboxItem>();
 
+    public DbSet<TourMarketPriceReference> TourMarketPriceReferences =>
+        Set<TourMarketPriceReference>();
+
     public DbSet<TourSearchIndexOutboxItem> TourSearchIndexOutbox =>
         Set<TourSearchIndexOutboxItem>();
 
