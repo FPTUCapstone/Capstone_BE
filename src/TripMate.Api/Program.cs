@@ -387,8 +387,9 @@ try
     app.UseRateLimiter();
 
     app.MapControllers();
-    app.MapHub<WeatherSafetyReviewHub>(WeatherSafetyReviewHub.Route);
     // Keep idle polls below the Web proxy's 30-second request timeout.
+    app.MapHub<WeatherSafetyReviewHub>(WeatherSafetyReviewHub.Route, options =>
+        options.LongPolling.PollTimeout = TimeSpan.FromSeconds(20));
     app.MapHub<GroupChatHub>(GroupChatHub.Route, options =>
         options.LongPolling.PollTimeout = TimeSpan.FromSeconds(20));
     app.MapHub<DirectChatHub>(DirectChatHub.Route, options =>
