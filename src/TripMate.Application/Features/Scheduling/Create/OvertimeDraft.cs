@@ -58,7 +58,25 @@ internal static class OvertimeDraft
         }
 
         // The fewest places to leave out, never all of them; among equals the one that is back earliest, as the
-        // preview's "drop places" option orders them. Six places mean at most 62 runs.
+        // preview's "drop places" option orders them. Keep the traveler's primary exploration place whenever any
+        // subset containing it fits before midnight; only drop it if even keeping it alone cannot fit.
+        var primaryId = input.PrimaryPoiId is { } primary && chosenIds.Contains(primary) ? primary : (long?)null;
+        if (primaryId is { } requiredPrimary
+            && await TryDropPlacesAsync(generation, relaxed, chosenIds, requiredPrimary, cancellationToken) is { } keepingPrimary)
+        {
+            return keepingPrimary;
+        }
+
+        return await TryDropPlacesAsync(generation, relaxed, chosenIds, requiredPrimaryId: null, cancellationToken);
+    }
+
+    private static async Task<Outcome?> TryDropPlacesAsync(
+        ItineraryGenerationService generation,
+        GenerationInput relaxed,
+        long[] chosenIds,
+        long? requiredPrimaryId,
+        CancellationToken cancellationToken)
+    {
         for (var count = 1; count < chosenIds.Length; count++)
         {
             Outcome? best = null;
@@ -70,6 +88,11 @@ internal static class OvertimeDraft
                 }
 
                 var dropped = chosenIds.Where((_, index) => (mask & (1 << index)) != 0).ToArray();
+                if (requiredPrimaryId is { } primary && dropped.Contains(primary))
+                {
+                    continue;
+                }
+
                 var trial = Keep(relaxed, chosenIds.Except(dropped).ToArray());
                 if (await TryPlanAsync(generation, trial, cancellationToken) is { } trialPlan
                     && (best is null || trialPlan.EndAtUtc < best.Plan.EndAtUtc))

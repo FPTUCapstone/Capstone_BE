@@ -38,7 +38,8 @@ public sealed record GenerationInput(
     IReadOnlyCollection<GenerationCandidate> Candidates,
     IReadOnlyCollection<long> MandatoryPoiIds,
     IReadOnlySet<string>? LovedCategories = null,
-    bool LunchBreak = false);
+    bool LunchBreak = false,
+    long? PrimaryPoiId = null);
 
 public sealed record GeneratedItineraryItem(
     int SequenceNo,

@@ -370,7 +370,12 @@ public sealed class TripPlanner(
             candidates,
             mandatoryIds,
             lovedCategories,
-            command.LunchBreak);
+            command.LunchBreak,
+            CreateSchedulingRequestCommandHandler.ResolvePrimaryPoiId(
+                candidates,
+                mandatoryIds,
+                command.ExplorationLatitude,
+                command.ExplorationLongitude));
 
     private static Result<TripPlan> LeaseLost() =>
         Result.Failure<TripPlan>(

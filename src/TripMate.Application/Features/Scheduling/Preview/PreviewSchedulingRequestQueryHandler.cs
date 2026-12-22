@@ -98,16 +98,18 @@ public sealed class PreviewSchedulingRequestQueryHandler(
         var preferenceTokens = TravelerPreferenceScoring.ParsePreferenceTokens(travelerProfile?.InterestTagsJson);
         var lovedCategories = (weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory()))
             .DeriveLovedCategories(travelerProfile);
-        var chosenOnly = CreateSchedulingRequestCommandHandler.BuildInput(
+        var chosenInput = CreateSchedulingRequestCommandHandler.BuildInput(
             canonical,
             timeZone,
             endPoi,
             chosenIds
                 .Select(id => CreateSchedulingRequestCommandHandler.ToCandidate(places[id], preferenceTokens, null))
                 .ToArray(),
-            lovedCategories) with
+            lovedCategories);
+        var chosenOnly = chosenInput with
         {
             MandatoryPoiIds = chosenIds,
+            PrimaryPoiId = chosenInput.PrimaryPoiId is { } primary && chosenIds.Contains(primary) ? primary : null,
         };
 
         // The options and the (speed-adjusted) roads of creation, so every offer is judged as creation will run it.

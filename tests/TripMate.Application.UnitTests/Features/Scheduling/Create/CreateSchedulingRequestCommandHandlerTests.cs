@@ -3431,6 +3431,71 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             .Should().Contain(overflow.UnplacedPoiIds[0].ToString(CultureInfo.InvariantCulture));
     }
 
+    [Fact]
+    public async Task Handle_PrimaryBaNaHillsWithFarApartPlaces_PreviewAndCreateBothKeepBaNa()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var themePark = PoiCategory.Create("Công viên chủ đề", null);
+        var nature = PoiCategory.Create("Thiên nhiên", null);
+
+        PointOfInterest MakePoi(
+            PoiCategory category,
+            string name,
+            decimal lat,
+            decimal lng,
+            int visitMinutes,
+            decimal cost,
+            TimeOnly open,
+            TimeOnly close)
+        {
+            var poi = PointOfInterest.Create(category, name, lat, lng, 1, _clock.UtcNow, averageVisitDurationMinutes: visitMinutes);
+            poi.ConfigurePlanningMetadata(cost, "https://example.com/" + Uri.EscapeDataString(name), _clock.UtcNow);
+            poi.AddOpeningHour(PoiOpeningHour.Create(2, open, close, false));
+            dbContext.PointsOfInterest.Add(poi);
+            return poi;
+        }
+
+        var baNa = MakePoi(themePark, "Khu du lịch Bà Nà", 15.997596m, 107.988215m, 300, 1_000_000m, new TimeOnly(8, 0), new TimeOnly(22, 0));
+        var vinWonders = MakePoi(themePark, "VinWonders Nam Hội An", 15.786808m, 108.408690m, 180, 650_000m, new TimeOnly(9, 0), new TimeOnly(19, 0));
+        var linhUng = MakePoi(nature, "Chùa Linh Ứng Sơn Trà", 16.100205m, 108.277882m, 80, 0m, new TimeOnly(5, 0), new TimeOnly(21, 0));
+        var haiVan = MakePoi(nature, "Đèo Hải Vân", 16.187700m, 108.131300m, 90, 0m, new TimeOnly(6, 0), new TimeOnly(18, 0));
+        await dbContext.SaveChangesAsync();
+
+        // Realistic far-apart travel (90m between distinct corners, 60m to/from start Cầu Rồng) with untouched R = 10 km.
+        var farRoads = new FixedRouteDurationProvider(60);
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            StartAt = new DateTimeOffset(2026, 10, 20, 8, 0, 0, TimeSpan.FromHours(7)),
+            StartLatitude = 16.061104m,
+            StartLongitude = 108.227693m,
+            ExplorationLatitude = baNa.Latitude,
+            ExplorationLongitude = baNa.Longitude,
+            AvailableMinutes = 540,
+            SearchRadiusKm = 10m,
+            BudgetVnd = null,
+            MandatoryPoiIds = [baNa.Id, vinWonders.Id, linhUng.Id, haiVan.Id],
+            RestPreference = RestPreference.Auto,
+        };
+
+        var preview = await new PreviewSchedulingRequestQueryHandler(dbContext, _clock, farRoads)
+            .Handle(new PreviewSchedulingRequestQuery(command), CancellationToken.None);
+
+        preview.IsSuccess.Should().BeTrue(preview.ErrorMessage);
+        preview.Value.Feasible.Should().BeFalse();
+        var dropOptions = preview.Value.Options.Where(option => option.Kind == PlanOptionKind.DropPlaces).ToArray();
+        dropOptions.Should().NotBeEmpty();
+        dropOptions[0].MandatoryPoiIds.Should().Contain(baNa.Id);
+        dropOptions[0].DroppedPoiIds.Should().NotContain(baNa.Id);
+
+        var created = await CreateHandler(dbContext, routeDurationProvider: farRoads)
+            .Handle(command, CancellationToken.None);
+
+        created.IsSuccess.Should().BeTrue(created.ErrorMessage);
+        created.Value.Items.Should().Contain(item => item.PoiId == baNa.Id && item.StayDurationMinutes == 300);
+        var overflow = await OverflowOfAsync(dbContext, created.Value.ItineraryId);
+        overflow.UnplacedPoiIds.Should().NotContain(baNa.Id);
+    }
+
     private static async Task<ItineraryOverflowDto> OverflowOfAsync(TestDbContext dbContext, long itineraryId)
     {
         var itinerary = await dbContext.Itineraries
@@ -3970,7 +4035,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         (await dbContext.Itineraries.CountAsync()).Should().Be(0);
     }
 
-    private sealed class FixedRouteDurationProvider : IRouteDurationProvider
+    private sealed class FixedRouteDurationProvider(int legMinutes = 15) : IRouteDurationProvider
     {
         public Task<RouteDurationMatrix> GetMatrixAsync(
             IReadOnlyList<RoutePoint> points,
@@ -3983,7 +4048,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
             {
                 for (var column = 0; column < points.Count; column++)
                 {
-                    durations[row, column] = row == column ? 0 : 15;
+                    durations[row, column] = row == column ? 0 : legMinutes;
                     meters[row, column] = row == column ? 0 : 6000;
                 }
             }
