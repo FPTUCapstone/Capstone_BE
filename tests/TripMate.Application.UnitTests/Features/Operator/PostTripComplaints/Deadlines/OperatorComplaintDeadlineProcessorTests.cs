@@ -18,33 +18,39 @@ public sealed class OperatorComplaintDeadlineProcessorTests
     private static readonly DateTimeOffset Now = new(2026, 11, 20, 3, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task UnansweredComplaint_ExpiresAndNotifiesTravelerAndOperatorInVietnamese()
+    public async Task UnansweredComplaint_EscalatesToStaffAndNotifiesPartiesInVietnamese()
     {
         await using var db = TestDbContext.Create();
         SeedBooking(db);
+        db.Users.Add(new User { Id = 99, Email = "staff@test.local", FullName = "Staff", Role = UserRole.Staff, Status = AccountStatus.Active });
         var complaint = PostTripComplaint.Create(BookingId, TravelerId, PostTripComplaintReasonCategory.Other,
             "Details", Now.AddDays(-4), Now.AddDays(-1), 7000m);
         db.PostTripComplaints.Add(complaint);
         await db.SaveChangesAsync();
 
-        int expired = await Processor(db).ExpireOverdueAsync(CancellationToken.None);
+        int escalated = await Processor(db).ExpireOverdueAsync(CancellationToken.None);
 
-        expired.Should().Be(1);
+        escalated.Should().Be(1);
+        (await db.PostTripComplaints.SingleAsync(c => c.Id == complaint.Id)).Status
+            .Should().Be(PostTripComplaintStatus.AwaitingStaffReview);
         var notifications = await db.Notifications.OrderBy(n => n.UserId).ToListAsync();
-        notifications.Select(n => n.UserId).Should().Equal(OperatorId, TravelerId);
-        notifications.Should().OnlyContain(n => n.Type == "PostTripComplaintExpired"
-            && n.RelatedEntityId == complaint.Id && n.Title == "Khiếu nại đã quá hạn phản hồi");
+        notifications.Select(n => n.UserId).Should().Equal(OperatorId, TravelerId, 99);
+        notifications.Should().OnlyContain(n => n.Type == OperatorComplaintDeadlineProcessor.EscalatedNotificationType
+            && n.RelatedEntityId == complaint.Id);
+        notifications[0].Title.Should().Be("Khiếu nại đã quá hạn phản hồi — chuyển TripMate xem xét");
         notifications[0].Body.Should().Be(
-            $"Bạn đã không phản hồi khiếu nại #{complaint.Id} trước hạn chót. Khiếu nại đã được đóng.");
+            $"Bạn đã không phản hồi khiếu nại #{complaint.Id} trước hạn chót. Khiếu nại đã được chuyển sang nhân viên TripMate xem xét.");
         notifications[1].Body.Should().Be(
-            "Đơn vị tổ chức tour không phản hồi khiếu nại trước hạn chót. Khiếu nại đã được đóng.");
+            "Đơn vị tổ chức tour không phản hồi khiếu nại trước hạn chót. Khiếu nại đã được chuyển sang nhân viên TripMate xem xét.");
+        notifications[2].Title.Should().Be($"Khiếu nại #{complaint.Id} cần xem xét");
     }
 
     [Fact]
-    public async Task UnansweredReconsideration_IsDeclinedAndNotifiesTravelerAndOperatorInVietnamese()
+    public async Task UnansweredReconsideration_EscalatesToStaffAndNotifiesPartiesInVietnamese()
     {
         await using var db = TestDbContext.Create();
         SeedBooking(db);
+        db.Users.Add(new User { Id = 99, Email = "staff@test.local", FullName = "Staff", Role = UserRole.Staff, Status = AccountStatus.Active });
         var complaint = PostTripComplaint.Create(BookingId, TravelerId, PostTripComplaintReasonCategory.Other,
             "Details", Now.AddDays(-10), Now.AddDays(-7), 7000m);
         complaint.ProposePartialRefund(OperatorId, 2500m, "Evidence supports this amount.", Now.AddDays(-9),
@@ -53,16 +59,18 @@ public sealed class OperatorComplaintDeadlineProcessorTests
         db.PostTripComplaints.Add(complaint);
         await db.SaveChangesAsync();
 
-        int expired = await Processor(db).ExpireOverdueAsync(CancellationToken.None);
+        int escalated = await Processor(db).ExpireOverdueAsync(CancellationToken.None);
 
-        expired.Should().Be(1);
+        escalated.Should().Be(1);
+        (await db.PostTripComplaints.SingleAsync(c => c.Id == complaint.Id)).Status
+            .Should().Be(PostTripComplaintStatus.AwaitingStaffReview);
         var notifications = await db.Notifications.OrderBy(n => n.UserId).ToListAsync();
-        notifications.Select(n => n.UserId).Should().Equal(OperatorId, TravelerId);
-        notifications.Should().OnlyContain(n => n.Title == "Đã quá hạn gửi đề xuất hoàn tiền cuối cùng");
+        notifications.Select(n => n.UserId).Should().Equal(OperatorId, TravelerId, 99);
+        notifications[0].Title.Should().Be("Đã quá hạn gửi đề xuất cuối cùng — chuyển TripMate xem xét");
         notifications[0].Body.Should().Be(
-            $"Bạn đã không gửi lại đề xuất hoàn tiền một phần cho khiếu nại #{complaint.Id} trước hạn chót.");
+            $"Bạn đã không gửi lại đề xuất hoàn tiền một phần cho khiếu nại #{complaint.Id} trước hạn chót. Khiếu nại đã được chuyển sang nhân viên TripMate xem xét.");
         notifications[1].Body.Should().Be(
-            "Đơn vị tổ chức tour không gửi lại đề xuất hoàn tiền một phần trước hạn chót.");
+            "Đơn vị tổ chức tour không gửi lại đề xuất hoàn tiền một phần trước hạn chót. Khiếu nại đã được chuyển sang nhân viên TripMate xem xét.");
     }
 
     private static OperatorComplaintDeadlineProcessor Processor(TestDbContext db) =>

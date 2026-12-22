@@ -79,6 +79,15 @@ public sealed class PostTripComplaint : BaseEntity
         return true;
     }
 
+    /// <summary>UC-67: escalates an unanswered initial complaint to Staff/Admin review instead of closing at 0 VND.</summary>
+    public bool EscalateExpiredOperatorResponse(DateTimeOffset nowUtc)
+    {
+        if (Status != PostTripComplaintStatus.AwaitingOperatorResponse || nowUtc.ToUniversalTime() < ResponseDeadlineUtc)
+            return false;
+        Status = PostTripComplaintStatus.AwaitingStaffReview;
+        return true;
+    }
+
     public bool DeclineExpiredTravelerProposal(DateTimeOffset nowUtc)
     {
         if (Status != PostTripComplaintStatus.AwaitingTravelerResponse ||
@@ -99,6 +108,31 @@ public sealed class PostTripComplaint : BaseEntity
         }
         Status = PostTripComplaintStatus.Declined;
         return true;
+    }
+
+    /// <summary>UC-67/UC-81: escalates an unanswered round-2 operator reconsideration to Staff/Admin review.</summary>
+    public bool EscalateExpiredOperatorReconsideration(DateTimeOffset nowUtc)
+    {
+        if (Status != PostTripComplaintStatus.AwaitingOperatorReconsideration ||
+            OperatorReconsiderationDeadlineUtc is not DateTimeOffset deadline || nowUtc.ToUniversalTime() < deadline)
+        {
+            return false;
+        }
+        Status = PostTripComplaintStatus.AwaitingStaffReview;
+        return true;
+    }
+
+    /// <summary>UC-67/UC-81: lets the owning Traveler appeal a straight operator rejection to Staff/Admin review.</summary>
+    public void EscalateRejectedByTraveler(long travelerUserId, string reason)
+    {
+        if (TravelerUserId != travelerUserId)
+            throw new InvalidOperationException("Only the owning traveler may escalate this complaint.");
+        if (Status != PostTripComplaintStatus.Rejected || ResponseAction != PostTripComplaintResponseAction.Reject)
+            throw new InvalidOperationException("Only a complaint rejected by the tour operator may be escalated.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (reason.Trim().Length > RejectionReasonMaxLength)
+            throw new ArgumentOutOfRangeException(nameof(reason));
+        Status = PostTripComplaintStatus.AwaitingStaffReview;
     }
 
     public bool TryCloseFromTravelerResponse(PostTripComplaintStatus outcome)

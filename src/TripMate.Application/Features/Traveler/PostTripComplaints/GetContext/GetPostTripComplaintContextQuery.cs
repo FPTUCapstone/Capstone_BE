@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Traveler.PostTripComplaints.Common;
+using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Traveler.PostTripComplaints.GetContext;
@@ -16,7 +17,8 @@ public sealed record PostTripComplaintEvidenceResponse(long EvidenceId, string F
 
 public sealed record ExistingPostTripComplaintResponse(long ComplaintId, string Status,
     string ReasonCategory, string ReasonDetail, DateTimeOffset SubmittedAtUtc,
-    DateTimeOffset ResponseDeadlineUtc, IReadOnlyList<PostTripComplaintEvidenceResponse> Evidence);
+    DateTimeOffset ResponseDeadlineUtc, IReadOnlyList<PostTripComplaintEvidenceResponse> Evidence,
+    bool CanEscalateToStaff = false, string? RejectionReason = null);
 
 public sealed record PostTripComplaintContextResponse(long BookingId, string? BookingCode,
     string? TourTitle, DateTimeOffset EndAtUtc, DateTimeOffset SubmissionDeadlineUtc,
@@ -52,9 +54,21 @@ public sealed class GetPostTripComplaintContextQueryHandler(
                 .Where(item => item.ComplaintId == complaint.Id).OrderBy(item => item.Id)
                 .Select(item => new PostTripComplaintEvidenceResponse(item.Id, item.OriginalFileName, item.ContentType, item.ByteLength))
                 .ToListAsync(cancellationToken);
+            bool canEscalateToStaff = false;
+            if (complaint.Status == PostTripComplaintStatus.Rejected
+                && complaint.ResponseAction == PostTripComplaintResponseAction.Reject)
+            {
+                bool staffDecided = await dbContext.ComplaintStaffReviewEvents.AsNoTracking()
+                    .AnyAsync(item => item.ComplaintId == complaint.Id
+                        && (item.Action == ComplaintStaffReviewEvent.Reject
+                            || item.Action == ComplaintStaffReviewEvent.RefundFull
+                            || item.Action == ComplaintStaffReviewEvent.RefundPartial),
+                        cancellationToken);
+                canEscalateToStaff = !staffDecided;
+            }
             detail = new ExistingPostTripComplaintResponse(complaint.Id, complaint.Status.ToString(),
                 complaint.ReasonCategory.ToString(), complaint.ReasonDetail, complaint.SubmittedAtUtc,
-                complaint.ResponseDeadlineUtc, evidence);
+                complaint.ResponseDeadlineUtc, evidence, canEscalateToStaff, complaint.RejectionReason);
         }
 
         DateTimeOffset endAt = booking.TourSchedule.EndAtUtc;
