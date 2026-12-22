@@ -800,6 +800,8 @@ public sealed class TestApiDbContext(DbContextOptions<TestApiDbContext> options)
 
     public DbSet<TourSearchRequest> TourSearchRequests => Set<TourSearchRequest>();
 
+    public DbSet<TourMarketPriceReference> TourMarketPriceReferences => Set<TourMarketPriceReference>();
+
     public DbSet<TourRecommendationLog> TourRecommendationLogs => Set<TourRecommendationLog>();
 
     public Task<T> ExecuteInTransactionAsync<T>(

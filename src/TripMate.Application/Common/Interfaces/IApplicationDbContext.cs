@@ -138,6 +138,9 @@ public interface IApplicationDbContext
 
     DbSet<TourMediaCleanupOutboxItem> TourMediaCleanupOutbox { get; }
 
+    DbSet<TourMarketPriceReference> TourMarketPriceReferences =>
+        throw new NotSupportedException("Tour market price references are unavailable in this context.");
+
     DbSet<TourSearchIndexOutboxItem> TourSearchIndexOutbox =>
         throw new NotSupportedException("Tour search index outbox is unavailable in this context.");
 

@@ -28,6 +28,7 @@ public class Tour : BaseEntity
     private readonly List<TourCancellationPolicyRule> _cancellationPolicyRules = [];
     private readonly List<TourMedia> _media = [];
     private readonly List<TourMediaUploadOperation> _mediaUploadOperations = [];
+    private readonly List<TourMarketPriceReference> _marketPriceReferences = [];
 
     private Tour()
     {
@@ -128,6 +129,9 @@ public class Tour : BaseEntity
 
     public IReadOnlyCollection<TourMediaUploadOperation> MediaUploadOperations =>
         _mediaUploadOperations.AsReadOnly();
+
+    public IReadOnlyCollection<TourMarketPriceReference> MarketPriceReferences =>
+        _marketPriceReferences.AsReadOnly();
 
     public static Tour CreateDraft(long operatorUserId, int? categoryId, string title,
         string description, decimal basePrice, int durationDays,
