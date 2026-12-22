@@ -1,9 +1,12 @@
+using System.Text.Json;
+
 using FluentAssertions;
 
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Features.TourRecommendations.Common;
+using TripMate.Application.Features.TourRecommendations.GetLatest;
 using TripMate.Application.Features.TourRecommendations.Refresh;
 using TripMate.Application.UnitTests.TestUtilities;
 using TripMate.Domain.Entities;
@@ -127,6 +130,61 @@ public sealed class RefreshTourRecommendationsCommandHandlerTests
         item.Tour.TourId.Should().Be(matchingTour.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
         item.MatchingScore.Should().Be(100m);
         item.MatchingReasons.Should().Equal("Interest tags");
+    }
+
+    [Theory]
+    [InlineData("Giải trí", "Phiêu lưu")]
+    [InlineData("Về đêm", "Thiên nhiên")]
+    [InlineData("Nghệ thuật", "Văn hóa")]
+    [InlineData("Ngắm cảnh", "Thiên nhiên")]
+    [InlineData("Tâm linh", "Di sản")]
+    public async Task Handle_TwoTravelersWithDistinctThemes_OnlyReturnTheirMatchingTour(
+        string firstTheme, string secondTheme)
+    {
+        await using var db = TestDbContext.Create();
+        await TourAuthoringTestData.SeedReferenceDataAsync(db);
+        await PublicTourTestData.SeedOperatorAsync(db, 8);
+        var scenarios = new[] { (Id: 7L, Theme: firstTheme), (Id: 9L, Theme: secondTheme) };
+        foreach (var (id, theme) in scenarios)
+        {
+            db.TravelerProfiles.Add(TravelerProfile.Create(id, JsonSerializer.Serialize(new[] { theme }), Now));
+            var poi = PointOfInterest.Create(PoiCategory.Create(theme, null), theme, 16m, 108m, 8, Now);
+            poi.AddTag(Tag.Create(theme));
+            db.PointsOfInterest.Add(poi);
+            await db.SaveChangesAsync();
+            await PublicTourTestData.AddTourAsync(db, 8, TourStatus.Published, theme,
+                [(Now.AddDays(10), 10, 1_000_000m)], stops: [(1, 1, poi.Id)]);
+        }
+
+        foreach (var (id, theme) in scenarios)
+        {
+            var refresh = new RefreshTourRecommendationsCommandHandler(
+                db, new CurrentUser(id), new Clock(Now), new TourRecommendationCandidateReader(db));
+            var page = await refresh.Handle(new RefreshTourRecommendationsCommand(), CancellationToken.None);
+            var match = page.Value.Items.Should().ContainSingle().Which;
+            match.Tour.Title.Should().Be(theme);
+            match.MatchingScore.Should().Be(100m);
+        }
+
+        foreach (var (id, theme) in scenarios)
+        {
+            var latest = new GetLatestTourRecommendationsQueryHandler(db, new CurrentUser(id), new Clock(Now));
+            var page = await latest.Handle(new GetLatestTourRecommendationsQuery(), CancellationToken.None);
+            page.Value.Items.Should().ContainSingle().Which.Tour.Title.Should().Be(theme);
+        }
+
+        var profile = await db.TravelerProfiles.SingleAsync(row => row.UserId == 7);
+        profile.ReplacePreferences(JsonSerializer.Serialize(new[] { firstTheme, secondTheme }),
+            null, null, null, null, Now.AddMinutes(1));
+        await db.SaveChangesAsync();
+        var combined = new RefreshTourRecommendationsCommandHandler(
+            db, new CurrentUser(7), new Clock(Now.AddMinutes(2)), new TourRecommendationCandidateReader(db));
+        var updated = await combined.Handle(new RefreshTourRecommendationsCommand(), CancellationToken.None);
+        updated.Value.Items.Should().BeEmpty();
+        var latestId = await db.TourSearchRequests.Where(row => row.TravelerUserId == 7).MaxAsync(row => row.Id);
+        var scores = await db.TourRecommendationLogs.Where(row => row.SearchRequestId == latestId)
+            .Select(row => row.SimilarityScore).ToListAsync();
+        scores.Should().Equal(70.71m, 70.71m);
     }
 
     private static RefreshTourRecommendationsCommandHandler CreateHandler(

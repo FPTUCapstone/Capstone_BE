@@ -36,6 +36,7 @@ public sealed class RecommendationBookabilityTests
     {
         await using var db = TestDbContext.Create();
         await SeedAsync(db);
+        db.TravelerProfiles.Add(TravelerProfile.Create(7, """["beach"]""", Now));
         var snapshot = TourSearchRequest.Create(7, null, null, null, null, null, "[\"beach\"]", Now);
         db.TourSearchRequests.Add(snapshot);
         await db.SaveChangesAsync();

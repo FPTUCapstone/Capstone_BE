@@ -28,9 +28,44 @@ public sealed class GetLatestTourRecommendationsQueryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_EquivalentInterests_PreservesStoredCriteria()
+    {
+        await using var db = TestDbContext.Create();
+        db.TravelerProfiles.Add(TravelerProfile.Create(7, """["Biển","Văn hóa","beach"]""", Now));
+        db.TourSearchRequests.Add(TourSearchRequest.Create(7, "Hue", null, null, null, null,
+            """["culture","beach"]""", Now));
+        await db.SaveChangesAsync();
+        var handler = new GetLatestTourRecommendationsQueryHandler(db, new User(7), new Clock());
+
+        var result = await handler.Handle(new GetLatestTourRecommendationsQuery(), CancellationToken.None);
+
+        result.Value.Criteria!.Destination.Should().Be("Hue");
+    }
+
+    [Theory]
+    [InlineData("""["culture"]""")]
+    [InlineData(null)]
+    public async Task Handle_ChangedInterests_RequestsRefreshWithoutMutatingHistory(string? currentTags)
+    {
+        await using var db = TestDbContext.Create();
+        db.TravelerProfiles.Add(TravelerProfile.Create(7, currentTags, Now));
+        db.TourSearchRequests.Add(Snapshot(7, "Old", Now));
+        await db.SaveChangesAsync();
+        var handler = new GetLatestTourRecommendationsQueryHandler(db, new User(7), new Clock());
+
+        var result = await handler.Handle(new GetLatestTourRecommendationsQuery(), CancellationToken.None);
+
+        result.Value.Criteria.Should().BeNull();
+        result.Value.Items.Should().BeEmpty();
+        db.TourSearchRequests.Should().ContainSingle();
+        db.SaveChangesAsyncCallCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Handle_SelectsHighestSnapshotIdForOnlyCurrentTraveler()
     {
         await using var db = TestDbContext.Create();
+        db.TravelerProfiles.Add(TravelerProfile.Create(7, """["beach"]""", Now));
         db.TourSearchRequests.AddRange(
             Snapshot(7, "Old", Now.AddMinutes(10)),
             Snapshot(8, "Other traveler", Now.AddMinutes(30)),

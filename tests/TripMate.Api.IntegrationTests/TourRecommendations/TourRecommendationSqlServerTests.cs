@@ -19,7 +19,7 @@ public sealed class TourRecommendationSqlServerTests
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
-    public async Task RefreshAndGet_MapCanonicalTablesAndReturnPersistedScoreWithEmptyReasons()
+    public async Task RefreshAndGet_PreserveScoreForPriceChange_InvalidateWhenInterestsChange()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();
         await SeedRecommendationDataAsync(database);
@@ -61,9 +61,6 @@ public sealed class TourRecommendationSqlServerTests
             UPDATE commerce.Tours
             SET base_price = 9000000
             WHERE title = N'Da Nang Beach';
-            UPDATE dbo.TravelerProfiles
-            SET interest_tags_json = N'["culture"]'
-            WHERE user_id = (SELECT user_id FROM dbo.Users WHERE email = N'tm71-traveler@example.com');
             """);
         db.ChangeTracker.Clear();
 
@@ -71,8 +68,17 @@ public sealed class TourRecommendationSqlServerTests
 
         staleRead.Value.Items.Should().ContainSingle();
         staleRead.Value.Items[0].MatchingScore.Should().Be(100m,
-            "GET must expose the stored snapshot score without recomputing it from current price or interests");
+            "GET must expose the stored snapshot score without recomputing it from current price");
         staleRead.Value.Items[0].Tour.BasePrice.Should().Be(9_000_000);
+
+        await database.ExecuteNonQueryAsync("""
+            UPDATE dbo.TravelerProfiles
+            SET interest_tags_json = N'["culture"]'
+            WHERE user_id = (SELECT user_id FROM dbo.Users WHERE email = N'tm71-traveler@example.com');
+            """);
+        var changed = await latest.Handle(new GetLatestTourRecommendationsQuery(), CancellationToken.None);
+        changed.Value.Criteria.Should().BeNull();
+        changed.Value.Items.Should().BeEmpty();
 
         var recomputed = await refresh.Handle(
             new RefreshTourRecommendationsCommand(

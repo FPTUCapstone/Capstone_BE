@@ -111,10 +111,18 @@ internal sealed class InterestOptionCatalog
     private readonly Dictionary<string, string> _byToken = new(StringComparer.Ordinal);
 
     // Scoring groups entertainment and adventure together. Selection must keep both tags independent.
-    private static string PreferenceToken(string value) =>
+    internal static string PreferenceToken(string value) =>
         PoiCategoryNames.Fold(value) == "giai tri"
             ? "giai tri"
             : TravelerPreferenceScoring.NormalizePoiPreferenceToken(value);
+
+    internal static string GeneralInterestToken(string value)
+    {
+        var token = PreferenceToken(value);
+        return ExcludedAttributeTagTokens.Contains(token)
+            ? string.Empty
+            : GranularSubTagToParentToken.GetValueOrDefault(token, token);
+    }
 
     private InterestOptionCatalog(IEnumerable<string> tagNames)
     {

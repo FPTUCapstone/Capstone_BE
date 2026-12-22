@@ -12,7 +12,7 @@ public sealed class TourRecommendationCandidateReaderTests
     private static readonly DateTimeOffset Now = new(2026, 11, 4, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task ReadBatchesAsync_Tour182InterestsHaveFullJaccardMatch()
+    public async Task ReadBatchesAsync_Tour182MatchesItsThemesWithoutInferringRelaxationFromAttributes()
     {
         await using var db = TestDbContext.Create();
         const long operatorId = 8;
@@ -60,11 +60,12 @@ public sealed class TourRecommendationCandidateReaderTests
 
         string[] travelerInterests =
         [
-            "adventure", "beach", "culture", "heritage", "history", "nature", "photography", "relaxation",
+            "adventure", "beach", "culture", "heritage", "history", "nature", "photography", "nightlife",
         ];
         var candidate = candidates.Should().ContainSingle().Which;
         candidate.InterestTokens.Should().Contain(travelerInterests);
-        candidate.InterestTokens.Should().Contain(["ngam hoang hon", "tam linh", "gia dinh"]);
+        candidate.InterestTokens.Should().Contain(["ngam hoang hon", "tam linh"]);
+        candidate.InterestTokens.Should().NotContain("relaxation");
         TourRecommendationScoring.Calculate(new TourRecommendationScoreInput(
             travelerInterests, candidate.InterestTokens, null, candidate.Destinations,
             false, false, null, null, candidate.BasePrice, [], [])).Score.Should().Be(100m);
@@ -144,7 +145,7 @@ public sealed class TourRecommendationCandidateReaderTests
     [Fact]
     public void ResolveCanonicalInterestKey_ExcludesFreeTextWithoutACanonicalMatch()
     {
-        // Unmapped tags would inflate the Jaccard union without adding a possible match.
+        // An arbitrary label must not be treated as evidence for an unrelated broader theme.
         TourRecommendationCandidateReader.ResolveCanonicalInterestKey("Chụp ảnh hoàng hôn")
             .Should().BeNull();
     }
@@ -154,17 +155,15 @@ public sealed class TourRecommendationCandidateReaderTests
     [InlineData("Bãi biển", "beach")]
     [InlineData("Biển", "beach")]
     [InlineData("Danh lam & Di sản", "heritage")]
-    [InlineData("Giải trí", "adventure")]
+    [InlineData("Giải trí", "giai tri")]
     [InlineData("Thiên nhiên", "nature")]
     [InlineData("Ẩm thực", "culinary")]
-    [InlineData("Gia đình", "relaxation")]
-    [InlineData("Miễn phí", "relaxation")]
     [InlineData("Ngắm hoàng hôn", "nature")]
     [InlineData("Phiêu lưu", "adventure")]
     [InlineData("Chụp ảnh đẹp", "photography")]
-    [InlineData("Đêm", "nature")]
+    [InlineData("Đêm", "nightlife")]
     [InlineData("Lịch sử", "history")]
-    [InlineData("Tâm linh", "heritage")]
+    [InlineData("Tâm linh", "tam linh")]
     [InlineData("Mua sắm", "shopping")]
     public void ResolveCanonicalInterestKey_MapsProductionVietnameseCategoryToCanonicalInterestKey(
         string rawToken, string canonicalKey)
@@ -189,12 +188,11 @@ public sealed class TourRecommendationCandidateReaderTests
     [InlineData("Di sản", "heritage")]
     [InlineData("Thắng cảnh", "heritage")]
     [InlineData("UNESCO", "heritage")]
-    [InlineData("Spiritual", "heritage")]
-    [InlineData("Family", "relaxation")]
-    [InlineData("Entertainment", "adventure")]
-    [InlineData("Vui chơi", "adventure")]
-    [InlineData("Nightlife", "nature")]
-    [InlineData("Về đêm", "nature")]
+    [InlineData("Spiritual", "tam linh")]
+    [InlineData("Entertainment", "giai tri")]
+    [InlineData("Vui chơi", "giai tri")]
+    [InlineData("Nightlife", "nightlife")]
+    [InlineData("Về đêm", "nightlife")]
     public void ResolveCanonicalInterestKey_MapsProductionTagToCanonicalInterestKey(
         string rawToken, string canonicalKey)
     {
@@ -203,10 +201,9 @@ public sealed class TourRecommendationCandidateReaderTests
     }
 
     [Theory]
-    [InlineData("gia dinh", "relaxation")]
     [InlineData("chup anh dep", "photography")]
-    [InlineData("dem", "nature")]
-    [InlineData("ve dem", "nature")]
+    [InlineData("dem", "nightlife")]
+    [InlineData("ve dem", "nightlife")]
     public void ResolveCanonicalInterestKey_FoldsUndiacritizedDBeforeMatching(
         string rawToken, string canonicalKey)
     {
@@ -223,6 +220,11 @@ public sealed class TourRecommendationCandidateReaderTests
     [InlineData("Nổi tiếng")]
     [InlineData("Sightseeing")]
     [InlineData("Lưu trú")]
+    [InlineData("Gia đình")]
+    [InlineData("Miễn phí")]
+    [InlineData("Family")]
+    [InlineData("gia dinh")]
+    [InlineData("Cặp đôi")]
     public void ResolveCanonicalInterestKey_ExcludesGenericOrUnmappedProductionTags(
         string rawToken)
     {
@@ -241,9 +243,8 @@ public sealed class TourRecommendationCandidateReaderTests
     [InlineData("Trà sữa", "culinary")]
     [InlineData("Đường phố", "culinary")]
     [InlineData("Hoạt động dưới nước", "adventure")]
-    [InlineData("Ngắm cảnh", "nature")]
-    [InlineData("Nghệ thuật", "culture")]
-    [InlineData("Cặp đôi", "relaxation")]
+    [InlineData("Ngắm cảnh", "ngam canh")]
+    [InlineData("Nghệ thuật", "nghe thuat")]
     public void ResolveCanonicalInterestKey_MapsUnifiedVietnameseTagsToCanonicalKeys(
         string rawToken, string canonicalKey)
     {
@@ -259,8 +260,30 @@ public sealed class TourRecommendationCandidateReaderTests
             poiTags: ["Văn hóa", "Chụp ảnh", "Ngắm hoàng hôn", "Hải sản", "Địa phương"],
             tourCategory: "Culture & Heritage");
 
-        tokens.Should().Contain(["nature", "culture", "heritage", "photography", "ngam hoang hon", "hai san", "culinary", "dia phuong"]);
+        tokens.Should().Contain(["nature", "culture", "heritage", "photography", "ngam hoang hon", "hai san", "culinary"]);
+        tokens.Should().NotContain("dia phuong");
         tokens.Should().NotContain("luu tru");
+    }
+
+    [Theory]
+    [InlineData("Dã ngoại", "nature", "adventure")]
+    [InlineData("Trong nhà", "giai tri", "adventure")]
+    [InlineData("Michelin", "culinary", "relaxation")]
+    [InlineData("Về đêm", "nightlife", "nature")]
+    [InlineData("Giải trí", "giai tri", "adventure")]
+    public void ExtractCandidateInterestTokens_UsesTheSavedPreferenceTheme(
+        string tag, string expected, string unrelated)
+    {
+        var tokens = TourRecommendationCandidateReader.ExtractCandidateInterestTokens([], [tag], null);
+        tokens.Should().Contain(expected).And.NotContain(unrelated);
+    }
+
+    [Fact]
+    public void ExtractCandidateInterestTokens_AttributesDoNotImplyExperienceThemes()
+    {
+        var tokens = TourRecommendationCandidateReader.ExtractCandidateInterestTokens(
+            [], ["Miễn phí", "Gia đình", "Cặp đôi", "Nhóm bạn", "Du lịch một mình"], null);
+        tokens.Should().NotContain("adventure").And.NotContain("relaxation");
     }
 
     [Fact]
