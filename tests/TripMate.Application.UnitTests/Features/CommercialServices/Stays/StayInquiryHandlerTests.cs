@@ -180,4 +180,115 @@ public sealed class StayInquiryHandlerTests
         result.IsFailure.Should().BeTrue();
         result.ErrorCode.Should().Be("Stay.Forbidden");
     }
+
+    [Fact]
+    public async Task ListStayFacilities_WhenFilteredByAcceptingRequests_FindsOpenStaysBeyondFirstPage()
+    {
+        await using var db = TestDbContext.Create();
+        var activeOwner = new User
+        {
+            FullName = "Active Hotel Owner",
+            Email = "active-hotel@example.test",
+            Role = UserRole.ServiceProvider,
+            Status = AccountStatus.Active,
+        };
+        var lockedOwner = new User
+        {
+            FullName = "Locked Hotel Owner",
+            Email = "locked-hotel@example.test",
+            Role = UserRole.ServiceProvider,
+            Status = AccountStatus.Locked,
+        };
+        db.Users.AddRange(activeOwner, lockedOwner);
+
+        var activeProvider = ServiceProvider.Create("A25 Hotel", CommercialService.CategoryHotel, ServiceProvider.StatusActive);
+        activeProvider.AssignAccount(activeOwner);
+        var lockedProvider = ServiceProvider.Create("Locked Hotel", CommercialService.CategoryHotel, ServiceProvider.StatusActive);
+        lockedProvider.AssignAccount(lockedOwner);
+        db.ServiceProviders.AddRange(activeProvider, lockedProvider);
+
+        var hotelCategory = PoiCategory.Create("Hotel", null);
+        db.PoiCategories.Add(hotelCategory);
+        var openStay = PointOfInterest.Create(hotelCategory, "A25 Hotel Da Nang", 16.07m, 108.21m, activeOwner.Id, DateTimeOffset.UtcNow);
+        var lockedStay = PointOfInterest.Create(hotelCategory, "Locked Provider Stay", 16.06m, 108.22m, lockedOwner.Id, DateTimeOffset.UtcNow);
+        db.PointsOfInterest.AddRange(openStay, lockedStay);
+
+        // Add 32 newer non-accepting stays so openStay falls outside the unfiltered first page (30 rows).
+        for (var i = 1; i <= 32; i++)
+        {
+            db.PointsOfInterest.Add(PointOfInterest.Create(
+                hotelCategory, $"Unlisted Stay {i}", 16.05m, 108.20m, activeOwner.Id, DateTimeOffset.UtcNow));
+        }
+
+        await db.SaveChangesAsync();
+
+        db.ProviderPoiLinks.AddRange(
+            ProviderPoiLink.Create(activeProvider, openStay),
+            ProviderPoiLink.Create(lockedProvider, lockedStay));
+        var openListing = new StayListing(openStay.Id);
+        openListing.Update("Open stay", published: true, acceptingRequests: true);
+        var lockedListing = new StayListing(lockedStay.Id);
+        lockedListing.Update("Locked stay", published: true, acceptingRequests: true);
+        db.StayListings.AddRange(openListing, lockedListing);
+        await db.SaveChangesAsync();
+
+        var unfiltered = await Handler(db, 0).Handle(
+            new ListStayFacilities(null, null, null, Provider: false), CancellationToken.None);
+        unfiltered.IsSuccess.Should().BeTrue();
+        unfiltered.Value!.Should().HaveCount(30);
+        unfiltered.Value!.Should().NotContain(item => item.PoiId == openStay.Id);
+
+        var openOnly = await Handler(db, 0).Handle(
+            new ListStayFacilities(null, null, null, Provider: false, AcceptingRequests: true), CancellationToken.None);
+        openOnly.IsSuccess.Should().BeTrue();
+        openOnly.Value!.Should().ContainSingle(item => item.PoiId == openStay.Id && item.AcceptingRequests);
+
+        var closedOnly = await Handler(db, 0).Handle(
+            new ListStayFacilities(null, null, null, Provider: false, AcceptingRequests: false), CancellationToken.None);
+        closedOnly.IsSuccess.Should().BeTrue();
+        closedOnly.Value!.Should().NotContain(item => item.PoiId == openStay.Id);
+        closedOnly.Value!.Should().OnlyContain(item => !item.AcceptingRequests);
+    }
+
+    [Fact]
+    public async Task ListStayFacilities_WhenAcceptingRequestsCombinedWithBeforeId_PagesMatchingStays()
+    {
+        await using var db = TestDbContext.Create();
+        var owner = new User
+        {
+            FullName = "Multi Hotel Owner",
+            Email = "multi-hotel@example.test",
+            Role = UserRole.ServiceProvider,
+            Status = AccountStatus.Active,
+        };
+        db.Users.Add(owner);
+        var provider = ServiceProvider.Create("Coastal Stays", CommercialService.CategoryHotel, ServiceProvider.StatusActive);
+        provider.AssignAccount(owner);
+        db.ServiceProviders.Add(provider);
+
+        var hotelCategory = PoiCategory.Create("Hotel", null);
+        db.PoiCategories.Add(hotelCategory);
+        var stay1 = PointOfInterest.Create(hotelCategory, "Stay One", 16.05m, 108.20m, owner.Id, DateTimeOffset.UtcNow);
+        var unlisted = PointOfInterest.Create(hotelCategory, "Stay Unlisted", 16.05m, 108.20m, owner.Id, DateTimeOffset.UtcNow);
+        var stay2 = PointOfInterest.Create(hotelCategory, "Stay Two", 16.06m, 108.21m, owner.Id, DateTimeOffset.UtcNow);
+        var stay3 = PointOfInterest.Create(hotelCategory, "Stay Three", 16.07m, 108.22m, owner.Id, DateTimeOffset.UtcNow);
+        db.PointsOfInterest.AddRange(stay1, unlisted, stay2, stay3);
+        await db.SaveChangesAsync();
+
+        foreach (var open in new[] { stay1, stay2, stay3 })
+        {
+            db.ProviderPoiLinks.Add(ProviderPoiLink.Create(provider, open));
+            var listing = new StayListing(open.Id);
+            listing.Update("Open", published: true, acceptingRequests: true);
+            db.StayListings.Add(listing);
+        }
+
+        await db.SaveChangesAsync();
+
+        var page = await Handler(db, 0).Handle(
+            new ListStayFacilities(null, null, BeforeId: stay3.Id, Provider: false, AcceptingRequests: true), CancellationToken.None);
+
+        page.IsSuccess.Should().BeTrue();
+        page.Value!.Select(item => item.PoiId).Should().Equal(stay2.Id, stay1.Id);
+    }
 }
