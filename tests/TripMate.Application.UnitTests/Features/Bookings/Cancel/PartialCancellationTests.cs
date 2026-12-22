@@ -328,7 +328,7 @@ public sealed class PartialCancellationTests
         card.Status.Should().Be(nameof(BookingStatus.Confirmed));
         cancelled.Value.Items.Should().BeEmpty();
         detail.Value!.Refund.Should().NotBeNull("the Traveler still sees the partial refund");
-        detail.Value.Participants.Adult.Should().Be(1);
+        detail.Value.Participants!.Adult.Should().Be(1);
         detail.Value.Participants.Child.Should().Be(1);
     }
 
