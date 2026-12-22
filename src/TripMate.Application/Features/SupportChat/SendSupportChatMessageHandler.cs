@@ -177,6 +177,10 @@ public sealed class SendSupportChatMessageHandler(
                     : p.Source).DistinctBy(source => source.Id).ToArray();
             return Result.Success(new SupportChatResponse(answer.Answer.Trim(), sources, request.Context, actions));
         }
+        catch (SupportChatUnavailableException ex) when (ex.IsIntentional)
+        {
+            return Unavailable();
+        }
         catch (SupportChatUnavailableException)
         {
             return ServiceFallback(request.Context);
