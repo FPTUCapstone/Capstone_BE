@@ -142,6 +142,7 @@ public sealed class CreatePoiSqlServerTests
             "tagIds",
             "estimatedVisitCost",
             "commercialSourceUrl",
+            "openingHoursStatus",
         ]);
         payload.GetProperty("id").GetInt64().Should().Be(poi.Id);
         payload.GetProperty("categoryId").GetInt32().Should().Be(poi.CategoryId);
@@ -156,6 +157,7 @@ public sealed class CreatePoiSqlServerTests
         payload.GetProperty("photoRating").ValueKind.Should().Be(JsonValueKind.Null);
         payload.GetProperty("estimatedVisitCost").GetDecimal().Should().Be(estimatedVisitCost);
         payload.GetProperty("commercialSourceUrl").GetString().Should().Be(commercialSourceUrl);
+        payload.GetProperty("openingHoursStatus").GetString().Should().Be(nameof(OpeningHoursStatus.Verified));
         payload.GetProperty("averageVisitDurationMinutes").GetInt32()
             .Should().Be(poi.AverageVisitDurationMinutes);
         payload.GetProperty("hasShelter").GetBoolean().Should().Be(poi.HasShelter);
