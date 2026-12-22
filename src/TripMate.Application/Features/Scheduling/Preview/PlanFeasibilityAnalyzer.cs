@@ -28,7 +28,10 @@ public sealed class PlanFeasibilityAnalyzer(
     private static readonly TimeSpan LatestReturn = new(23, 59, 0);
 
     /// <param name="chosenOnly">The trip with the chosen places as its only candidates, all of them mandatory.</param>
-    public async Task<PlanFeasibility> AnalyzeAsync(GenerationInput chosenOnly, CancellationToken ct)
+    public async Task<PlanFeasibility> AnalyzeAsync(
+        GenerationInput chosenOnly,
+        CancellationToken ct,
+        long? primaryPoiId = null)
     {
         if (chosenOnly.MandatoryPoiIds.Count == 0)
         {
@@ -81,7 +84,7 @@ public sealed class PlanFeasibilityAnalyzer(
             offers.Add(startLater);
         }
 
-        offers.AddRange(await TryDropPlacesAsync(generation, chosenOnly, ct));
+        offers.AddRange(await TryDropPlacesAsync(generation, chosenOnly, primaryPoiId, ct));
         if (await TryIncreaseBudgetAsync(generation, chosenOnly, ct) is { } budget)
         {
             offers.Add(budget);
@@ -216,15 +219,20 @@ public sealed class PlanFeasibilityAnalyzer(
     }
 
     /// <summary>
-    /// The fewest places to drop, never all of them, keeping the choices that are back earliest. Six places mean at
-    /// most 62 runs.
+    /// The fewest places to drop, never all of them, keeping the traveler's primary exploration place first and
+    /// otherwise the choices that are back earliest. Six places mean at most 62 runs.
     /// </summary>
     private static async Task<IReadOnlyList<PlanOption>> TryDropPlacesAsync(
         ItineraryGenerationService generation,
         GenerationInput chosenOnly,
+        long? primaryPoiId,
         CancellationToken ct)
     {
         var chosenIds = chosenOnly.MandatoryPoiIds.ToArray();
+        var primaryId = primaryPoiId is { } primary && chosenIds.Contains(primary)
+            ? primary
+            : (long?)null;
+
         for (var count = 1; count < chosenIds.Length; count++)
         {
             var fitting = new List<PlanOption>();
@@ -243,13 +251,74 @@ public sealed class PlanFeasibilityAnalyzer(
                 }
             }
 
-            if (fitting.Count > 0)
+            if (fitting.Count == 0)
             {
-                return fitting.OrderBy(offer => offer.EndAtUtc).Take(MaxDropOptions).ToArray();
+                continue;
             }
+
+            var ordered = primaryId is { } requiredPrimary
+                ? fitting
+                    .OrderBy(offer => offer.DroppedPoiIds.Contains(requiredPrimary))
+                    .ThenBy(offer => offer.EndAtUtc)
+                    .ToList()
+                : fitting.OrderBy(offer => offer.EndAtUtc).ToList();
+
+            // If dropping only `count` places never keeps the primary exploration POI (e.g. a 5-hour anchor like
+            // Bà Nà Hills), also offer the fewest-drops option that keeps it so the traveler is not forced to drop it.
+            if (primaryId is { } anchorId && ordered.All(offer => offer.DroppedPoiIds.Contains(anchorId)))
+            {
+                var keepAnchor = await FindBestKeepingPrimaryAsync(generation, chosenOnly, chosenIds, anchorId, count + 1, ct);
+                if (keepAnchor is not null)
+                {
+                    ordered.Insert(0, keepAnchor);
+                }
+            }
+
+            return ordered.Take(MaxDropOptions).ToArray();
         }
 
         return [];
+    }
+
+    private static async Task<PlanOption?> FindBestKeepingPrimaryAsync(
+        ItineraryGenerationService generation,
+        GenerationInput chosenOnly,
+        long[] chosenIds,
+        long primaryId,
+        int startCount,
+        CancellationToken ct)
+    {
+        for (var count = startCount; count < chosenIds.Length; count++)
+        {
+            PlanOption? best = null;
+            for (var mask = 1; mask < 1 << chosenIds.Length; mask++)
+            {
+                if (BitOperations.PopCount((uint)mask) != count)
+                {
+                    continue;
+                }
+
+                var dropped = chosenIds.Where((_, index) => (mask & (1 << index)) != 0).ToArray();
+                if (dropped.Contains(primaryId))
+                {
+                    continue;
+                }
+
+                var trial = Keep(chosenOnly, chosenIds.Except(dropped).ToArray());
+                if (await TryPlanAsync(generation, trial, ct) is { } plan
+                    && (best is null || plan.EndAtUtc < best.EndAtUtc))
+                {
+                    best = Offer(PlanOptionKind.DropPlaces, trial, plan) with { DroppedPoiIds = dropped };
+                }
+            }
+
+            if (best is not null)
+            {
+                return best;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The total known cost of the places as the budget; a place of unknown cost is not counted (UC-10 D4).</summary>

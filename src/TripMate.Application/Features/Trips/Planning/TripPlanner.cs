@@ -266,7 +266,12 @@ public sealed class TripPlanner(
                 effective.Options,
                 timeOfDayOptions ?? new TimeOfDayOptions(),
                 candidates.Select(candidate => poisById[candidate.Id]).ToArray(),
-                cancellationToken);
+                cancellationToken,
+                primaryPoiId: CreateSchedulingRequestCommandHandler.ResolvePrimaryPoiId(
+                    candidates,
+                    chosenByDay[frame.DayNo],
+                    command.ExplorationLatitude,
+                    command.ExplorationLongitude));
             if (day.Plan.IsFailure)
             {
                 return DayFailure(

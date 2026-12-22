@@ -24,7 +24,8 @@ internal static class DayPlanner
         SchedulingGenerationOptions options,
         TimeOfDayOptions timeOfDayOptions,
         IReadOnlyCollection<PointOfInterest> traitPois,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        long? primaryPoiId = null)
     {
         if (allowShorterVisits)
         {
@@ -38,7 +39,7 @@ internal static class DayPlanner
         // that the traveler adjusts, up to midnight, instead of an error.
         if (plan.IsFailure && plan.ErrorCode != SchedulingErrorCodes.GenerationTimedOut)
         {
-            var overtime = await OvertimeDraft.TryPlanAsync(input, routing, options, cancellationToken);
+            var overtime = await OvertimeDraft.TryPlanAsync(input, routing, options, cancellationToken, primaryPoiId);
             if (overtime is not null)
             {
                 // An over-time draft keeps the order it was planned in: the time-of-day pass works inside the window.
