@@ -502,7 +502,7 @@ public sealed class ProviderCommercialServiceHandler(
             : input.CancellationPolicySummary.Trim();
         if (cancellationPolicy is { Length: > CommercialService.CancellationPolicySummaryMaxLength })
         {
-            return Invalid<ValidatedServiceFields>($"Chính sách hủy tối đa {CommercialService.CancellationPolicySummaryMaxLength} ký tự.");
+            return Invalid<ValidatedServiceFields>($"Lưu ý cho khách tối đa {CommercialService.CancellationPolicySummaryMaxLength} ký tự.");
         }
 
         string? attributesJson = null;

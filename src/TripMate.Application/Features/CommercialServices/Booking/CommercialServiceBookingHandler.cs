@@ -92,7 +92,10 @@ public sealed record TravelerServiceBooking(
     string? SpecialRequest = null, bool HasServiceUse = false,
     // A rejection may come with another start the provider can serve; open until SuggestionValidUntilUtc.
     DateTimeOffset? SuggestedStartAtUtc = null, DateTimeOffset? SuggestionValidUntilUtc = null,
-    decimal? SuggestedAmount = null, decimal? StaySecurity = null, int? Guests = null, LateFeePolicy? LatePolicy = null);
+    decimal? SuggestedAmount = null, decimal? StaySecurity = null, int? Guests = null, LateFeePolicy? LatePolicy = null,
+    // TM-253 (D3): when the booking's terms were frozen (null before this release: the slip then reads the live
+    // service) and which platform cancellation table applies (ServiceTerms.RuleTiered / RuleFreeBeforeStart).
+    DateTimeOffset? TermsSavedAtUtc = null, string? CancellationRule = null);
 
 /// <summary>
 /// The traveler answers a provider's suggested time. Accepting makes a new booking at the suggested start with the same
@@ -111,7 +114,10 @@ public sealed record SubmitServiceBookingBody(
     string? SpecialRequest = null,
     long? ItineraryId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? EndsAt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpectedTerms = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpectedTerms = null,
+    // TM-253 (D3): the unit price and unit the traveler saw; omitted by older clients (kept out of the idempotency hash).
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ExpectedPriceAmount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpectedPriceUnit = null);
 
 public sealed record ListBookableServiceOptions(bool ForProvider, long? PoiId = null)
     : IRequest<Result<IReadOnlyList<CommercialServiceOption>>>;
@@ -330,12 +336,21 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
 
             if (body.StartsAt <= now)
                 return Result.Failure<CommercialServiceSubmission>(PastDate, "Choose a future time.");
+            // TM-253 (D4): the provider must be able to answer before start − 30 min, so a request needs an hour's notice.
+            if (body.StartsAt - now < ServiceBooking.MinimumRequestLead)
+                return Result.Failure<CommercialServiceSubmission>(CommercialServiceErrorCodes.TooSoon,
+                    "Vui lòng đặt trước giờ sử dụng ít nhất 1 giờ để đối tác kịp xác nhận.");
             // Overlapping bookings can start at different slots, so capacity is serialised per service.
             await requestLock.AcquireAvailabilityAsync(body.ServiceId, ServiceCapacity.ServiceWideLockInstant, ct);
             var service = await db.ExecuteWithSerializableReadsAsync(
                 readToken => Services(null).SingleOrDefaultAsync(item => item.Id == body.ServiceId, readToken), ct);
             if (service is null)
                 return Result.Failure<CommercialServiceSubmission>(ServiceUnavailable, "The service is no longer open for booking.");
+            // TM-253 (D3): the traveler commits to the price shown; a provider edit in between needs a reload.
+            if ((body.ExpectedPriceAmount is decimal expectedPrice && expectedPrice != service.PriceAmount)
+                || (body.ExpectedPriceUnit is string expectedUnit && expectedUnit != service.PriceUnit))
+                return Result.Failure<CommercialServiceSubmission>(CommercialServiceErrorCodes.PriceChanged,
+                    "Giá dịch vụ đã thay đổi. Vui lòng tải lại.");
             if (body.ItineraryId is long itineraryId && !await db.Itineraries.AnyAsync(
                 item => item.Id == itineraryId && item.TravelerUserId == travelerId, ct))
                 return NotFound<CommercialServiceSubmission>();
@@ -398,7 +413,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                 body.Quantity, estimatedAmount, now, body.ItineraryId, service.Name, body.SpecialRequest,
                 service.PaymentPolicy, service.DepositPercent);
             booking.SetSubmission(request.Key, hash, body.ContactName!, body.ContactPhone!, body.ContactEmail!);
-            booking.PlanUse(service);
+            booking.PlanUse(service, terms: await ServiceTermsCapture.CaptureAsync(db, service, booking.PaymentPolicy, now, ct));
             db.ServiceBookings.Add(booking);
             await db.SaveChangesAsync(ct);
             return Result.Success(Submitted(booking));
@@ -481,10 +496,12 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         return raw.Select(item =>
         {
             var use = item.Booking.ReadUse();
+            // TM-253 (D3): the frozen terms when the booking has them, the live service for older bookings.
+            var terms = use?.Terms;
             return new TravelerServiceBooking(
             item.Booking.Id,
             "SR-" + item.Booking.Id,
-            item.ServiceName,
+            terms?.ServiceName ?? item.ServiceName,
             item.Booking.Status,
             item.Booking.StartAtUtc,
             item.Booking.Quantity,
@@ -497,8 +514,8 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             item.Booking.RejectionReason,
             item.Booking.ResponseDeadlineUtc,
             item.Booking.ActualAmount,
-            item.PriceUnit,
-            item.FulfilmentLocationLabel,
+            terms?.PriceUnit ?? item.PriceUnit,
+            terms is null ? item.FulfilmentLocationLabel : terms.LocationLabel,
             item.Booking.PaymentPolicy,
             item.Booking.DepositPercent,
             item.Booking.AmountDueOnline,
@@ -515,12 +532,13 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             item.Booking.RefundDisputedAt, Convert.ToBase64String(item.Booking.RowVersion),
             ShowsProviderContact(item.Booking) ? item.Responder?.ContactPhone : null,
             ShowsProviderContact(item.Booking) ? item.Responder?.ContactEmail : null,
-            item.PickupOrArrivalInstructions,
-            item.CancellationPolicySummary,
-            use is { Vehicle: true } ? use.Security / item.Booking.Quantity : item.RefundableDepositAmount,
-            item.Place?.Address,
-            item.Place?.Latitude,
-            item.Place?.Longitude,
+            terms is null ? item.PickupOrArrivalInstructions : terms.Instructions,
+            terms is null ? item.CancellationPolicySummary : terms.ProviderNote,
+            use is { Vehicle: true } ? use.Security / item.Booking.Quantity
+                : terms is null ? item.RefundableDepositAmount : terms.SecurityPerUnit,
+            terms is null ? item.Place?.Address : terms.Address,
+            terms is null ? item.Place?.Latitude : terms.Latitude,
+            terms is null ? item.Place?.Longitude : terms.Longitude,
             item.Booking.ContactName,
             item.Booking.ContactPhone,
             item.Booking.ContactEmail,
@@ -530,7 +548,7 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
             item.Booking.HasOpenSuggestion(now) ? SuggestionPrice(item.ServiceCategory, item.PriceUnit, item.PriceAmount,
                 item.Booking) : null,
             item.ServiceCategory == CommercialService.CategoryHotel ? use?.Security : null,
-            use?.Guests, use?.LatePolicy);
+            use?.Guests, use?.LatePolicy, terms?.SavedAt, terms?.CancellationRule);
         }).ToList();
     }
 
@@ -657,8 +675,8 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
                     amount, now, original.ItineraryId, service.Name, original.SpecialRequest, service.PaymentPolicy, service.DepositPercent);
                 booking.SetSubmission(request.Key, hash, original.ContactName ?? "Khách", original.ContactPhone ?? "-",
                     original.ContactEmail ?? "-");
-                booking.PlanUse(service);
-                if (!booking.TryAccept(providerUserId, now))
+                booking.PlanUse(service, terms: await ServiceTermsCapture.CaptureAsync(db, service, booking.PaymentPolicy, now, ct));
+                if (!booking.TryAccept(providerUserId, now, agreedUpFront: true))
                     return Conflict<CommercialServiceSubmission>("Đề xuất này không còn hiệu lực.");
                 db.ServiceBookings.Add(booking);
                 await db.SaveChangesAsync(ct);

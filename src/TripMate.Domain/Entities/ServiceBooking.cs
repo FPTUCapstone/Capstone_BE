@@ -145,7 +145,18 @@ public sealed partial class ServiceBooking : BaseEntity
     public DateOnly RequestedDate => DateOnly.FromDateTime(StartAtUtc.ToOffset(VietnamOffset).DateTime);
     /// <summary>The Vietnam date the service ends (the start date when no end was recorded).</summary>
     public DateOnly RequestedEndDate => VietnamDate(EndAtUtc ?? StartAtUtc);
-    public DateTimeOffset? ResponseDeadlineUtc => RequestSubmittedAtUtc?.AddHours(24);
+    /// <summary>TM-253 (D4): a provider answers at the latest this long before the service starts.</summary>
+    public static readonly TimeSpan ResponseLeadBeforeStart = TimeSpan.FromMinutes(30);
+    /// <summary>TM-253 (D4): a traveler request must start at least this long after it is sent.</summary>
+    public static readonly TimeSpan MinimumRequestLead = TimeSpan.FromHours(1);
+    /// <summary>
+    /// TM-253 (D4): min(submitted + 24 h, start − <see cref="ResponseLeadBeforeStart"/>), so a request for later today is
+    /// never left waiting past its own start. The same instant drives accept/reject, pending cancellation and expiry.
+    /// </summary>
+    public DateTimeOffset? ResponseDeadlineUtc => RequestSubmittedAtUtc is not DateTimeOffset submitted ? null
+        : Earliest(submitted.AddHours(24), StartAtUtc - ResponseLeadBeforeStart);
+
+    private static DateTimeOffset Earliest(DateTimeOffset first, DateTimeOffset second) => first <= second ? first : second;
     // A completion is recorded, or defaulted, from the day after the service ends, so a rental or stay still in
     // progress is never closed (and billed for commission) early.
     public DateTimeOffset OutcomeAvailableAtUtc => VietnamMidnight(RequestedEndDate.AddDays(1));
@@ -270,7 +281,7 @@ public sealed partial class ServiceBooking : BaseEntity
         booking.ContactName = contactName.Trim();
         booking.ContactPhone = string.IsNullOrWhiteSpace(contactPhone) ? null : contactPhone.Trim();
         booking.ContactEmail = string.IsNullOrWhiteSpace(contactEmail) ? null : contactEmail.Trim();
-        if (!booking.TryAccept(offer.ProviderUserId, nowUtc))
+        if (!booking.TryAccept(offer.ProviderUserId, nowUtc, agreedUpFront: true))
             throw new InvalidOperationException("The offer cannot become a booking: the payment window is too short.");
         return booking;
     }
@@ -280,10 +291,14 @@ public sealed partial class ServiceBooking : BaseEntity
     /// otherwise <see cref="AwaitingPayment"/> until <see cref="PaymentDeadlineUtc"/>.
     /// Capacity and the provider channel are re-checked by the caller (SB-05).
     /// </summary>
-    public bool TryAccept(long actorUserId, DateTimeOffset nowUtc)
+    /// <param name="agreedUpFront">
+    /// TM-253 (D4): the provider already agreed (an accepted stay offer or a suggested time the traveler took), so the
+    /// response deadline does not apply; the payment window still does.
+    /// </param>
+    public bool TryAccept(long actorUserId, DateTimeOffset nowUtc, bool agreedUpFront = false)
     {
-        if (!CanRespond(actorUserId, nowUtc)) return false;
-        if (!RequiresOnlinePayment) return TryDecide(Confirmed, null, actorUserId, nowUtc);
+        if (!CanRespond(actorUserId, nowUtc, agreedUpFront)) return false;
+        if (!RequiresOnlinePayment) return TryDecide(Confirmed, null, actorUserId, nowUtc, agreedUpFront);
         if (!HasPaymentWindow(nowUtc)) return false;
 
         Status = AwaitingPayment;
@@ -363,9 +378,9 @@ public sealed partial class ServiceBooking : BaseEntity
         OpenRefund(amount);
     }
 
-    private bool CanRespond(long actorUserId, DateTimeOffset nowUtc) =>
+    private bool CanRespond(long actorUserId, DateTimeOffset nowUtc, bool agreedUpFront = false) =>
         RequestSubmittedAtUtc is not null && Status == PendingConfirmation && actorUserId > 0
-        && nowUtc >= RequestSubmittedAtUtc && nowUtc < ResponseDeadlineUtc;
+        && nowUtc >= RequestSubmittedAtUtc && (agreedUpFront || nowUtc < ResponseDeadlineUtc);
 
     public void SetSubmission(Guid key, string hash, string contactName, string contactPhone, string contactEmail)
     {
@@ -383,8 +398,11 @@ public sealed partial class ServiceBooking : BaseEntity
     }
 
     public bool TryDecide(string decision, string? reason, long actorUserId, DateTimeOffset nowUtc)
+        => TryDecide(decision, reason, actorUserId, nowUtc, false);
+
+    private bool TryDecide(string decision, string? reason, long actorUserId, DateTimeOffset nowUtc, bool agreedUpFront)
     {
-        if (!CanRespond(actorUserId, nowUtc) || decision is not (Confirmed or Rejected)) return false;
+        if (!CanRespond(actorUserId, nowUtc, agreedUpFront) || decision is not (Confirmed or Rejected)) return false;
         // A prepaid request is confirmed by its payment, never directly (use TryAccept).
         if (decision == Confirmed && RequiresOnlinePayment) return false;
         if (decision == Rejected && (string.IsNullOrWhiteSpace(reason)
@@ -450,14 +468,20 @@ public sealed partial class ServiceBooking : BaseEntity
     }
 
     /// <summary>
+    /// TM-253: whether <see cref="TryCancelByProvider"/> would succeed with a valid reason. The provider detail exposes it
+    /// so the Web never offers a cancellation the server refuses (use started, or an open issue awaits Staff).
+    /// </summary>
+    public bool CanCancelByProvider() =>
+        !HasStartedOrDisputedUse() && RequestSubmittedAtUtc is not null && Status is AwaitingPayment or Confirmed;
+
+    /// <summary>
     /// TM-231 §12.4 D3. A provider can cancel an accepted request (awaiting payment) or a confirmed booking that has
     /// no outcome yet; it needs a reason and refunds everything paid for the booking.
     /// </summary>
     public bool TryCancelByProvider(string? reason, DateTimeOffset nowUtc)
     {
         var text = reason?.Trim();
-        if (HasStartedOrDisputedUse() || RequestSubmittedAtUtc is null || Status is not (AwaitingPayment or Confirmed)
-            || string.IsNullOrEmpty(text) || text.Length > CancellationReasonMaxLength)
+        if (!CanCancelByProvider() || string.IsNullOrEmpty(text) || text.Length > CancellationReasonMaxLength)
             return false;
 
         var now = nowUtc.ToUniversalTime();

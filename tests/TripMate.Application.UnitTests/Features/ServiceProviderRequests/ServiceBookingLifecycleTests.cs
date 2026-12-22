@@ -219,12 +219,14 @@ public sealed class ServiceBookingLifecycleTests
         var tooLate = Prepaid(CommercialService.PaymentPolicyFull, null, 500000, start);
         var justInTime = Prepaid(CommercialService.PaymentPolicyFull, null, 500000, start);
         var tooLateAt = start - ServiceBooking.MinimumPaymentWindow + TimeSpan.FromSeconds(1);
-        var justInTimeAt = start - ServiceBooking.MinimumPaymentWindow;
+        // TM-253 (D4): the response deadline is start − 30 min, exclusive, so the last accept leaves just over 30 min.
+        var justInTimeAt = start - ServiceBooking.MinimumPaymentWindow - TimeSpan.FromSeconds(1);
 
         tooLate.HasPaymentWindow(tooLateAt).Should().BeFalse();
         tooLate.TryAccept(30, tooLateAt).Should().BeFalse();
         tooLate.Status.Should().Be(ServiceBooking.PendingConfirmation);
-        justInTime.HasPaymentWindow(justInTimeAt).Should().BeTrue();
+        justInTime.HasPaymentWindow(start - ServiceBooking.MinimumPaymentWindow).Should().BeTrue();
+        justInTime.TryAccept(30, start - ServiceBooking.MinimumPaymentWindow).Should().BeFalse("the response deadline has passed");
         justInTime.TryAccept(30, justInTimeAt).Should().BeTrue();
         justInTime.PaymentDeadlineUtc.Should().Be(start);
     }

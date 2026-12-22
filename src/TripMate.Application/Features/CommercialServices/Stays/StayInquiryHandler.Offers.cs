@@ -221,7 +221,8 @@ public sealed partial class StayInquiryHandler
                 var (phone, email) = SplitContact(inquiry.Contact);
                 var booking = ServiceBooking.CreateFromOffer(offer, travelerId, inquiry.ItineraryId, service.Name,
                     inquiry.Note, inquiry.ContactName, phone, email, service.PaymentPolicy, service.DepositPercent, now);
-                booking.PlanUse(service, inquiry.Guests);
+                booking.PlanUse(service, inquiry.Guests, await ServiceTermsCapture.CaptureAsync(db, service,
+                    booking.PaymentPolicy, now, ct, priceFromOffer: true));
                 db.ServiceBookings.Add(booking);
                 await db.SaveChangesAsync(ct);
 

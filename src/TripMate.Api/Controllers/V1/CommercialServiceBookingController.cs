@@ -172,9 +172,11 @@ public sealed class CommercialServiceBookingController(ISender sender) : ApiCont
                 or CommercialServiceBookingHandler.ServiceUnavailable
                 or CommercialServiceErrorCodes.ChannelNotReady
                 or CommercialServiceErrorCodes.DuplicateActiveRequest
+                or CommercialServiceErrorCodes.PriceChanged
                 or CommercialServiceErrorCodes.PaymentWindowClosed
                 or CommercialServiceErrorCodes.PaymentLinkInProgress => StatusCodes.Status409Conflict,
-            CommercialServiceErrorCodes.AmountTooSmall => StatusCodes.Status422UnprocessableEntity,
+            CommercialServiceErrorCodes.AmountTooSmall
+                or CommercialServiceErrorCodes.TooSoon => StatusCodes.Status422UnprocessableEntity,
             CommercialServiceErrorCodes.PaymentGatewayUnavailable => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status400BadRequest,
         };
