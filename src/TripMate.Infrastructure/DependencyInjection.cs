@@ -211,6 +211,13 @@ public static class DependencyInjection
             client.BaseAddress = new Uri(weather.BaseUrl, UriKind.Absolute);
             client.Timeout = TimeSpan.FromSeconds(10);
         });
+        services.AddOptions<TripMate.Application.Features.Scheduling.Weather.SchedulingWeatherOptions>()
+            .Bind(configuration.GetSection(TripMate.Application.Features.Scheduling.Weather.SchedulingWeatherOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<
+            IValidateOptions<TripMate.Application.Features.Scheduling.Weather.SchedulingWeatherOptions>,
+            TripMate.Application.Features.Scheduling.Weather.SchedulingWeatherOptionsValidator>();
+        services.AddTransient<TripMate.Application.Features.Scheduling.Weather.SchedulingWeatherForecaster>();
         services.AddOptions<PublicWeatherOptions>()
             .Bind(configuration.GetSection(PublicWeatherOptions.SectionName))
             .Validate(options => !options.Enabled || !string.IsNullOrWhiteSpace(options.ApiKey),

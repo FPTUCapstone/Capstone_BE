@@ -25,6 +25,7 @@ using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Application.Features.Scheduling.Planning;
 using TripMate.Application.Features.Scheduling.Shadow;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
+using TripMate.Application.Features.Scheduling.Weather;
 using TripMate.Domain.Common;
 using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
@@ -48,7 +49,8 @@ public sealed class CreateSchedulingRequestCommandHandler(
     WeightedRequestInputsFactory? weightedInputsFactory = null,
     IShadowSchedulingRunner? shadowRunner = null,
     ShadowOptions? shadowOptions = null,
-    IItineraryExplanationQueue? explanationQueue = null)
+    IItineraryExplanationQueue? explanationQueue = null,
+    SchedulingWeatherForecaster? schedulingWeather = null)
     : IRequestHandler<CreateSchedulingRequestCommand, Result<SchedulingResponseDto>>
 {
     /// <summary>What traveler-facing failures say; the preview answers with the same words and codes.</summary>
@@ -626,7 +628,12 @@ public sealed class CreateSchedulingRequestCommandHandler(
         WeightedRequestInputs? weightedInputs = null;
         if (effectiveGenerationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
         {
-            weightedInputs = inputsFactory.Create(input.Candidates, travelerProfile, input, ranking.OutcomeCategory);
+            weightedInputs = inputsFactory.Create(
+                input.Candidates,
+                travelerProfile,
+                input,
+                ranking.OutcomeCategory,
+                weather: await SchedulingWeatherForecaster.LoadOrNoneAsync(schedulingWeather, input, cancellationToken));
         }
 
         Result<GeneratedItineraryPlan> plan;

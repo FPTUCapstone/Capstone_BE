@@ -12,6 +12,7 @@ using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Application.Features.Scheduling.Planning;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
+using TripMate.Application.Features.Scheduling.Weather;
 using TripMate.Application.Features.Trips.Common;
 using TripMate.Domain.Constants;
 using TripMate.Domain.Entities;
@@ -25,7 +26,8 @@ public sealed class ItineraryVersionService(
     SchedulingGenerationOptions? generationOptions = null,
     TimeOfDayOptions? timeOfDayOptions = null,
     WeightedRequestInputsFactory? weightedInputsFactory = null,
-    PoiRankingOrchestrator? poiRankingOrchestrator = null)
+    PoiRankingOrchestrator? poiRankingOrchestrator = null,
+    SchedulingWeatherForecaster? schedulingWeather = null)
     : IItineraryVersionService
 {
     public async Task<Result<Itinerary>> CreateRegeneratedVersionAsync(
@@ -165,11 +167,13 @@ public sealed class ItineraryVersionService(
         WeightedRequestInputs? weightedInputs = null;
         if (effectiveGenerationOptions.Csp.Mode == ObjectiveMode.WeightedUtility)
         {
+            // A regenerated itinerary reads the forecast again (UC-10 A3, W5).
             weightedInputs = inputsFactory.Create(
                 input.Candidates,
                 travelerProfile,
                 input,
-                ranking?.OutcomeCategory ?? PoiRankingOutcomeCategory.ProviderSkipped);
+                ranking?.OutcomeCategory ?? PoiRankingOutcomeCategory.ProviderSkipped,
+                weather: await SchedulingWeatherForecaster.LoadOrNoneAsync(schedulingWeather, input, cancellationToken));
         }
 
         // The same planner as creation, so an over-time draft can be regenerated too (QA 2026-12-18).

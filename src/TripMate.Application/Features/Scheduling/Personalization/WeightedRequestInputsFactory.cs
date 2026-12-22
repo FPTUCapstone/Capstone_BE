@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Scheduling.Csp.Objectives;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
+using TripMate.Application.Features.Scheduling.Weather;
 using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.Scheduling.Personalization;
@@ -42,7 +43,8 @@ public sealed class WeightedRequestInputsFactory(
         TravelerProfile? profile,
         GenerationInput input,
         PoiRankingOutcomeCategory? rankingOutcome = null,
-        ITimeFitProviderFactory? customTimeFit = null)
+        ITimeFitProviderFactory? customTimeFit = null,
+        SchedulingWeather? weather = null)
     {
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(input);
@@ -89,9 +91,14 @@ public sealed class WeightedRequestInputsFactory(
 
         var personalParams = _paramsFactory.Create(profile);
 
-        var timeFit = customTimeFit
+        ITimeFitProviderFactory timeFit = customTimeFit
             ?? _timeFitFactory
             ?? new RealTimeFitProviderFactory(personalParams, _timeFitOptions?.Value);
+        if (weather is { IsEmpty: false })
+        {
+            // Bad-weather hours lower the score of outdoor places (UC-10 A3); without a forecast nothing changes.
+            timeFit = new WeatherAdjustedTimeFitProviderFactory(timeFit, weather);
+        }
 
         var baseSource = ResolveBaseSource(candidates, rankingOutcome);
 
