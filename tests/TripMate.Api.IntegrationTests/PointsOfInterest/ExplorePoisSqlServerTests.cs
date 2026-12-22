@@ -469,15 +469,16 @@ public sealed class ExplorePoisSqlServerTests
         interceptor.CommandCount.Should().Be(6,
             "explore list must execute exactly 6 bounded queries on cold/uncached execution (POIs, tags, photos, opening hours, review aggregates, legacy conflicts) with no N+1 subqueries");
 
-        // 2. Detail query: fixed query count (5 bounded projection queries: POI scalar, opening hours, photos, tags, reviews)
+        // 2. Detail query: fixed query count (7 bounded projection queries: POI scalar, opening hours, breaks and
+        // special days (UC-52 batch D), photos, tags, reviews)
         interceptor.Reset();
         var detailHandler = CreateDetailHandler(context);
         var detailResult = await detailHandler.Handle(new GetPoiDetailQuery(seed.MyKheId), default);
 
         detailResult.IsSuccess.Should().BeTrue();
         var myKheQueryCount = interceptor.CommandCount;
-        myKheQueryCount.Should().Be(5,
-            "detail query must execute exactly 5 bounded queries (POI scalar, opening hours, photos, tags, reviews)");
+        myKheQueryCount.Should().Be(7,
+            "detail query must execute exactly 7 bounded queries (POI scalar, opening hours, breaks, special days, photos, tags, reviews)");
 
         // 3. Detail query on Ba Na (different number of photos/reviews) executes the exact same query count
         interceptor.Reset();
