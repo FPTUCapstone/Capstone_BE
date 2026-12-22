@@ -456,7 +456,10 @@ public sealed class RoutingContext
     private static DayWindow[] BuildWindows(GenerationInput input, GenerationCandidate candidate)
     {
         var localStart = TimeZoneInfo.ConvertTime(input.StartAtUtc, input.TimeZone);
-        var dayCount = (int)((localStart.TimeOfDay.TotalMinutes + input.AvailableMinutes) / 1440) + 1;
+        // A day plan keeps every stop on its start date, as the evaluator does (UC-10 D1).
+        var dayCount = ItineraryScheduleEvaluator.IsDayPlan(input)
+            ? 1
+            : (int)((localStart.TimeOfDay.TotalMinutes + input.AvailableMinutes) / 1440) + 1;
         var windows = new DayWindow[dayCount];
 
         for (var day = 0; day < dayCount; day++)

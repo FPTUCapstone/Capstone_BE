@@ -47,6 +47,8 @@ public sealed class PreviewSchedulingRequestEndpointTests
         blocked.GetProperty("poiName").GetString().Should().Be("Wednesday only");
         blocked.GetProperty("reason").GetString().Should().Be("ClosedThatDay");
         blocked.GetProperty("closesAt").ValueKind.Should().Be(JsonValueKind.Null);
+        // UC-10 D5: the days it opens (3 = Wednesday).
+        blocked.GetProperty("openDays").EnumerateArray().Select(day => day.GetInt32()).Should().Equal(3);
         var option = root.GetProperty("options").EnumerateArray().Should().ContainSingle().Subject;
         option.GetProperty("kind").GetString().Should().Be("DropPlaces");
         option.GetProperty("startAtUtc").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 10, 20, 1, 0, 0, TimeSpan.Zero));

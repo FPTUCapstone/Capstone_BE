@@ -160,11 +160,72 @@ public sealed class PlanFeasibilityAnalyzerTests
 
         result.Feasible.Should().BeFalse();
         result.RequiredMinutes.Should().BeNull();
-        result.BlockedPlaces.Should().Equal(
-            new BlockedPlace(2, "Museum 2", StopInfeasibilityReasons.ClosedThatDay, null));
+        var blocked = result.BlockedPlaces.Should().ContainSingle().Subject;
+        blocked.Should().BeEquivalentTo(new
+        {
+            PoiId = 2L,
+            PoiName = "Museum 2",
+            Reason = StopInfeasibilityReasons.ClosedThatDay,
+            ClosesAt = (TimeOnly?)null,
+        });
+        // UC-10 D5: the traveler learns when it opens (3 = Wednesday).
+        blocked.OpenDays.Should().Equal(3);
         var drop = result.Options.Should().ContainSingle().Subject;
         drop.Kind.Should().Be(PlanOptionKind.DropPlaces);
         drop.DroppedPoiIds.Should().Equal(2);
+    }
+
+    [Fact]
+    public async Task OtherBlockReasons_ListNoOpenDays()
+    {
+        var input = Trip(480, Poi(1, 60), Poi(2, 60));
+        var island = input.Candidates.Last().Location;
+        var roads = new Roads((from, to) => from != to && (from == island || to == island) ? null : 5);
+
+        var result = await Analyze(input, roads);
+
+        result.BlockedPlaces.Should().ContainSingle().Which.OpenDays.Should().BeNull();
+    }
+
+    /// <summary>
+    /// UC-10 D5 (2026-12-22): a 08:00 start with three hours does not fit a two-hour visit that opens at 10:00. Starting at
+    /// 09:30 with the same three hours does (10:00-12:00, back 12:20).
+    /// </summary>
+    [Fact]
+    public async Task OpensLaterThanTheStart_OffersStartLater()
+    {
+        var opensAtTen = Poi(1, 120) with { OpeningHours = [Hours(2, 10, 23)] };
+        var input = Trip(180, opensAtTen);
+
+        var result = await Analyze(input, new Roads(5));
+
+        var later = result.Options.Should().ContainSingle(option => option.Kind == PlanOptionKind.StartLater).Subject;
+        later.StartAtUtc.Should().Be(Local(9, 30));
+        later.AvailableMinutes.Should().Be(180);
+        later.MandatoryPoiIds.Should().Equal(1);
+        await AssertEveryOfferCanBeCreated(input, result, new Roads(5), DayBefore);
+    }
+
+    [Fact]
+    public async Task PlacesOpenAtTheStart_OfferNoStartLater()
+    {
+        var input = Trip(480, Poi(1, 120), Poi(2, 120), Poi(3, 120));
+
+        var result = await Analyze(input, FarApart());
+
+        result.Options.Should().NotContain(option => option.Kind == PlanOptionKind.StartLater);
+    }
+
+    [Fact]
+    public async Task StartLater_NeverEndsAfterTheDay()
+    {
+        // Opens at 22:00; a two-hour visit cannot end before 23:59 in any window of three hours.
+        var opensAtTen = Poi(1, 120) with { OpeningHours = [Hours(2, 22, 23)] };
+        var input = Trip(180, opensAtTen) with { StartAtUtc = Local(19, 0) };
+
+        var result = await Analyze(input, new Roads(5));
+
+        result.Options.Should().NotContain(option => option.Kind == PlanOptionKind.StartLater);
     }
 
     /// <summary>
@@ -229,18 +290,28 @@ public sealed class PlanFeasibilityAnalyzerTests
         await AssertEveryOfferCanBeCreated(input, result, FarApart(), now.AddMinutes(15));
     }
 
+    // UC-10 D4 (2026-12-22): a chosen place of unknown price fits a budget; only the known prices count.
     [Fact]
-    public async Task UnknownCostWithBudget_IsBlocked_WithoutBudgetRaise()
+    public async Task UnknownCostWithBudget_Fits()
     {
         var input = Trip(480, Poi(1, 60), Poi(2, 60) with { EstimatedVisitCost = null }) with { BudgetVnd = 500_000m };
 
         var result = await Analyze(input, new Roads(5));
 
-        result.BlockedPlaces.Should().Equal(new BlockedPlace(2, "Museum 2", StopInfeasibilityReasons.UnknownCost, null));
-        var drop = result.Options.Should().ContainSingle().Subject;
-        drop.Kind.Should().Be(PlanOptionKind.DropPlaces);
-        drop.DroppedPoiIds.Should().Equal(2);
-        drop.BudgetVnd.Should().Be(500_000m);
+        result.Feasible.Should().BeTrue();
+        result.BlockedPlaces.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task OverBudget_WithAnUnknownPrice_OffersTheKnownTotal()
+    {
+        var input = Trip(480, Poi(1, 60), Poi(2, 60) with { EstimatedVisitCost = null }) with { BudgetVnd = 50_000m };
+
+        var result = await Analyze(input, new Roads(5));
+
+        var raise = result.Options.Should().ContainSingle(option => option.Kind == PlanOptionKind.IncreaseBudget).Subject;
+        raise.BudgetVnd.Should().Be(60_000m);
+        await AssertEveryOfferCanBeCreated(input, result, new Roads(5), DayBefore);
     }
 
     [Fact]

@@ -3444,7 +3444,6 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
     // A place that is only too long gives an over-time draft instead (see the tests above).
     [Theory]
     [InlineData("over-budget")]
-    [InlineData("unknown-cost")]
     [InlineData("closed-that-day")]
     [InlineData("unreachable")]
     [InlineData("transit-unsupported")]
@@ -3454,10 +3453,7 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         var poi = PointOfInterest.Create(
             PoiCategory.Create("Culture", null), "Chosen museum", 16.0471m, 108.2068m, 1, _clock.UtcNow,
             averageVisitDurationMinutes: 120);
-        poi.ConfigurePlanningMetadata(
-            reason == "unknown-cost" ? null : 60_000m,
-            "https://example.com/chosen",
-            _clock.UtcNow);
+        poi.ConfigurePlanningMetadata(60_000m, "https://example.com/chosen", _clock.UtcNow);
         // The trip starts on a Tuesday (2).
         poi.AddOpeningHour(PoiOpeningHour.Create(
             (byte)(reason == "closed-that-day" ? 3 : 2), new TimeOnly(7, 0), new TimeOnly(20, 0), false));
@@ -3488,6 +3484,33 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         withShortening.IsFailure.Should().BeTrue();
         withShortening.ErrorCode.Should().Be(withoutShortening.ErrorCode);
         withShortening.ErrorMessage.Should().Be(withoutShortening.ErrorMessage);
+    }
+
+    // UC-10 D4 (2026-12-22): a chosen place whose price is unknown is planned under a budget; its price is not counted.
+    [Fact]
+    public async Task Handle_ChosenPlaceWithUnknownCost_UnderABudget_IsPlanned()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var poi = PointOfInterest.Create(
+            PoiCategory.Create("Culture", null), "Chosen museum", 16.0471m, 108.2068m, 1, _clock.UtcNow,
+            averageVisitDurationMinutes: 120);
+        poi.ConfigurePlanningMetadata(null, "https://example.com/chosen", _clock.UtcNow);
+        poi.AddOpeningHour(PoiOpeningHour.Create(2, new TimeOnly(7, 0), new TimeOnly(20, 0), false));
+        dbContext.PointsOfInterest.Add(poi);
+        await dbContext.SaveChangesAsync();
+        var handler = CreateHandler(dbContext, routeDurationProvider: new FixedRouteDurationProvider());
+        var command = CreateCommand(Guid.NewGuid()) with
+        {
+            MandatoryPoiIds = [poi.Id],
+            AvailableMinutes = 480,
+            BudgetVnd = 800_000m,
+        };
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var visit = await dbContext.ItineraryItems.AsNoTracking().SingleAsync(item => item.PointOfInterestId == poi.Id);
+        visit.EstimatedCost.Should().BeNull();
     }
 
     [Theory]

@@ -3,6 +3,7 @@ using System.Text;
 
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Domain.Constants;
+using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.Scheduling.Common;
@@ -57,13 +58,12 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
             var candidate = sequence[sequenceIndex];
             var candidateIndex = candidateMatrixIndices[candidate.Id];
 
-            var matrixLegTravel = matrix.GetMinutes(previousIndex, candidateIndex);
-            totalMatrixTravelMinutes += matrixLegTravel;
-            var travelMinutes = matrixLegTravel + TransitionBuffer(matrix, previousIndex, candidateIndex);
+            totalMatrixTravelMinutes += matrix.GetMinutes(previousIndex, candidateIndex);
+            var travelMinutes = MinutesWithBuffer(matrix, previousIndex, candidateIndex, currentTime, input);
             currentTime = currentTime.AddMinutes(travelMinutes);
             continuousMinutes += travelMinutes;
 
-            currentTime = AlignToOpeningHours(currentTime, candidate, input.TimeZone);
+            currentTime = AlignToOpeningHours(currentTime, candidate, input);
             if (currentTime == DateTimeOffset.MinValue)
             {
                 return null;
@@ -75,7 +75,8 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
                 return null;
             }
 
-            if (input.BudgetVnd.HasValue && candidate.EstimatedVisitCost is null)
+            var isMandatoryStop = input.MandatoryPoiIds.Contains(candidate.Id);
+            if (!IsWithinBudgetRules(input, candidate, isMandatoryStop))
             {
                 return null;
             }
@@ -86,7 +87,6 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
                 return null;
             }
 
-            var isMandatoryStop = input.MandatoryPoiIds.Contains(candidate.Id);
             items.Add(new GeneratedItineraryItem(
                 items.Count + 1,
                 candidate.Id,
@@ -111,7 +111,7 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
             var nextVisit = sequenceIndex + 1 < sequence.Count ? sequence[sequenceIndex + 1] : null;
             var minutesToNext = nextVisit is null
                 ? 0
-                : MinutesWithBuffer(matrix, previousIndex, candidateMatrixIndices[nextVisit.Id]);
+                : MinutesWithBuffer(matrix, previousIndex, candidateMatrixIndices[nextVisit.Id], currentTime, input);
             var restIsDue = RestIsDueBefore(nextVisit, input, continuousMinutes, restCount, currentTime, minutesToNext);
             if (!lunchDone
                 && LunchStartAfterVisit(input, currentTime, nextVisit, minutesToNext, restIsDue) is { } lunchStart)
@@ -152,10 +152,9 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
                 if (restCandidate is not null)
                 {
                     var restIndex = candidateMatrixIndices[restCandidate.Id];
-                    var restLegTravel = matrix.GetMinutes(previousIndex, restIndex);
-                    totalMatrixTravelMinutes += restLegTravel;
+                    totalMatrixTravelMinutes += matrix.GetMinutes(previousIndex, restIndex);
                     var restArrival = currentTime.AddMinutes(
-                        restLegTravel + TransitionBuffer(matrix, previousIndex, restIndex));
+                        MinutesWithBuffer(matrix, previousIndex, restIndex, currentTime, input));
                     var restDeparture = restArrival.AddMinutes(RestDurationMinutes);
 
                     items.Add(new GeneratedItineraryItem(
@@ -199,10 +198,8 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
             return null;
         }
 
-        var finalLegTravel = matrix.GetMinutes(previousIndex, matrix.PointCount - 1);
-        totalMatrixTravelMinutes += finalLegTravel;
-        var finalArrivalTime = currentTime.AddMinutes(
-            finalLegTravel + matrix.BufferMinutes(previousIndex, matrix.PointCount - 1, _options.FinalReturnBufferMinutes));
+        totalMatrixTravelMinutes += matrix.GetMinutes(previousIndex, matrix.PointCount - 1);
+        var finalArrivalTime = currentTime.AddMinutes(ReturnMinutesWithBuffer(matrix, previousIndex, currentTime, input));
 
         if (finalArrivalTime > input.StartAtUtc.AddMinutes(input.AvailableMinutes))
         {
@@ -307,7 +304,7 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
         if (next is not null)
         {
             var arrival = AlignToOpeningHours(
-                readyAt.AddMinutes(restMinutes + travelMinutes), next, input.TimeZone);
+                readyAt.AddMinutes(restMinutes + travelMinutes), next, input);
             if (arrival != DateTimeOffset.MinValue)
             {
                 if (LunchBreakPolicy.IsLunchMeal(next, arrival, input.TimeZone))
@@ -325,9 +322,37 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
     private int TransitionBuffer(RouteDurationMatrix matrix, int fromIndex, int toIndex) =>
         matrix.BufferMinutes(fromIndex, toIndex, _options.TransitionBufferMinutes);
 
-    /// <summary>Minutes of road from one stop to the next visit, with the buffer of that leg.</summary>
-    public int MinutesWithBuffer(RouteDurationMatrix matrix, int fromIndex, int toIndex) =>
-        matrix.GetMinutes(fromIndex, toIndex) + TransitionBuffer(matrix, fromIndex, toIndex);
+    /// <summary>
+    /// Road minutes of a leg that leaves at <paramref name="departureUtc"/>, slowed in a rush hour (UC-10 D3). The plan
+    /// keeps the matrix minutes as the leg duration and as the travel objective; this only moves the arrival.
+    /// </summary>
+    public int RoadMinutes(
+        RouteDurationMatrix matrix,
+        int fromIndex,
+        int toIndex,
+        DateTimeOffset departureUtc,
+        GenerationInput input) =>
+        TrafficOptions.Scale(
+            matrix.GetMinutes(fromIndex, toIndex),
+            _options.Traffic?.FactorAt(input.TransportMode, departureUtc, input.TimeZone) ?? 1m);
+
+    /// <summary>Minutes from leaving one stop at <paramref name="departureUtc"/> to reaching the next visit, buffer included.</summary>
+    public int MinutesWithBuffer(
+        RouteDurationMatrix matrix,
+        int fromIndex,
+        int toIndex,
+        DateTimeOffset departureUtc,
+        GenerationInput input) =>
+        RoadMinutes(matrix, fromIndex, toIndex, departureUtc, input) + TransitionBuffer(matrix, fromIndex, toIndex);
+
+    /// <summary>Minutes from leaving the last stop at <paramref name="departureUtc"/> to the end, return buffer included.</summary>
+    public int ReturnMinutesWithBuffer(
+        RouteDurationMatrix matrix,
+        int fromIndex,
+        DateTimeOffset departureUtc,
+        GenerationInput input) =>
+        RoadMinutes(matrix, fromIndex, matrix.PointCount - 1, departureUtc, input)
+        + matrix.BufferMinutes(fromIndex, matrix.PointCount - 1, _options.FinalReturnBufferMinutes);
 
     /// <summary>
     /// True when a free rest comes now. A rest is only ever between two visits: after the last one the day is over
@@ -368,7 +393,7 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
     {
         if (!IsDiningRest(next)) return false;
         var arrival = currentTime.AddMinutes(minutesToNext);
-        return AlignToOpeningHours(arrival, next, input.TimeZone) == arrival
+        return AlignToOpeningHours(arrival, next, input) == arrival
             && FitsOpeningHours(arrival, arrival.AddMinutes(next.VisitDurationMinutes), next, input.TimeZone);
     }
 
@@ -425,13 +450,12 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
             .FirstOrDefault(candidate =>
             {
                 var restIndex = candidateMatrixIndices[candidate.Id];
-                var restArrival = currentTime.AddMinutes(MinutesWithBuffer(matrix, previousIndex, restIndex));
+                var restArrival = currentTime.AddMinutes(
+                    MinutesWithBuffer(matrix, previousIndex, restIndex, currentTime, input));
                 var restDeparture = restArrival.AddMinutes(RestDurationMinutes);
-                var nextArrival = restDeparture.AddMinutes(
-                    matrix.GetMinutes(restIndex, nextIndex)
-                    + matrix.BufferMinutes(restIndex, nextIndex, nextIndex == matrix.PointCount - 1
-                        ? _options.FinalReturnBufferMinutes
-                        : _options.TransitionBufferMinutes));
+                var nextArrival = restDeparture.AddMinutes(nextIndex == matrix.PointCount - 1
+                    ? ReturnMinutesWithBuffer(matrix, restIndex, restDeparture, input)
+                    : MinutesWithBuffer(matrix, restIndex, nextIndex, restDeparture, input));
                 return FitsOpeningHours(
                         restArrival,
                         restDeparture,
@@ -490,16 +514,46 @@ public sealed class ItineraryScheduleEvaluator(SchedulingGenerationOptions? opti
         + matrix.GetMinutes(restIndex, nextIndex)
         - matrix.GetMinutes(previousIndex, nextIndex);
 
+    /// <summary>
+    /// Under a budget a visit needs a known price, except a place the traveler chose: its price is not counted and
+    /// clients show it as unknown (UC-10 D4, 2026-12-22).
+    /// </summary>
+    public static bool IsWithinBudgetRules(GenerationInput input, GenerationCandidate candidate, bool isMandatory) =>
+        !input.BudgetVnd.HasValue || candidate.EstimatedVisitCost.HasValue || isMandatory;
+
+    /// <summary>
+    /// A window of at most <see cref="SchedulingRequest.MaxNewTripMinutes"/> is a day plan: every stop is on the local
+    /// date it starts and never waits for the next morning (UC-10 D1, 2026-12-22). Longer legacy windows may span days.
+    /// </summary>
+    public static bool IsDayPlan(GenerationInput input) =>
+        input.AvailableMinutes <= SchedulingRequest.MaxNewTripMinutes;
+
+    /// <summary>
+    /// When the visit can start once the traveler arrives: on the arrival day for a day plan
+    /// (<see cref="IsDayPlan"/>), otherwise on the first of the next days it fits.
+    /// </summary>
     public static DateTimeOffset AlignToOpeningHours(
         DateTimeOffset arrivalUtc,
         GenerationCandidate candidate,
-        TimeZoneInfo timeZone)
+        GenerationInput input) =>
+        AlignToOpeningHours(arrivalUtc, candidate, input.TimeZone, IsDayPlan(input) ? 0 : OpeningLookaheadDays);
+
+    public static DateTimeOffset AlignToOpeningHours(
+        DateTimeOffset arrivalUtc,
+        GenerationCandidate candidate,
+        TimeZoneInfo timeZone) =>
+        AlignToOpeningHours(arrivalUtc, candidate, timeZone, OpeningLookaheadDays);
+
+    private static DateTimeOffset AlignToOpeningHours(
+        DateTimeOffset arrivalUtc,
+        GenerationCandidate candidate,
+        TimeZoneInfo timeZone,
+        int lookaheadDays)
     {
-        // A trip is one continuous window that may span several days: when the visit no longer fits
-        // today (closed, or not enough time before closing), wait for the next day it does fit.
+        // A multi-day window may wait for the next day the visit fits (closed, or not enough time before closing).
         // The caller rejects the schedule if that pushes the trip past its time budget.
         var localArrival = TimeZoneInfo.ConvertTime(arrivalUtc, timeZone);
-        for (var day = 0; day <= OpeningLookaheadDays; day++)
+        for (var day = 0; day <= lookaheadDays; day++)
         {
             var date = localArrival.Date.AddDays(day);
             var opening = candidate.OpeningHours.SingleOrDefault(hours =>

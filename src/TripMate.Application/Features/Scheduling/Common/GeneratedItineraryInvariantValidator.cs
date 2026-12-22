@@ -172,13 +172,13 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                 var candidateIndex = candidateMatrixIndices[candidate.Id];
                 locationIndices[i] = candidateIndex;
 
-                var travelMinutes = evaluator.MinutesWithBuffer(matrix, previousIndex, candidateIndex);
+                var travelMinutes = evaluator.MinutesWithBuffer(matrix, previousIndex, candidateIndex, currentTime, input);
                 var minArrival = currentTime.AddMinutes(travelMinutes);
                 continuousMinutes += travelMinutes;
                 var expectedArrival = ItineraryScheduleEvaluator.AlignToOpeningHours(
                     minArrival,
                     candidate,
-                    input.TimeZone);
+                    input);
 
                 if (item.PlannedArrivalUtc != expectedArrival)
                 {
@@ -201,9 +201,9 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                     throw new InvalidOperationException("Invariant violation: visit item estimated cost does not match candidate cost.");
                 }
 
-                if (input.BudgetVnd.HasValue && candidate.EstimatedVisitCost is null)
+                if (!ItineraryScheduleEvaluator.IsWithinBudgetRules(input, candidate, item.IsMandatory))
                 {
-                    throw new InvalidOperationException("Invariant violation: visit with unknown cost is not allowed when a budget is present.");
+                    throw new InvalidOperationException("Invariant violation: a suggested visit with unknown cost is not allowed when a budget is present.");
                 }
 
                 totalCost += candidate.EstimatedVisitCost ?? 0m;
@@ -222,7 +222,8 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                     : null;
                 var minutesToNext = nextVisitCandidate is null
                     ? 0
-                    : evaluator.MinutesWithBuffer(matrix, previousIndex, candidateMatrixIndices[nextVisitCandidate.Id]);
+                    : evaluator.MinutesWithBuffer(
+                        matrix, previousIndex, candidateMatrixIndices[nextVisitCandidate.Id], currentTime, input);
                 var restIsDue = evaluator.RestIsDueBefore(
                     nextVisitCandidate, input, continuousMinutes, restCount, currentTime, minutesToNext);
                 lunchDueAt = lunchDone
@@ -295,7 +296,8 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
                         throw new InvalidOperationException("Invariant violation: rest POI metadata mismatch.");
                     }
 
-                    var minRestArrival = currentTime.AddMinutes(evaluator.MinutesWithBuffer(matrix, previousIndex, restIndex));
+                    var minRestArrival = currentTime.AddMinutes(
+                        evaluator.MinutesWithBuffer(matrix, previousIndex, restIndex, currentTime, input));
 
                     if (item.PlannedArrivalUtc != minRestArrival)
                     {
@@ -356,9 +358,8 @@ public sealed class GeneratedItineraryInvariantValidator(SchedulingGenerationOpt
         }
 
         // Final leg back to requested End point
-        var finalLeg = matrix.GetMinutes(previousIndex, matrix.PointCount - 1);
         var expectedEndTime = currentTime.AddMinutes(
-            finalLeg + matrix.BufferMinutes(previousIndex, matrix.PointCount - 1, _options.FinalReturnBufferMinutes));
+            evaluator.ReturnMinutesWithBuffer(matrix, previousIndex, currentTime, input));
 
         if (plan.EndAtUtc != expectedEndTime)
         {

@@ -51,7 +51,7 @@ public sealed class TripPlannerTests
     private static async Task<long[]> SeedAsync(
         TestDbContext dbContext,
         int count,
-        decimal cost = 0m,
+        decimal? cost = 0m,
         int visitMinutes = 60,
         byte[]? openDays = null)
     {
@@ -327,6 +327,21 @@ public sealed class TripPlannerTests
 
         result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
         result.ErrorMessage.Should().Be("Các địa điểm đã chọn vượt quá ngân sách của chuyến đi.");
+    }
+
+    // UC-10 D4 (2026-12-22): a chosen place whose price is unknown is planned; its price is not counted.
+    [Fact]
+    public async Task ChosenPlacesWithUnknownPrice_AreNotRefusedByTheBudget()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var ids = await SeedAsync(dbContext, 6, cost: null);
+        var command = TripTestData.Command() with { MandatoryPoiIds = ids.Take(3).ToArray(), BudgetVnd = 200_000m };
+
+        var result = await Planner(dbContext, new TripTestData.RecordingRouting())
+            .PlanAsync(command, KeepLease, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        VisitIds(result.Value).Should().Contain(ids.Take(3));
     }
 
     [Fact]

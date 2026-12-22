@@ -13,9 +13,6 @@ internal static class SchedulingMessages
 
     public const string ChosenPlaceUnavailable = "Có địa điểm đã chọn hiện không dùng được.";
 
-    public const string ChosenPlaceWithoutCost =
-        "Có địa điểm đã chọn chưa có giá vé dự kiến nên chưa tính được ngân sách.";
-
     public const string NoDistinctVisit = "Cần ít nhất một địa điểm tham quan khác nhau.";
 
     public const string ChosenPlaceCannotBeRemoved = "Không thể bỏ địa điểm bạn đã chọn khỏi lịch trình.";
@@ -41,4 +38,28 @@ internal static class SchedulingMessages
         + "Lịch trình hiện tại đã là phương án tốt nhất.";
 
     public const string GenerationTimedOut = "Tạo lịch trình mất quá nhiều thời gian. Vui lòng thử lại.";
+
+    // UC-10 D6 (2026-12-22): why a plan without chosen places does not fit.
+    public const string NoPlaceOpenThatDay = "Các địa điểm gần đó đều đóng cửa vào ngày đã chọn. Hãy chọn ngày khác.";
+
+    /// <summary>{0} and {1}: the earliest opening and the latest closing of the nearby places that day.</summary>
+    public const string NoPlaceOpenInWindowFormat =
+        "Trong khung giờ đã chọn, các địa điểm gần đó đều đã đóng cửa hoặc không đủ thời gian tham quan. "
+        + "Hôm đó các địa điểm mở cửa trong khoảng {0:HH:mm}–{1:HH:mm}.";
+
+    /// <summary>{0}: the cheapest known ticket, already formatted.</summary>
+    public const string BudgetBelowCheapestFormat =
+        "Ngân sách thấp hơn giá vé rẻ nhất trong khu vực ({0} đ). Hãy tăng ngân sách hoặc bỏ giới hạn ngân sách.";
+
+    public const string BudgetWithoutKnownPrices =
+        "Các địa điểm gần đó chưa có giá vé nên chưa lập được lịch theo ngân sách. "
+        + "Hãy bỏ giới hạn ngân sách hoặc tự chọn địa điểm.";
+
+    /// <summary>{0}: the minutes the nearest place needs, road included.</summary>
+    public const string WindowTooShortFormat =
+        "Khung giờ quá ngắn: cần ít nhất {0} phút cho địa điểm gần nhất, tính cả đường đi.";
+
+    public const string NoFittingPlan =
+        "Chưa tìm được lịch trình phù hợp với khung giờ, khu vực và ngân sách đã chọn. "
+        + "Hãy thử nới khung giờ, bán kính hoặc ngân sách.";
 }

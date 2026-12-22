@@ -67,19 +67,18 @@ public sealed class ItineraryGenerationServiceSuggestedRestTests
 
     /// <summary>
     /// The retry must not change what an old client sees: a failure before the solver is reached keeps its error and its
-    /// routing calls. Here the cost of a chosen place is unknown while a budget is set, which is refused before any route
-    /// is asked for.
+    /// routing calls. Here a chosen place is not among the candidates, which is refused before any route is asked for.
+    /// (A chosen place of unknown cost under a budget was the example until UC-10 D4 made it plannable.)
     /// </summary>
     [Fact]
     public async Task AFailureBeforeTheMatrixIsFetched_MakesNoRoutingCallAndIsNotRetried()
     {
-        var withRestPlace = await Run(Trip(630) with { BudgetVnd = 1_000_000m }, UnknownCostFor(1));
-        var withoutRestPlace = await Run(
-            Trip(630, includeRestPlace: false) with { BudgetVnd = 1_000_000m }, UnknownCostFor(1));
+        var withRestPlace = await Run(Trip(630), MissingChosenPlace);
+        var withoutRestPlace = await Run(Trip(630, includeRestPlace: false), MissingChosenPlace);
 
         withRestPlace.Result.IsFailure.Should().BeTrue();
         withRestPlace.Result.ErrorCode.Should().Be("planning.constraints_infeasible");
-        withRestPlace.Result.ErrorMessage.Should().Be("Có địa điểm đã chọn chưa có giá vé dự kiến nên chưa tính được ngân sách.");
+        withRestPlace.Result.ErrorMessage.Should().Be("Có địa điểm đã chọn hiện không dùng được.");
         withRestPlace.RoutingCalls.Should().Be(0);
         withRestPlace.RoutingCalls.Should().Be(withoutRestPlace.RoutingCalls);
         withRestPlace.Result.ErrorMessage.Should().Be(withoutRestPlace.Result.ErrorMessage);
@@ -251,12 +250,8 @@ public sealed class ItineraryGenerationServiceSuggestedRestTests
         return (result, roads.Requests);
     }
 
-    private static Func<GenerationInput, GenerationInput> UnknownCostFor(long poiId) => input => input with
-    {
-        Candidates = input.Candidates
-            .Select(candidate => candidate.Id == poiId ? candidate with { EstimatedVisitCost = null } : candidate)
-            .ToArray(),
-    };
+    private static GenerationInput MissingChosenPlace(GenerationInput input) =>
+        input with { MandatoryPoiIds = [.. input.MandatoryPoiIds, 4242] };
 
     private static ActivityListener Listen(ActivityTraceId traceId, List<string?> outcomes)
     {

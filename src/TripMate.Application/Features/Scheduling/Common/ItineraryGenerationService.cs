@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Itineraries.Common;
 using TripMate.Application.Features.Scheduling.Csp;
@@ -106,14 +108,10 @@ public sealed class ItineraryGenerationService(
             return Infeasible(SchedulingMessages.ChosenPlaceUnavailable);
         }
 
+        // A chosen place of unknown price is planned and not counted (UC-10 D4).
         var mandatoryCandidates = input.MandatoryPoiIds
             .Select(id => candidatesById[id])
             .ToArray();
-        if (input.BudgetVnd.HasValue && mandatoryCandidates.Any(candidate =>
-                candidate.EstimatedVisitCost is null))
-        {
-            return Infeasible(SchedulingMessages.ChosenPlaceWithoutCost);
-        }
 
         var routePoints = new List<RoutePoint> { input.Start };
         routePoints.AddRange(input.Candidates.Select(candidate => candidate.Location));
@@ -217,9 +215,11 @@ public sealed class ItineraryGenerationService(
             {
                 attempt.SolverFoundNoFit = true;
                 RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, !attempt.RetriesWhenNoFit);
-                return Infeasible(csp.ProvedInfeasible
-                    ? DescribeCspInfeasibility(csp, candidatesById)
-                    : SchedulingMessages.ChosenPlacesDoNotFit);
+                return Infeasible(input.MandatoryPoiIds.Count == 0
+                    ? DescribeOpenRequestInfeasibility(input, matrix, candidateMatrixIndices)
+                    : csp.ProvedInfeasible
+                        ? DescribeCspInfeasibility(csp, candidatesById)
+                        : SchedulingMessages.ChosenPlacesDoNotFit);
             }
         }
         else if (solverMode == SchedulingSolverMode.MiniRouting)
@@ -248,7 +248,9 @@ public sealed class ItineraryGenerationService(
         {
             attempt.SolverFoundNoFit = true;
             RecordOutcome(solverMode, SchedulingSolverOutcomes.Infeasible, cspStatistics, objectiveMode, !attempt.RetriesWhenNoFit);
-            return Infeasible(SchedulingMessages.ChosenPlacesDoNotFit);
+            return Infeasible(input.MandatoryPoiIds.Count == 0
+                ? DescribeOpenRequestInfeasibility(input, matrix, candidateMatrixIndices)
+                : SchedulingMessages.ChosenPlacesDoNotFit);
         }
 
         OnOptimizationCompleted?.Invoke(optimizationResult);
@@ -488,6 +490,100 @@ public sealed class ItineraryGenerationService(
             ? SchedulingMessages.ChosenPlacesDoNotFit
             : $"{SchedulingMessages.ChosenPlacesDoNotFit} Vướng nhất: {string.Join(", ", names)}.";
     }
+
+    /// <summary>
+    /// UC-10 D6: why no plan fits when the traveler chose no place, from the input and the matrix already fetched (no
+    /// routing call, no solver run). In order: every place is closed that day or during the window, the budget is below
+    /// every known ticket or no price is known, even the nearest place needs a longer window; otherwise a neutral sentence.
+    /// </summary>
+    private string DescribeOpenRequestInfeasibility(
+        GenerationInput input,
+        RouteDurationMatrix matrix,
+        IReadOnlyDictionary<long, int> candidateMatrixIndices)
+    {
+        var places = input.Candidates
+            .Where(candidate => !ItineraryScheduleEvaluator.IsRestOnlyCandidate(candidate))
+            .ToArray();
+        if (places.Length == 0)
+        {
+            return SchedulingMessages.NoFittingPlan;
+        }
+
+        var localStart = TimeZoneInfo.ConvertTime(input.StartAtUtc, input.TimeZone).DateTime;
+        var localEnd = TimeZoneInfo.ConvertTime(input.StartAtUtc.AddMinutes(input.AvailableMinutes), input.TimeZone).DateTime;
+        var date = localStart.Date;
+        var openThatDay = places
+            .Select(place => (Place: place, Hours: place.OpeningHours.FirstOrDefault(hours => hours.DayOfWeek == (byte)date.DayOfWeek)))
+            .Where(entry => entry.Hours is not null)
+            .Select(entry => (
+                entry.Place,
+                Opens: date + entry.Hours!.OpenTime.ToTimeSpan(),
+                Closes: date + entry.Hours.CloseTime.ToTimeSpan()))
+            .ToArray();
+        if (openThatDay.Length == 0)
+        {
+            return SchedulingMessages.NoPlaceOpenThatDay;
+        }
+
+        // A day plan keeps its stops on the start date (UC-10 D1).
+        var lastStopEnd = localEnd.Date > date ? date.AddDays(1) : localEnd;
+        var anyFits = openThatDay.Any(entry =>
+        {
+            var from = entry.Opens > localStart ? entry.Opens : localStart;
+            var until = entry.Closes < lastStopEnd ? entry.Closes : lastStopEnd;
+            return (until - from).TotalMinutes >= entry.Place.VisitDurationMinutes;
+        });
+        if (!anyFits)
+        {
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                SchedulingMessages.NoPlaceOpenInWindowFormat,
+                openThatDay.Min(entry => entry.Opens),
+                openThatDay.Max(entry => entry.Closes));
+        }
+
+        if (input.BudgetVnd is { } budget)
+        {
+            var knownPrices = places
+                .Where(place => place.EstimatedVisitCost.HasValue)
+                .Select(place => place.EstimatedVisitCost!.Value)
+                .ToArray();
+            if (knownPrices.Length == 0)
+            {
+                return SchedulingMessages.BudgetWithoutKnownPrices;
+            }
+
+            if (knownPrices.All(price => price > budget))
+            {
+                return string.Format(
+                    CultureInfo.InvariantCulture,
+                    SchedulingMessages.BudgetBelowCheapestFormat,
+                    knownPrices.Min().ToString("N0", VietnameseCulture));
+            }
+        }
+
+        var nearestNeeds = places.Min(place =>
+        {
+            var index = candidateMatrixIndices[place.Id];
+            var arrival = input.StartAtUtc.AddMinutes(_evaluator.MinutesWithBuffer(matrix, 0, index, input.StartAtUtc, input));
+            var departure = arrival.AddMinutes(place.VisitDurationMinutes);
+            return (departure - input.StartAtUtc).TotalMinutes
+                + _evaluator.ReturnMinutesWithBuffer(matrix, index, departure, input);
+        });
+        if (nearestNeeds > input.AvailableMinutes)
+        {
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                SchedulingMessages.WindowTooShortFormat,
+                (int)Math.Ceiling(nearestNeeds / RefusalStepMinutes) * (int)RefusalStepMinutes);
+        }
+
+        return SchedulingMessages.NoFittingPlan;
+    }
+
+    private const double RefusalStepMinutes = 15;
+
+    private static readonly CultureInfo VietnameseCulture = CultureInfo.GetCultureInfo("vi-VN");
 
     /// <summary>
     /// Drops candidates the route provider could not reach (e.g. a mountain-top POI with no road), so one

@@ -130,9 +130,9 @@ public sealed class TripPlanner(
             return Infeasible(CreateSchedulingRequestCommandHandler.UnsupportedPublicTransitMessage);
         }
 
+        // A chosen place of unknown price is planned and not counted (UC-10 D4).
         if (command.BudgetVnd is { } budget
-            && (chosenIds.Any(id => poisById[id].EstimatedVisitCost is null)
-                || chosenIds.Sum(id => poisById[id].EstimatedVisitCost ?? 0m) > budget))
+            && chosenIds.Sum(id => poisById[id].EstimatedVisitCost ?? 0m) > budget)
         {
             return Infeasible(SchedulingMessages.TripBudgetExceeded);
         }

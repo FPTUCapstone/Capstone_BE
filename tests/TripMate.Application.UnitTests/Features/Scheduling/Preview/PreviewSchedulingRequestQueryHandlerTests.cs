@@ -177,8 +177,10 @@ public sealed class PreviewSchedulingRequestQueryHandlerTests
         var result = await PreviewAsync(dbContext, command, new Roads(5));
 
         result.Value.Feasible.Should().BeFalse();
-        result.Value.BlockedPlaces.Should().Equal(
+        var blocked = result.Value.BlockedPlaces.Should().ContainSingle().Subject;
+        (blocked with { OpenDays = null }).Should().Be(
             new BlockedPlace(wednesdayOnly.Id, wednesdayOnly.Name, StopInfeasibilityReasons.ClosedThatDay, null));
+        blocked.OpenDays.Should().Equal(3);
         result.Value.Options.Should().ContainSingle().Which.DroppedPoiIds.Should().Equal(wednesdayOnly.Id);
         await AssertEveryOfferCanBeCreatedAsync(dbContext, result.Value, command, new Roads(5), new SchedulingGenerationOptions());
     }

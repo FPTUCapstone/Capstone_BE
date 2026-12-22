@@ -76,6 +76,11 @@ public sealed class PlanFeasibilityAnalyzer(
             offers.Add(earlier);
         }
 
+        if (await TryStartLaterAsync(generation, chosenOnly, ct) is { } startLater)
+        {
+            offers.Add(startLater);
+        }
+
         offers.AddRange(await TryDropPlacesAsync(generation, chosenOnly, ct));
         if (await TryIncreaseBudgetAsync(generation, chosenOnly, ct) is { } budget)
         {
@@ -174,6 +179,43 @@ public sealed class PlanFeasibilityAnalyzer(
     }
 
     /// <summary>
+    /// The same window length with the earliest later start that works, in 30-minute steps, back by 23:59 of the same day
+    /// (UC-10 D5). Only tried when a chosen place opens after the start, and never past the last of those openings: once
+    /// every place is open, starting later cannot help.
+    /// </summary>
+    private static async Task<PlanOption?> TryStartLaterAsync(
+        ItineraryGenerationService generation,
+        GenerationInput chosenOnly,
+        CancellationToken ct)
+    {
+        var localStart = TimeZoneInfo.ConvertTime(chosenOnly.StartAtUtc, chosenOnly.TimeZone);
+        var latestOpening = chosenOnly.Candidates
+            .SelectMany(candidate => candidate.OpeningHours)
+            .Where(hours => hours.DayOfWeek == (byte)localStart.DayOfWeek)
+            .Select(hours => (TimeSpan?)hours.OpenTime.ToTimeSpan())
+            .Max();
+        if (latestOpening is not { } opening || opening <= localStart.TimeOfDay)
+        {
+            return null;
+        }
+
+        var minutesUntilOpening = (opening - localStart.TimeOfDay).TotalMinutes;
+        var latestWindowEnd = MinutesUntilLatestReturn(chosenOnly);
+        for (var shift = StartStepMinutes;
+             shift - StartStepMinutes < minutesUntilOpening && shift + chosenOnly.AvailableMinutes <= latestWindowEnd;
+             shift += StartStepMinutes)
+        {
+            var trial = chosenOnly with { StartAtUtc = chosenOnly.StartAtUtc.AddMinutes(shift) };
+            if (await TryPlanAsync(generation, trial, ct) is { } plan)
+            {
+                return Offer(PlanOptionKind.StartLater, trial, plan);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The fewest places to drop, never all of them, keeping the choices that are back earliest. Six places mean at
     /// most 62 runs.
     /// </summary>
@@ -210,21 +252,20 @@ public sealed class PlanFeasibilityAnalyzer(
         return [];
     }
 
-    /// <summary>The total cost of the places as the budget. A place of unknown cost has no total.</summary>
+    /// <summary>The total known cost of the places as the budget; a place of unknown cost is not counted (UC-10 D4).</summary>
     private static async Task<PlanOption?> TryIncreaseBudgetAsync(
         ItineraryGenerationService generation,
         GenerationInput chosenOnly,
         CancellationToken ct)
     {
-        if (chosenOnly.BudgetVnd is not { } budget
-            || chosenOnly.Candidates.Any(candidate => candidate.EstimatedVisitCost is null))
+        if (chosenOnly.BudgetVnd is not { } budget)
         {
             return null;
         }
 
         var trial = chosenOnly with
         {
-            BudgetVnd = chosenOnly.Candidates.Sum(candidate => candidate.EstimatedVisitCost!.Value),
+            BudgetVnd = chosenOnly.Candidates.Sum(candidate => candidate.EstimatedVisitCost ?? 0m),
         };
         return trial.BudgetVnd > budget && await TryPlanAsync(generation, trial, ct) is { } plan
             ? Offer(PlanOptionKind.IncreaseBudget, trial, plan)
@@ -252,11 +293,7 @@ public sealed class PlanFeasibilityAnalyzer(
                 continue;
             }
 
-            if (alone.BudgetVnd.HasValue && place.EstimatedVisitCost is null)
-            {
-                blocked.Add(new BlockedPlace(place.Id, place.Name, StopInfeasibilityReasons.UnknownCost, null));
-            }
-            else if (!matrix.IsReachable(0, matrixIndex)
+            if (!matrix.IsReachable(0, matrixIndex)
                 || !matrix.IsReachable(matrixIndex, end)
                 || !matrix.IsReachable(0, end))
             {
@@ -270,7 +307,12 @@ public sealed class PlanFeasibilityAnalyzer(
                 var reason = why?.Reason == StopInfeasibilityReasons.ClosedAtArrival && why.ClosesAt is null
                     ? StopInfeasibilityReasons.ClosedThatDay
                     : why?.Reason ?? StopInfeasibilityReasons.ExceedsEndTime;
-                blocked.Add(new BlockedPlace(place.Id, place.Name, reason, why?.ClosesAt));
+                blocked.Add(new BlockedPlace(
+                    place.Id,
+                    place.Name,
+                    reason,
+                    why?.ClosesAt,
+                    reason == StopInfeasibilityReasons.ClosedThatDay ? OpenDays(place) : null));
             }
         }
 
@@ -304,6 +346,9 @@ public sealed class PlanFeasibilityAnalyzer(
             plan.EndAtUtc,
             ShortenedVisits: [],
             DroppedPoiIds: []);
+
+    private static IReadOnlyList<int> OpenDays(GenerationCandidate place) =>
+        place.OpeningHours.Select(hours => (int)hours.DayOfWeek).Distinct().Order().ToArray();
 
     private static int MinutesUntilLatestReturn(GenerationInput input)
     {

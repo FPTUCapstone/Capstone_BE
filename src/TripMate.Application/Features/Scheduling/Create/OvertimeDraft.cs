@@ -30,10 +30,9 @@ internal static class OvertimeDraft
             return null;
         }
 
-        // Budget is not a matter of time: more hours never make the places cheaper.
+        // Budget is not a matter of time: more hours never make the places cheaper. Unknown prices are not counted.
         if (input.BudgetVnd is { } budget
-            && (chosen.Candidates.Any(candidate => candidate.EstimatedVisitCost is null)
-                || chosen.Candidates.Sum(candidate => candidate.EstimatedVisitCost!.Value) > budget))
+            && chosen.Candidates.Sum(candidate => candidate.EstimatedVisitCost ?? 0m) > budget)
         {
             return null;
         }

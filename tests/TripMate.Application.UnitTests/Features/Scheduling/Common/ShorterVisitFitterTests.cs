@@ -138,6 +138,9 @@ public sealed class ShorterVisitFitterTests
         {
             TransitionBufferMinutes = 11,
             FinalReturnBufferMinutes = 12,
+            WalkingBufferMinutes = 4,
+            CarParkingExtraMinutes = 6,
+            Traffic = new TrafficOptions { Enabled = true },
             MaxMatrixCandidates = 13,
             EnableOptionalRouteOptimization = false,
             MaxRouteOptimizationSeeds = 4,
