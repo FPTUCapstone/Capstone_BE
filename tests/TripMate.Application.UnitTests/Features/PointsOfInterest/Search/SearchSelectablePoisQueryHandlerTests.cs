@@ -250,6 +250,42 @@ public class SearchSelectablePoisQueryHandlerTests
         result.Value.TotalCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("2026-12-28", true, null, null)] // Monday: the museum rests.
+    [InlineData("2026-12-29", false, "08:00", "16:30")] // Tuesday: open.
+    public async Task Handle_WithVisitDate_ReportsTheHoursOfThatDayNotToday(
+        string visitDate,
+        bool expectedClosed,
+        string? expectedOpen,
+        string? expectedClose)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var category = PoiCategory.Create("Museum", null);
+        dbContext.PoiCategories.Add(category);
+        await dbContext.SaveChangesAsync();
+
+        var poi = CreatePoi(category, "Military Zone 5 Museum", 16.043m, 108.222m);
+        poi.ConfigurePlanningMetadata(60_000m, "https://example.com/mz5", SeedTime);
+        for (byte day = 0; day <= 6; day++)
+        {
+            poi.AddOpeningHour(day == (byte)DayOfWeek.Monday
+                ? PoiOpeningHour.Create(day, null, null, true)
+                : PoiOpeningHour.Create(day, new TimeOnly(8, 0), new TimeOnly(16, 30), false));
+        }
+
+        dbContext.PointsOfInterest.Add(poi);
+        await dbContext.SaveChangesAsync();
+
+        var result = await CreateHandler(dbContext).Handle(
+            new SearchSelectablePoisQuery(null, null, null, null, 1, 20, VisitDate: DateOnly.Parse(visitDate)),
+            CancellationToken.None);
+
+        var item = result.Value.Items.Should().ContainSingle().Subject;
+        item.IsClosedToday.Should().Be(expectedClosed);
+        item.TodayOpenTime.Should().Be(expectedOpen is null ? null : TimeOnly.Parse(expectedOpen));
+        item.TodayCloseTime.Should().Be(expectedClose is null ? null : TimeOnly.Parse(expectedClose));
+    }
+
     private const long CurrentTravelerId = 41;
     private const long OtherTravelerId = 42;
 
