@@ -5,13 +5,15 @@ namespace TripMate.Domain.Entities;
 /// <summary>
 /// A proposed change of a confirmed booking (time, end, party/room/vehicle count, service), with the version it was made
 /// against. Nothing is held while it is pending: the original booking keeps its place until the other party accepts,
-/// and capacity is checked again at that moment.
+/// and capacity is checked again at that moment. <see cref="TargetTerms"/> (TM-253) are the full terms of another
+/// service, captured with the proposal and frozen on the booking when it is accepted; null when the service stays.
 /// </summary>
 public record ServiceChange(int Id, string By, DateTimeOffset At, DateTimeOffset ExpiresAt, string Status,
     DateTimeOffset Start, DateTimeOffset? End, int Quantity, long ServiceId, string ServiceName, decimal Amount,
     DateTimeOffset OldStart, DateTimeOffset? OldEnd, int OldQuantity, long OldServiceId, decimal OldAmount,
     string Note, DateTimeOffset? DecidedAt = null, string? Reason = null, decimal Refund = 0, decimal Due = 0,
-    int? Guests = null, int? OldGuests = null, ReturnTerms? Terms = null, bool Extension = false);
+    int? Guests = null, int? OldGuests = null, ReturnTerms? Terms = null, bool Extension = false,
+    ServiceTerms? TargetTerms = null);
 
 public enum ServiceChangeResult
 {
@@ -35,6 +37,20 @@ public sealed partial class ServiceBooking
             ? change with { Status = ChangeExpired } : change).ToList();
 
     /// <summary>
+    /// TM-253: the frozen terms when they describe the booking's current service, otherwise null (the caller then reads
+    /// the live service, as for a booking made before terms were frozen). Terms without a service id were written before
+    /// it was recorded; they describe the original service, so an accepted change to another service makes them stale.
+    /// </summary>
+    public ServiceTerms? AgreedTerms()
+    {
+        var use = ReadUse();
+        if (use?.Terms is not { } terms) return null;
+        if (terms.ServiceId is long serviceId) return serviceId == ServiceId ? terms : null;
+        return use.Changes?.Any(change => change.Status == ChangeAccepted && change.ServiceId != change.OldServiceId) == true
+            ? null : terms;
+    }
+
+    /// <summary>
     /// Before the service starts any change can be proposed; once it started (seated, room or vehicle in use) only an
     /// extension of the end. One open proposal at a time, by the traveler or the provider.
     /// </summary>
@@ -48,9 +64,13 @@ public sealed partial class ServiceBooking
         return null;
     }
 
-    /// <summary>Records a proposal. Returns null when it is acceptable, otherwise the reason it is not.</summary>
+    /// <summary>
+    /// Records a proposal. Returns null when it is acceptable, otherwise the reason it is not.
+    /// <paramref name="targetTerms"/> are the terms of another service, kept only when the service changes.
+    /// </summary>
     public string? ProposeChange(string role, DateTimeOffset now, DateTimeOffset start, DateTimeOffset? end, int quantity,
-        long serviceId, string serviceName, decimal amount, string? note, int? guests = null, ReturnTerms? terms = null)
+        long serviceId, string serviceName, decimal amount, string? note, int? guests = null, ReturnTerms? terms = null,
+        ServiceTerms? targetTerms = null)
     {
         var mode = ChangeMode(now);
         if (role is not ("traveler" or "provider") || mode == null) return "Đơn hiện không thể đề xuất thay đổi.";
@@ -79,7 +99,8 @@ public sealed partial class ServiceBooking
         var changes = s.Changes ?? [];
         changes.Add(new ServiceChange(changes.Count + 1, role, now, expires, ChangePending, start, end, quantity, serviceId,
             serviceName, amount, StartAtUtc, EndAtUtc, Quantity, ServiceId, TotalPrice, note,
-            Guests: guests ?? s.Guests, OldGuests: s.Guests, Terms: terms, Extension: mode == "extend"));
+            Guests: guests ?? s.Guests, OldGuests: s.Guests, Terms: terms, Extension: mode == "extend",
+            TargetTerms: serviceId == ServiceId ? null : targetTerms));
         WriteUse(s with { Changes = changes });
         return null;
     }
@@ -110,6 +131,10 @@ public sealed partial class ServiceBooking
         }
         if (Status != Confirmed || StartAtUtc != change.OldStart || EndAtUtc != change.OldEnd || Quantity != change.OldQuantity
             || ServiceId != change.OldServiceId || TotalPrice != change.OldAmount) return ServiceChangeResult.Stale;
+        // TM-253: a move to another service recorded before target terms were captured cannot guarantee what the traveler
+        // agreed to, so a booking with frozen terms asks for a new proposal instead of reading the live service.
+        var switching = change.ServiceId != change.OldServiceId;
+        if (switching && change.TargetTerms == null && s.Terms != null) return ServiceChangeResult.Stale;
         if (!capacityFits) return ServiceChangeResult.Invalid;
 
         var started = s.Stage != "Ready";
@@ -142,7 +167,8 @@ public sealed partial class ServiceBooking
             };
         }
 
-        use = use with { Guests = change.Guests ?? use.Guests };
+        // TM-253: the terms of the new service, as captured with the proposal, are frozen in this same write.
+        use = use with { Guests = change.Guests ?? use.Guests, Terms = switching && change.TargetTerms != null ? change.TargetTerms : use.Terms };
         StartAtUtc = change.Start;
         EndAtUtc = change.End;
         Quantity = change.Quantity;

@@ -227,4 +227,63 @@ public class ServiceChangeTests
         booking.ReadUse()!.Stage.Should().Be("NoShow");
         booking.Actions("traveler", CheckIn.AddDays(2)).Should().Contain("contest");
     }
+
+    private static ServiceTerms Terms(long? serviceId, string name, string unit = CommercialService.PriceUnitPerNight) =>
+        new(Now.AddDays(-1), name, 800_000m, unit, true, "Tòa A", "Chỉ dẫn " + name, null, null, null, null, null,
+            ServiceTerms.RuleFreeBeforeStart, serviceId);
+
+    private static ServiceBooking StayWithTerms(ServiceTerms terms)
+    {
+        var provider = ServiceProvider.Create("KS", CommercialService.CategoryHotel, ServiceProvider.StatusActive, "ks@uat.test", "0905000111");
+        var service = CommercialService.Create(provider, CommercialService.CategoryHotel, "Phòng đôi", 800_000,
+            CommercialService.PriceUnitPerNight, CommercialService.AvailabilityAvailable, "VND", true, null, null, null, Now.AddDays(-1));
+        var booking = ServiceBooking.CreatePendingRequest(Traveler, 2, CheckIn, CheckOut, 1, 1_600_000m, Now);
+        booking.PlanUse(service, terms: terms);
+        booking.TryAccept(Provider, Now.AddMinutes(5)).Should().BeTrue();
+        return booking;
+    }
+
+    [Fact]
+    public void Accepting_a_switch_freezes_the_captured_target_terms_and_later_same_service_changes_keep_them()
+    {
+        var booking = StayWithTerms(Terms(2, "Phòng đôi"));
+        var target = Terms(9, "Phòng gia đình") with { SavedAt = Now };
+        booking.ProposeChange("traveler", Now, CheckIn, CheckOut, 1, 9, "Phòng gia đình", 2_000_000m, null, targetTerms: target)
+            .Should().BeNull();
+        booking.ReadUse()!.Terms!.ServiceName.Should().Be("Phòng đôi", "nothing is frozen while the proposal is pending");
+        booking.ChangesAt(Now).Single().TargetTerms.Should().Be(target);
+
+        booking.DecideChange(1, "provider", "accept", null, Now.AddMinutes(1), true).Should().Be(ServiceChangeResult.Applied);
+        booking.ReadUse()!.Terms.Should().Be(target);
+        booking.AgreedTerms().Should().Be(target);
+
+        booking.ProposeChange("provider", Now.AddMinutes(2), CheckIn, CheckOut, 1, 9, "Phòng gia đình", 2_000_000m, null, guests: 3)
+            .Should().BeNull();
+        booking.ChangesAt(Now).Last().TargetTerms.Should().BeNull("the service stays");
+        booking.DecideChange(2, "traveler", "accept", null, Now.AddMinutes(3), true).Should().Be(ServiceChangeResult.Applied);
+        booking.AgreedTerms().Should().Be(target);
+    }
+
+    [Fact]
+    public void A_pending_switch_without_target_terms_is_stale_on_a_booking_with_frozen_terms()
+    {
+        var booking = StayWithTerms(Terms(2, "Phòng đôi"));
+        booking.ProposeChange("provider", Now, CheckIn, CheckOut, 1, 9, "Phòng gia đình", 2_000_000m, null).Should().BeNull();
+
+        booking.DecideChange(1, "traveler", "accept", null, Now.AddMinutes(1), true).Should().Be(ServiceChangeResult.Stale);
+
+        booking.ServiceId.Should().Be(2);
+        booking.TotalPrice.Should().Be(1_600_000m);
+        booking.ReadUse()!.Terms!.ServiceName.Should().Be("Phòng đôi");
+        booking.ChangesAt(Now).Single().Status.Should().Be(ServiceBooking.ChangePending);
+    }
+
+    [Fact]
+    public void Agreed_terms_are_only_those_of_the_current_service()
+    {
+        StayWithTerms(Terms(2, "Phòng đôi")).AgreedTerms()!.ServiceName.Should().Be("Phòng đôi");
+        StayWithTerms(Terms(7, "Phòng khác")).AgreedTerms().Should().BeNull();
+        StayWithTerms(Terms(null, "Phòng đôi")).AgreedTerms()!.ServiceName.Should().Be("Phòng đôi", "written before the id was recorded");
+        Stay().AgreedTerms().Should().BeNull("a booking made before terms were frozen");
+    }
 }
