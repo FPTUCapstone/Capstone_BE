@@ -496,8 +496,8 @@ public sealed class CommercialServiceBookingHandler(IApplicationDbContext db, IC
         return raw.Select(item =>
         {
             var use = item.Booking.ReadUse();
-            // TM-253 (D3): the frozen terms when the booking has them, the live service for older bookings.
-            var terms = use?.Terms;
+            // TM-253 (D3): the frozen terms of the booking's current service, the live service for older bookings.
+            var terms = item.Booking.AgreedTerms();
             return new TravelerServiceBooking(
             item.Booking.Id,
             "SR-" + item.Booking.Id,
