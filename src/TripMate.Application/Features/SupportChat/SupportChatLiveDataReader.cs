@@ -582,7 +582,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         var categories = plan.CategoryNames ?? [];
         var categorySlots = categories.Count > 0
             ? categories.Take(3).Select(c => c.Length > ExplorePoisQuery.SearchMaxLength ? c[..ExplorePoisQuery.SearchMaxLength] : c).ToArray()
-            : [(string?)null];
+            : new string?[] { null };
         var tasks = categorySlots.Select(cat =>
             sender.Send(new ExplorePoisQuery { Search = nameKeyword, AddressSearch = addressKeyword, CategorySearch = cat, PageSize = RowLimit }, token)).ToList();
         var results = await Task.WhenAll(tasks);
@@ -668,7 +668,7 @@ public sealed class SupportChatLiveDataReader(ISender sender) : ISupportChatLive
         var categories = plan.CategoryNames ?? [];
         var categorySlots = categories.Count > 0
             ? categories.Take(3).Select(c => c.Length > ExplorePoisQuery.SearchMaxLength ? c[..ExplorePoisQuery.SearchMaxLength] : c).ToArray()
-            : [(string?)null];
+            : new string?[] { null };
         var tasks = categorySlots.Select(cat => sender.Send(new ExplorePoisQuery
         {
             Search = plan.Search,
