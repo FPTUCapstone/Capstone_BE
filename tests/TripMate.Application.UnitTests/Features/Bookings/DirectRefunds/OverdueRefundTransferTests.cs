@@ -86,6 +86,52 @@ public sealed class OverdueRefundTransferTests
         (await QuoteAsync(db, OperatorId)).IsSuccess.Should().BeTrue();
     }
 
+    // ---- UC-82 (Overdue Monthly Commission Invoice) -------------------------------------------
+
+    [Fact]
+    public async Task OverdueCommissionInvoice_SuspendsQuoteAndCreateUntilPaid()
+    {
+        await using var db = await SeedAsync();
+        // Now is 2027-03-01 00:00Z (2027-03-01 07:00 VN). IssueDate 2027-02-21 -> DueDate 2027-02-28 (< 2027-03-01).
+        var statement = DirectCommissionStatement.Issue(
+            "COM-202701-OP7", OperatorId, "2027-01", 1_000_000L, 0.10m, 100_000L,
+            new DateOnly(2027, 2, 21), Now.AddDays(-8));
+        db.DirectCommissionStatements.Add(statement);
+        await db.SaveChangesAsync();
+
+        (await QuoteAsync(db, OperatorId)).ErrorCode.Should().Be(TourBookingErrorCodes.OperatorBookingsSuspended);
+        (await CreateAsync(db, OperatorId)).ErrorCode.Should().Be(TourBookingErrorCodes.OperatorBookingsSuspended);
+        (await QuoteAsync(db, OtherOperatorId)).IsSuccess.Should().BeTrue();
+        (await CreateAsync(db, OtherOperatorId)).IsSuccess.Should().BeTrue();
+
+        statement.MarkPaid(100_000L, Now, Now);
+        await db.SaveChangesAsync();
+
+        (await QuoteAsync(db, OperatorId)).IsSuccess.Should().BeTrue();
+        (await CreateAsync(db, OperatorId)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NotYetDueOrZeroAmountCommissionInvoice_DoesNotSuspendBookings()
+    {
+        await using var db = await SeedAsync();
+        // IssueDate 2027-02-22 -> DueDate 2027-03-01 (today in VN, still payable).
+        var dueToday = DirectCommissionStatement.Issue(
+            "COM-202701-OP7", OperatorId, "2027-01", 1_000_000L, 0.10m, 100_000L,
+            new DateOnly(2027, 2, 22), Now.AddDays(-7));
+        // Overdue date, but 0 VND owed.
+        var zeroOverdue = DirectCommissionStatement.Issue(
+            "COM-202701-OP8", OtherOperatorId, "2027-01", 0L, 0.10m, 0L,
+            new DateOnly(2027, 2, 1), Now.AddDays(-28));
+        db.DirectCommissionStatements.AddRange(dueToday, zeroOverdue);
+        await db.SaveChangesAsync();
+
+        (await QuoteAsync(db, OperatorId)).IsSuccess.Should().BeTrue();
+        (await CreateAsync(db, OperatorId)).IsSuccess.Should().BeTrue();
+        (await QuoteAsync(db, OtherOperatorId)).IsSuccess.Should().BeTrue();
+        (await CreateAsync(db, OtherOperatorId)).IsSuccess.Should().BeTrue();
+    }
+
     // ---- BR-217 -------------------------------------------------------------------------------
 
     [Fact]

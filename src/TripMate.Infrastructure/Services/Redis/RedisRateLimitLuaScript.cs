@@ -47,7 +47,8 @@ if count >= maxPermits then
 end
 
 -- 4. Accepted: append accepted timestamp
-local member = tostring(nowMs) .. ':' .. uniqueToken
+-- The member is the permit token itself, so that a request that fails with a 422 can give its slot back (ZREM).
+local member = uniqueToken
 redis.call('ZADD', KEYS[1], nowMs, member)
 redis.call('EXPIRE', KEYS[1], ttlSeconds)
 

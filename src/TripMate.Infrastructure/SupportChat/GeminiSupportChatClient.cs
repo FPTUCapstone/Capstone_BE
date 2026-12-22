@@ -40,7 +40,7 @@ internal sealed class GeminiSupportChatClient : IDisposable
     internal void EnsureEnabled()
     {
         if (!Options.Enabled)
-            throw new SupportChatUnavailableException();
+            throw new SupportChatUnavailableException(isIntentional: true);
     }
 
     internal async Task<T> SendAsync<T>(string model, string action, object payload,

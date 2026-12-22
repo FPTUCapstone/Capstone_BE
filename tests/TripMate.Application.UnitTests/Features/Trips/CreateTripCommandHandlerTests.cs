@@ -26,15 +26,25 @@ public sealed class CreateTripCommandHandlerTests
             Task.CompletedTask;
     }
 
-    internal sealed class CountingLimiter(bool allowed = true) : IGenerateRateLimiter
+    internal sealed class CountingLimiter(bool allowed = true, bool releaseThrows = false) : IGenerateRateLimiter
     {
         public int Calls { get; private set; }
+
+        public List<string> Released { get; } = [];
+
+        public ValueTask ReleaseAsync(long userId, string permitToken, CancellationToken cancellationToken)
+        {
+            Released.Add(permitToken);
+            return releaseThrows
+                ? throw new InvalidOperationException("The limiter store is down.")
+                : ValueTask.CompletedTask;
+        }
 
         public ValueTask<GenerateRateLimitDecision> TryAcquireAsync(long userId, CancellationToken cancellationToken)
         {
             Calls++;
             return ValueTask.FromResult(allowed
-                ? new GenerateRateLimitDecision(Allowed: true)
+                ? new GenerateRateLimitDecision(Allowed: true, PermitToken: $"permit-{Calls}")
                 : new GenerateRateLimitDecision(
                     Allowed: false,
                     ErrorCode: SchedulingErrorCodes.GenerationRateLimited,
@@ -181,6 +191,133 @@ public sealed class CreateTripCommandHandlerTests
 
         failed.ErrorCode.Should().Be(SchedulingErrorCodes.RoutingProviderUnavailable);
         retried.IsSuccess.Should().BeTrue(retried.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Create_InfeasibleDay_GivesTheRateLimitSlotBack()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(1);
+
+        var result = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        harness.Limiter.Calls.Should().Be(1);
+        harness.Limiter.Released.Should().Equal("permit-1");
+    }
+
+    [Fact]
+    public async Task Create_LodgingThatIsNotALodging_GivesTheRateLimitSlotBack()
+    {
+        await using var harness = new Harness();
+        var ids = await harness.SeedAsync(8);
+
+        var result = await harness.Handler().Handle(
+            TripTestData.Command() with { LodgingPoiId = ids[0] }, CancellationToken.None);
+
+        result.ErrorCode.Should().Be(TripErrorCodes.LodgingUnavailable);
+        harness.Limiter.Released.Should().Equal("permit-1");
+    }
+
+    [Fact]
+    public async Task Create_Success_KeepsTheRateLimitSlot()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(12);
+
+        var result = await harness.Handler().Handle(TripTestData.Command(3), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        harness.Limiter.Released.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Create_RoutingFailure_KeepsTheRateLimitSlot()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(8);
+        harness.Routing.Failure = new RouteDurationProviderException(
+            "test", RouteDurationProviderFailureKind.Unavailable, "down", new InvalidOperationException());
+
+        var result = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.RoutingProviderUnavailable);
+        harness.Limiter.Released.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Create_LeaseLostDuringPlanning_KeepsTheRateLimitSlot()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(8);
+        harness.Routing.OnCall = () => harness.Clock.UtcNow = harness.Clock.UtcNow.AddMinutes(5);
+
+        var result = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationTemporarilyUnavailable);
+        harness.Limiter.Released.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Create_WhenGivingTheSlotBackFails_StillReturnsTheSameInfeasibleFailure()
+    {
+        await using var harness = new Harness { Limiter = new CountingLimiter(releaseThrows: true) };
+        await harness.SeedAsync(1);
+
+        var result = await harness.Handler().Handle(TripTestData.Command(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+    }
+
+    [Fact]
+    public async Task Create_ReplayOfAFailedTrip_NeitherTakesNorGivesASlot()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(1);
+        var command = TripTestData.Command();
+
+        await harness.Handler().Handle(command, CancellationToken.None);
+        var replay = await harness.Handler().Handle(command, CancellationToken.None);
+
+        replay.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        harness.Limiter.Calls.Should().Be(1);
+        harness.Limiter.Released.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task Create_InfeasibleTripFollowedAtOnceByAnother_IsNotAnsweredWithTheCooldown()
+    {
+        await using var harness = new Harness();
+        await harness.SeedAsync(1);
+        var limiter = new TripMate.Infrastructure.Services.InMemoryGenerateRateLimiter(
+            harness.Clock,
+            new TripMate.Infrastructure.Services.SchedulingRateLimitOptions
+            {
+                Provider = TripMate.Infrastructure.Services.SchedulingRateLimitProvider.SingleInstance,
+                MaxFreshGenerationsPerMinute = 3,
+                CooldownSeconds = 15,
+            });
+        var handler = new CreateTripCommandHandler(
+            harness.DbContext,
+            harness.Clock,
+            harness.Lock,
+            new TripPlanner(
+                harness.DbContext,
+                harness.Routing,
+                new PoiRankingOrchestrator(
+                    new PersonalBehaviorFeatureAggregator(harness.DbContext),
+                    new HookedRankingProvider(() => { }),
+                    new PersonalizationRankingOptions(),
+                    false,
+                    NullLogger<PoiRankingOrchestrator>.Instance)),
+            generateRateLimiter: limiter);
+
+        var first = await handler.Handle(TripTestData.Command(), CancellationToken.None);
+        var second = await handler.Handle(TripTestData.Command(), CancellationToken.None);
+
+        first.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        second.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
     }
 
     [Fact]

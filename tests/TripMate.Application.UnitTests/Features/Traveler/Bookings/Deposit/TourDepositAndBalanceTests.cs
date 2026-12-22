@@ -68,6 +68,28 @@ public sealed class TourDepositAndBalanceTests
     }
 
     [Fact]
+    public void DepositCalculator_EnforcesMinimum48HoursBeforeBalanceDeadline()
+    {
+        var tour = SeedDepositTour(operatorId: 2, basePrice: 1_000_000m, depositPercent: 30m, balanceDueDays: 5);
+        // Balance due is 5 days before departure -> 7 days - 5 days = 48h (exact boundary, allowed).
+        var exactBoundary = TourBookingTestData.SeedSchedule(tour, Now.AddDays(5).AddHours(48), totalCapacity: 10, reservedCapacity: 0);
+        var tooSoon = TourBookingTestData.SeedSchedule(tour, Now.AddDays(5).AddHours(47), totalCapacity: 10, reservedCapacity: 0);
+        var pastDeadline = TourBookingTestData.SeedSchedule(tour, Now.AddDays(4), totalCapacity: 10, reservedCapacity: 0);
+
+        var exactQuote = TourBookingDepositCalculator.Evaluate(tour, exactBoundary, 1_000_000m, Now);
+        exactQuote.DepositEligible.Should().BeTrue();
+
+        var tooSoonQuote = TourBookingDepositCalculator.Evaluate(tour, tooSoon, 1_000_000m, Now);
+        tooSoonQuote.AllowDeposit.Should().BeTrue();
+        tooSoonQuote.DepositEligible.Should().BeFalse();
+        tooSoonQuote.DepositIneligibleReason.Should().Be(TourBookingDepositQuote.ReasonBalanceDeadlineTooSoon);
+
+        var pastQuote = TourBookingDepositCalculator.Evaluate(tour, pastDeadline, 1_000_000m, Now);
+        pastQuote.DepositEligible.Should().BeFalse();
+        pastQuote.DepositIneligibleReason.Should().Be(TourBookingDepositQuote.ReasonBalanceDeadlinePassed);
+    }
+
+    [Fact]
     public async Task QuoteAndCreate_WithDepositPlan_PersistsSnapshotAndSupportsFullChoice()
     {
         await using var db = TestDbContext.Create();

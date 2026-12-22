@@ -105,14 +105,19 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
             return Failure(ProviderRequestErrors.InvalidInput, invalid);
         if (target.Capacity is int limit && target.ServiceCategory == CommercialService.CategoryHotel && proposal.Quantity > limit)
             return Failure(NoCapacity, "Số phòng vượt quá số phòng của loại phòng này. Đơn hiện tại được giữ nguyên.");
-        var amount = role == "provider" && proposal.Amount is decimal quoted ? quoted
-            : PriceFor(booking, target, start, end, extending ? booking.Quantity : proposal.Quantity);
+        var listed = PriceFor(booking, target, start, end, extending ? booking.Quantity : proposal.Quantity);
+        var amount = role == "provider" && proposal.Amount is decimal quoted ? quoted : listed;
         // A service already in use keeps its start; only the extra time must fit (no published slot at its start needed).
         var quantity = extending ? booking.Quantity : proposal.Quantity;
         if (await ServiceCapacity.CheckAnyAsync(db, locks, target, start, end, quantity, ct, booking.Id, !extending)
             != ServiceCapacityResult.Fits)
             return Failure(NoCapacity, "Thời gian hoặc số lượng mới không còn đủ chỗ. Đơn hiện tại được giữ nguyên.");
-        if (booking.ProposeChange(role, now, start, end, quantity, target.Id, target.Name, amount, proposal.Note, proposal.Guests, terms) is string reason)
+        // TM-253: the full terms of another service are captured now and frozen only when the change is accepted. A price
+        // the provider quoted is not the list price, so it is kept as a total (like a stay offer).
+        var targetTerms = target.Id == booking.ServiceId ? null
+            : await ServiceTermsCapture.CaptureAsync(db, target, booking.PaymentPolicy, now, ct, priceFromOffer: amount != listed);
+        if (booking.ProposeChange(role, now, start, end, quantity, target.Id, target.Name, amount, proposal.Note, proposal.Guests,
+                terms, targetTerms) is string reason)
             return Failure(ProviderRequestErrors.InvalidState, reason);
         var change = booking.ChangesAt(now)[^1];
         Audit(actor, "ServiceChangeProposed", booking, change, now);
@@ -166,7 +171,8 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
             change.Status != ServiceBooking.ChangePending ? []
                 : change.By == role ? ["withdraw"] : ["accept", "reject"])).ToArray();
         return new ChangesView(booking.Id, Convert.ToBase64String(booking.RowVersion), booking.Service.ServiceCategory,
-            booking.StartAtUtc, booking.EndAtUtc, booking.Quantity, booking.ServiceId, booking.Service.Name, booking.TotalPrice,
+            booking.StartAtUtc, booking.EndAtUtc, booking.Quantity, booking.ServiceId,
+            booking.AgreedTerms()?.ServiceName ?? booking.Service.Name, booking.TotalPrice,
             booking.NetPrepaid, booking.ChangeMode(now), changes, options, use?.Guests);
     }
 
@@ -177,18 +183,21 @@ public sealed class ServiceChangesHandler(IApplicationDbContext db, ICurrentUser
             && (service.PoiId != null ? item.PoiId == service.PoiId : item.ProviderId == service.ProviderId));
 
     /// <summary>
-    /// The same service keeps the booking's own unit price (a negotiated stay price is not replaced by the list price);
-    /// another service is priced from its list price. VND, rounded down.
+    /// The same service keeps the booking's own unit price (a negotiated stay price is not replaced by the list price)
+    /// and the unit agreed for the booking (TM-253: the provider may have changed the service's unit since); another
+    /// service is priced from its list price and unit. VND, rounded down.
     /// </summary>
     internal static decimal PriceFor(ServiceBooking booking, CommercialService target, DateTimeOffset start, DateTimeOffset? end,
         int quantity)
     {
         if (target.Id == booking.ServiceId && start == booking.StartAtUtc && end == booking.EndAtUtc && quantity == booking.Quantity)
             return booking.TotalPrice;
-        var units = CommercialServiceBookingHandler.CalculateBillingUnits(target, start, end);
         if (target.Id != booking.ServiceId)
-            return decimal.Floor(target.PriceAmount * quantity * units);
-        var oldUnits = booking.Quantity * CommercialServiceBookingHandler.CalculateBillingUnits(target, booking.StartAtUtc, booking.EndAtUtc);
+            return decimal.Floor(target.PriceAmount * quantity * CommercialServiceBookingHandler.CalculateBillingUnits(target, start, end));
+        var unit = booking.AgreedTerms()?.PriceUnit ?? target.PriceUnit;
+        var units = CommercialServiceBookingHandler.CalculateBillingUnits(target.ServiceCategory, unit, start, end);
+        var oldUnits = booking.Quantity
+            * CommercialServiceBookingHandler.CalculateBillingUnits(target.ServiceCategory, unit, booking.StartAtUtc, booking.EndAtUtc);
         return oldUnits <= 0 ? booking.TotalPrice : decimal.Floor(booking.TotalPrice / oldUnits * quantity * units);
     }
 

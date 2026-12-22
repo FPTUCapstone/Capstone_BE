@@ -161,12 +161,14 @@ public sealed class SupportChatUnifiedHandlerTests
     }
 
     [Fact]
-    public async Task UnavailableDatabaseProducesRetryableFailureWithoutModelCall()
+    public async Task UnavailableDatabaseProducesFriendlyFallbackWithoutModelCall()
     {
         live.Setup(value => value.ReadAsync(It.IsAny<ChatQueryPlan>(), 42, "Traveler", null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new UnavailableDatabaseException());
         var result = await Handler().Handle(new("Tìm tour"), default);
-        Assert.Equal(SupportChatErrors.Unavailable, result.ErrorCode);
+        Assert.True(result.IsSuccess);
+        Assert.Contains("sự cố kỹ thuật", result.Value.Answer);
+        Assert.Empty(result.Value.Sources);
         model.VerifyNoOtherCalls();
     }
 

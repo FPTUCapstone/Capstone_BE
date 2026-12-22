@@ -3789,6 +3789,152 @@ public sealed class CreateSchedulingRequestCommandHandlerTests
         (await dbContext.SchedulingRequests.CountAsync()).Should().Be(1);
     }
 
+    [Fact]
+    public async Task Handle_InfeasibleScheduling_GivesTheRateLimitSlotBack()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var limiter = new RecordingGenerateRateLimiter();
+
+        var result = await CreateHandler(dbContext, generateRateLimiter: limiter)
+            .Handle(CreateCommand(Guid.NewGuid()), CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        limiter.Acquired.Should().Be(1);
+        limiter.Released.Should().Equal("permit-1");
+    }
+
+    [Fact]
+    public async Task Handle_SuccessfulScheduling_KeepsTheRateLimitSlot()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var poi = await SeedSelectablePoiAsync(dbContext);
+        var limiter = new RecordingGenerateRateLimiter();
+
+        var result = await CreateHandler(dbContext, generateRateLimiter: limiter)
+            .Handle(CreateCommand(Guid.NewGuid()) with { MandatoryPoiIds = [poi.Id] }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        limiter.Acquired.Should().Be(1);
+        limiter.Released.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_WhenRoutingProviderFails_KeepsTheRateLimitSlot()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var poi = await SeedSelectablePoiAsync(dbContext);
+        var limiter = new RecordingGenerateRateLimiter();
+
+        var result = await CreateHandler(
+                dbContext,
+                routeDurationProvider: new FailingRouteDurationProvider(RouteDurationProviderFailureKind.Unavailable),
+                generateRateLimiter: limiter)
+            .Handle(CreateCommand(Guid.NewGuid()) with { MandatoryPoiIds = [poi.Id] }, CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.RoutingProviderUnavailable);
+        limiter.Released.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheCspTimesOut_KeepsTheRateLimitSlot()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var (first, second) = await SeedPreferenceRankingPoisAsync(dbContext);
+        var limiter = new RecordingGenerateRateLimiter();
+
+        var result = await CreateHandler(
+                dbContext,
+                generationOptions: new SchedulingGenerationOptions
+                {
+                    SolverMode = SchedulingSolverMode.Csp,
+                    Csp = new CspOptions { TimeLimitMilliseconds = 0 },
+                },
+                generateRateLimiter: limiter)
+            .Handle(CreateCommand(Guid.NewGuid()) with
+            {
+                AvailableMinutes = 150,
+                MandatoryPoiIds = [first.Id, second.Id],
+            }, CancellationToken.None);
+
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.GenerationTimedOut);
+        limiter.Released.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_WhenGivingTheSlotBackFails_StillReturnsTheSameInfeasibleFailure()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var limiter = new RecordingGenerateRateLimiter(releaseThrows: true);
+
+        var result = await CreateHandler(dbContext, generateRateLimiter: limiter)
+            .Handle(CreateCommand(Guid.NewGuid()), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+    }
+
+    [Fact]
+    public async Task Handle_ReplayOfAFailedRequest_NeitherTakesNorGivesASlot()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var limiter = new RecordingGenerateRateLimiter();
+        var handler = CreateHandler(dbContext, generateRateLimiter: limiter);
+        var command = CreateCommand(Guid.NewGuid());
+
+        await handler.Handle(command, CancellationToken.None);
+        var replay = await handler.Handle(command, CancellationToken.None);
+
+        replay.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        limiter.Acquired.Should().Be(1);
+        limiter.Released.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task Handle_InfeasibleRequestFollowedAtOnceByAnother_IsNotAnsweredWithTheCooldown()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var limiter = new TripMate.Infrastructure.Services.InMemoryGenerateRateLimiter(
+            _clock,
+            new TripMate.Infrastructure.Services.SchedulingRateLimitOptions
+            {
+                Provider = TripMate.Infrastructure.Services.SchedulingRateLimitProvider.SingleInstance,
+                MaxFreshGenerationsPerMinute = 3,
+                CooldownSeconds = 15,
+            });
+        var handler = CreateHandler(dbContext, generateRateLimiter: limiter);
+
+        var first = await handler.Handle(CreateCommand(Guid.NewGuid()), CancellationToken.None);
+        var second = await handler.Handle(CreateCommand(Guid.NewGuid()), CancellationToken.None);
+
+        first.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+        second.ErrorCode.Should().Be(SchedulingErrorCodes.ConstraintsInfeasible);
+    }
+
+    private sealed class RecordingGenerateRateLimiter(bool releaseThrows = false) : IGenerateRateLimiter
+    {
+        public int Acquired { get; private set; }
+
+        public List<string> Released { get; } = [];
+
+        public ValueTask<GenerateRateLimitDecision> TryAcquireAsync(
+            long userId,
+            CancellationToken cancellationToken)
+        {
+            Acquired++;
+            return ValueTask.FromResult(new GenerateRateLimitDecision(
+                Allowed: true,
+                PermitToken: $"permit-{Acquired}"));
+        }
+
+        public ValueTask ReleaseAsync(long userId, string permitToken, CancellationToken cancellationToken)
+        {
+            Released.Add(permitToken);
+            return releaseThrows
+                ? throw new InvalidOperationException("The limiter store is down.")
+                : ValueTask.CompletedTask;
+        }
+    }
+
     private static CreateSchedulingRequestCommand CreateCommand(Guid key) => new(
         TravelerUserId: 42,
         IdempotencyKey: key,

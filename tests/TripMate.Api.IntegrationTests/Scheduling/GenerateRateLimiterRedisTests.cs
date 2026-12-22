@@ -310,6 +310,54 @@ public sealed class GenerateRateLimiterRedisTests
         (await limiterB.TryAcquireAsync(userId, CancellationToken.None)).Allowed.Should().BeTrue();
     }
 
+    [RedisFact]
+    public async Task ReleasedPermit_LiftsTheCooldownAndFreesTheQuota()
+    {
+        await using var fixture = await RedisTestFixture.CreateAsync();
+        var options = new SchedulingRateLimitOptions
+        {
+            Provider = SchedulingRateLimitProvider.Redis,
+            KeyPrefix = fixture.CreateUniquePrefix(),
+            MaxFreshGenerationsPerMinute = 3,
+            CooldownSeconds = 30,
+        };
+        var limiter = new RedisGenerateRateLimiter(fixture.Multiplexer, options);
+        const long userId = 5005;
+
+        var first = await limiter.TryAcquireAsync(userId, CancellationToken.None);
+        first.Allowed.Should().BeTrue();
+        first.PermitToken.Should().NotBeNullOrWhiteSpace();
+        (await limiter.TryAcquireAsync(userId, CancellationToken.None)).ErrorCode.Should().Be(
+            SchedulingErrorCodes.GenerationCooldown);
+
+        await limiter.ReleaseAsync(userId, first.PermitToken!, CancellationToken.None);
+
+        (await limiter.TryAcquireAsync(userId, CancellationToken.None)).Allowed.Should().BeTrue();
+        var (userKey, _) = RedisRateLimitLuaScript.BuildKeys(options.KeyPrefix, userId);
+        (await fixture.Multiplexer.GetDatabase().SortedSetLengthAsync(userKey)).Should().Be(1);
+    }
+
+    [RedisFact]
+    public async Task Release_OfAnUnknownToken_ChangesNothing()
+    {
+        await using var fixture = await RedisTestFixture.CreateAsync();
+        var options = new SchedulingRateLimitOptions
+        {
+            Provider = SchedulingRateLimitProvider.Redis,
+            KeyPrefix = fixture.CreateUniquePrefix(),
+            MaxFreshGenerationsPerMinute = 3,
+            CooldownSeconds = 30,
+        };
+        var limiter = new RedisGenerateRateLimiter(fixture.Multiplexer, options);
+        const long userId = 5006;
+        (await limiter.TryAcquireAsync(userId, CancellationToken.None)).Allowed.Should().BeTrue();
+
+        await limiter.ReleaseAsync(userId, "not-a-token", CancellationToken.None);
+
+        (await limiter.TryAcquireAsync(userId, CancellationToken.None)).ErrorCode.Should().Be(
+            SchedulingErrorCodes.GenerationCooldown);
+    }
+
     private static ServiceProvider BuildIndependentProvider(
         IConnectionMultiplexer multiplexer,
         SchedulingRateLimitOptions options)

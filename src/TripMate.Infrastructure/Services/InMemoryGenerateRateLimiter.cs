@@ -45,6 +45,24 @@ public sealed class InMemoryGenerateRateLimiter : IGenerateRateLimiter
         return new ValueTask<GenerateRateLimitDecision>(TryAcquireCore(userId));
     }
 
+    public ValueTask ReleaseAsync(long userId, string permitToken, CancellationToken cancellationToken)
+    {
+        lock (_sync)
+        {
+            if (_users.TryGetValue(userId, out UserWindow? state))
+            {
+                int index = state.Accepted.FindIndex(permit => permit.Token == permitToken);
+                if (index >= 0)
+                {
+                    state.Accepted.RemoveAt(index);
+                    state.LastAccepted = state.Accepted.Count > 0 ? state.Accepted[^1].At : null;
+                }
+            }
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
     private GenerateRateLimitDecision TryAcquireCore(long userId)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -83,9 +101,9 @@ public sealed class InMemoryGenerateRateLimiter : IGenerateRateLimiter
             }
 
             while (state.Accepted.Count > 0
-                && now - state.Accepted.Peek() >= TimeSpan.FromMinutes(1))
+                && now - state.Accepted[0].At >= TimeSpan.FromMinutes(1))
             {
-                state.Accepted.Dequeue();
+                state.Accepted.RemoveAt(0);
             }
 
             if (state.LastAccepted is DateTimeOffset last)
@@ -113,10 +131,11 @@ public sealed class InMemoryGenerateRateLimiter : IGenerateRateLimiter
                 return new GenerateRateLimitDecision(
                     Allowed: false,
                     ErrorCode: SchedulingErrorCodes.GenerationRateLimited,
-                    RetryAfterSeconds: RetryAfter(state.Accepted.Peek().AddMinutes(1) - now));
+                    RetryAfterSeconds: RetryAfter(state.Accepted[0].At.AddMinutes(1) - now));
             }
 
-            state.Accepted.Enqueue(now);
+            string permitToken = Guid.NewGuid().ToString("N");
+            state.Accepted.Add(new Permit(now, permitToken));
             state.LastAccepted = now;
             state.LastActivityAt = now;
 
@@ -124,7 +143,7 @@ public sealed class InMemoryGenerateRateLimiter : IGenerateRateLimiter
             _metrics?.RecordAcquisition("single_instance", "accepted");
             _metrics?.RecordDuration("single_instance", "success", stopwatch.Elapsed.TotalMilliseconds);
 
-            return new GenerateRateLimitDecision(Allowed: true);
+            return new GenerateRateLimitDecision(Allowed: true, PermitToken: permitToken);
         }
     }
 
@@ -155,9 +174,11 @@ public sealed class InMemoryGenerateRateLimiter : IGenerateRateLimiter
     private static int RetryAfter(TimeSpan remaining) =>
         Math.Clamp((int)Math.Ceiling(remaining.TotalSeconds), 1, 60);
 
+    private sealed record Permit(DateTimeOffset At, string Token);
+
     private sealed class UserWindow(DateTimeOffset createdAt)
     {
-        public Queue<DateTimeOffset> Accepted { get; } = new();
+        public List<Permit> Accepted { get; } = [];
         public DateTimeOffset? LastAccepted { get; set; }
         public DateTimeOffset LastActivityAt { get; set; } = createdAt;
     }
