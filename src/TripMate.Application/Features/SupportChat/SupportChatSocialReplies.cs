@@ -11,6 +11,9 @@ internal static class SupportChatSocialReplies
     private const string ThankReply =
         "Rất vui được giúp bạn! Bạn cần mình hỗ trợ thêm điều gì không?";
 
+    private const string ChitChatReply =
+        "Mình vẫn ở đây! Bạn cần tìm tour, địa điểm hay hỗ trợ gì không?";
+
     // Exact-match greetings after normalization (FormC → trim → lowercase → collapse whitespace).
     private static readonly HashSet<string> Greetings = new(StringComparer.Ordinal)
     {
@@ -22,6 +25,12 @@ internal static class SupportChatSocialReplies
         "chào buổi sáng", "chào buổi chiều", "chào buổi tối",
         "alo", "alo tripmate",
         "bạn ơi", "này",
+
+        // Tiếng Việt — gọi chú ý
+        "ê", "ê bạn", "ê tripmate",
+        "bạn ơi ơi",
+        "cho mình hỏi", "mình hỏi chút", "hỏi chút",
+        "xin hỏi", "cho hỏi",
 
         // hi / hey / yo và các biến thể gần giống
         "hi", "hi tripmate", "hi 👋", "👋",
@@ -73,12 +82,36 @@ internal static class SupportChatSocialReplies
         "👍", "🙏", "🙏🙏",
     };
 
+    private static readonly HashSet<string> ChitChat = new(StringComparer.Ordinal)
+    {
+        // Phản ứng tích cực / trung tính
+        "oke", "ok", "okê", "okey", "oki", "okie",
+        "được", "được rồi", "được thôi", "ừ", "ừ được",
+        "hay đấy", "hay", "tuyệt", "tuyệt vời", "quá tốt", "tốt", "tốt quá",
+        "good", "great", "nice", "cool", "perfect", "awesome",
+        "👌", "😊", "🥰", "😍",
+
+        // Phản hồi ngắn kiểu chit-chat
+        "thật không", "thật á", "vậy à", "vậy sao", "ồ", "ồ vậy à",
+        "uh", "uhm", "ừm", "hmm", "hm",
+        "à", "ah", "oh", "oh ok", "oh oke",
+        "ic", "i see",
+
+        // Câu hỏi về bản thân chatbot
+        "bạn là ai", "mày là ai", "anh là ai", "em là ai",
+        "bạn làm được gì", "bạn có thể làm gì", "tripmate là gì",
+        "bạn biết gì", "bạn giúp được gì",
+    };
+
     internal static string? GetReply(string message)
     {
         var text = Regex.Replace(message.Normalize(NormalizationForm.FormC).Trim()
             .TrimEnd('!', '.', ',', '?', '…').Trim().ToLowerInvariant(), @"\s+", " ");
         if (Greetings.Contains(text)) return GreetingReply;
         if (Thanks.Contains(text)) return ThankReply;
+        if (ChitChat.Contains(text)) return ChitChatReply;
+        var firstWord = text.Split(' ')[0];
+        if (Greetings.Contains(firstWord)) return GreetingReply;
         return null;
     }
 }

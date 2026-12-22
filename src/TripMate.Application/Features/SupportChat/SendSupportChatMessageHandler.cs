@@ -115,7 +115,7 @@ public sealed class SendSupportChatMessageHandler(
                 return Result.Success(new SupportChatResponse(socialReply, [], request.Context));
 
             var plan = await planner.PlanAsync(request.Message.Trim(), request.History ?? [], request.Context, token);
-            if (!new ChatQueryPlanValidator().Validate(plan).IsValid) return Unavailable();
+            if (!new ChatQueryPlanValidator().Validate(plan).IsValid) return ServiceFallback(request.Context);
             if (plan.Intent == ChatIntents.OffTopic)
                 return Result.Success(new SupportChatResponse(
                     "Xin lỗi, mình chỉ có thể hỗ trợ các câu hỏi liên quan đến du lịch và các tính năng của TripMate. Bạn có cần tìm tour, địa điểm tham quan hay hỗ trợ đặt chỗ không?",
@@ -131,7 +131,7 @@ public sealed class SendSupportChatMessageHandler(
                 // Known page navigation needs no document retrieval or generated answer.
                 if (ChatIntents.Navigation.Contains(plan.Intent))
                 {
-                    if (actions.Count != 1) return Unavailable();
+                    if (actions.Count != 1) return ServiceFallback(request.Context);
                     return Result.Success(new SupportChatResponse(
                         $"Bạn có thể mở trang {actions[0].Label} bằng nút bên dưới.", [], request.Context, actions));
                 }
@@ -166,7 +166,7 @@ public sealed class SendSupportChatMessageHandler(
                 answer.SourceIds is null ||
                 answer.SourceIds.Any(id => passages.All(p => p.Source.Id != id)))
             {
-                return Unavailable();
+                return ServiceFallback(request.Context);
             }
             if (resourceData is null && answer.SourceIds.Count == 0)
                 return NoInformation(request.Context);
@@ -177,22 +177,31 @@ public sealed class SendSupportChatMessageHandler(
                     : p.Source).DistinctBy(source => source.Id).ToArray();
             return Result.Success(new SupportChatResponse(answer.Answer.Trim(), sources, request.Context, actions));
         }
-        catch (SupportChatUnavailableException)
+        catch (SupportChatUnavailableException ex) when (ex.IsIntentional)
         {
             return Unavailable();
+        }
+        catch (SupportChatUnavailableException)
+        {
+            return ServiceFallback(request.Context);
         }
         catch (DbException)
         {
-            return Unavailable();
+            return ServiceFallback(request.Context);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return Unavailable();
+            return ServiceFallback(request.Context);
         }
     }
 
     private static Result<SupportChatResponse> Unavailable() => Result.Failure<SupportChatResponse>(
         SupportChatErrors.Unavailable, "Support chat is temporarily unavailable. Please try again later.");
+
+    private static Result<SupportChatResponse> ServiceFallback(ChatResourceContext? context) =>
+        Result.Success(new SupportChatResponse(
+            "Xin lỗi, mình đang gặp sự cố kỹ thuật tạm thời. Bạn thử lại sau vài giây nhé!",
+            [], context));
 
     private static Result<SupportChatResponse> NoInformation(ChatResourceContext? context) =>
         Result.Success(new SupportChatResponse(

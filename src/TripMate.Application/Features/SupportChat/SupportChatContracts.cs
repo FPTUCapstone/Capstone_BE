@@ -86,7 +86,11 @@ public interface ISupportChatLiveDataReader
         ChatResourceContext? context, CancellationToken cancellationToken);
 }
 
-public sealed class SupportChatUnavailableException : Exception;
+public sealed class SupportChatUnavailableException : Exception
+{
+    public bool IsIntentional { get; }
+    public SupportChatUnavailableException(bool isIntentional = false) => IsIntentional = isIntentional;
+}
 
 public static class SupportChatErrors
 {
