@@ -41,7 +41,7 @@ public sealed record StayInquiryView(long Id, long PoiId, string FacilityName, l
 public sealed record StayInquiryBody(long PoiId, DateOnly Arrival, DateOnly Departure, int Guests,
     string? ContactName, string? Contact, string? Note, long? ItineraryId);
 public sealed record ListStayFacilities(long? ItineraryId, string? Query, long? BeforeId, bool Provider, long? PoiId = null,
-    StayNearbyOrigin? Near = null)
+    StayNearbyOrigin? Near = null, bool? AcceptingRequests = null)
     : IRequest<Result<IReadOnlyList<StayFacility>>>;
 public sealed record PublishStayFacility(long PoiId, string? Description, bool Published, bool AcceptingRequests)
     : IRequest<Result<StayFacility>>;
@@ -173,6 +173,9 @@ public sealed partial class StayInquiryHandler(IApplicationDbContext db, ICurren
                             .Select(photo => photo.Url)
                             .FirstOrDefault(),
                     };
+
+        if (request.AcceptingRequests is bool accepting)
+            query = query.Where(item => item.AcceptingRequests == accepting);
 
         if (request.ItineraryId is long itineraryId)
         {
