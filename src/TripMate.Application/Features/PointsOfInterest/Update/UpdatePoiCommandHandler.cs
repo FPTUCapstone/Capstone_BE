@@ -147,7 +147,9 @@ public sealed class UpdatePoiCommandHandler(
                         hour.OpenTime,
                         hour.CloseTime,
                         hour.IsClosed)),
-                    requestedTagIds);
+                    requestedTagIds,
+                    // A client that does not send the status keeps the stored one (UC-52 batch C, H3).
+                    request.OpeningHoursStatus ?? poi.OpeningHoursStatus);
 
                     var changedFields = before.ChangedFields(after);
                     if (changedFields.Count == 0 && !photosChanged)

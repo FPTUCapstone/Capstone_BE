@@ -767,6 +767,55 @@ public class UpdatePoiCommandHandlerTests
         (await verify.AuditLogs.CountAsync()).Should().Be(0);
     }
 
+    [Fact]
+    public async Task Handle_OpeningHoursStatusChange_IsSavedLoggedAndReturned()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        await using var db = TestDbContext.Create(dbName);
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Bridge");
+        var poi = await SeedPoi(db, "Dragon Bridge", category.Id);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc)
+            with { OpeningHoursStatus = OpeningHoursStatus.Estimated };
+        db.ChangeTracker.Clear();
+
+        var result = await CreateHandler(db, actor.Id).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.ChangedFields.Should().Equal(PoiMasterDataFields.OpeningHoursStatus);
+        result.Value.Poi.OpeningHoursStatus.Should().Be(OpeningHoursStatus.Estimated);
+        await using var verify = TestDbContext.Create(dbName);
+        (await verify.PointsOfInterest.SingleAsync()).OpeningHoursStatus.Should().Be(OpeningHoursStatus.Estimated);
+        var audit = await verify.AuditLogs.SingleAsync();
+        audit.AfterData.Should().Contain("\"openingHoursStatus\":\"Estimated\"");
+    }
+
+    [Fact]
+    public async Task Handle_WithoutAnOpeningHoursStatus_KeepsTheStoredOne()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        await using var db = TestDbContext.Create(dbName);
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Bridge");
+        var poi = await SeedPoi(db, "Dragon Bridge", category.Id);
+        poi.ApplyMasterData(
+            poi.ToMasterData() with { OpeningHoursStatus = OpeningHoursStatus.Estimated }, category, [], Now);
+        await db.SaveChangesAsync(default);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            Name = "Cầu Rồng",
+            OpeningHoursStatus = null,
+        };
+        db.ChangeTracker.Clear();
+
+        var result = await CreateHandler(db, actor.Id).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.ChangedFields.Should().Equal(PoiMasterDataFields.Name);
+        await using var verify = TestDbContext.Create(dbName);
+        (await verify.PointsOfInterest.SingleAsync()).OpeningHoursStatus.Should().Be(OpeningHoursStatus.Estimated);
+    }
+
     private static UpdatePoiCommandHandler CreateHandler(
         TestDbContext db,
         long? actorId,

@@ -326,6 +326,25 @@ public class CreatePoiCommandHandlerTests
         result.Value.CommercialSourceUrl.Should().Be("https://example.com/rentals");
     }
 
+    [Theory]
+    [InlineData(null, OpeningHoursStatus.Verified)]
+    [InlineData(OpeningHoursStatus.Estimated, OpeningHoursStatus.Estimated)]
+    public async Task Handle_StoresTheOpeningHoursStatus_VerifiedByDefault(
+        OpeningHoursStatus? requested,
+        OpeningHoursStatus expected)
+    {
+        await using var dbContext = TestDbContext.Create();
+        var (staff, category) = await SeedStaffAndCategory(dbContext);
+
+        var result = await CreateHandler(dbContext, staff.Id).Handle(
+            ValidCommand(category.Id) with { OpeningHoursStatus = requested },
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.OpeningHoursStatus.Should().Be(expected);
+        (await dbContext.PointsOfInterest.SingleAsync()).OpeningHoursStatus.Should().Be(expected);
+    }
+
     private static CreatePoiCommandHandler CreateHandler(
         TestDbContext dbContext,
         long? currentUserId) =>

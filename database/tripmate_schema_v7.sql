@@ -487,6 +487,9 @@ CREATE TABLE catalog.POIs (
     google_maps_url              NVARCHAR(2048) NULL,
     google_place_id              VARCHAR(255) NULL,
     search_aliases               NVARCHAR(500) NULL,
+    -- UC-51/52 batch C: Verified = published hours, Estimated = a TripMate planning window.
+    opening_hours_status         VARCHAR(10) NOT NULL CONSTRAINT DF_POIs_OpeningHoursStatus DEFAULT 'Verified'
+        CONSTRAINT CK_POIs_OpeningHoursStatus CHECK (opening_hours_status IN ('Verified','Estimated')),
     tripadvisor_location_id      BIGINT NULL
         CONSTRAINT CK_POIs_TripadvisorLocationId CHECK (tripadvisor_location_id > 0),
     -- POI detail enrichment: public contact details, edited apart from the master data.

@@ -196,7 +196,8 @@ public sealed class SearchSelectablePoisQueryHandler(
                     poi.OpeningHours
                         .Where(h => h.DayOfWeek == todayDow)
                         .Select(h => (bool?)h.IsClosed)
-                        .FirstOrDefault()))
+                        .FirstOrDefault(),
+                    poi.OpeningHoursStatus))
                 .ToArrayAsync(cancellationToken);
 
         return Result.Success(new SelectablePoiSearchResult(

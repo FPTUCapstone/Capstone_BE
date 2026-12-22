@@ -43,6 +43,10 @@ public sealed class UpdatePoiCommandValidator : AbstractValidator<UpdatePoiComma
             .Must(value => value.HasValue && Enum.IsDefined(value.Value))
             .WithMessage("Indoor/outdoor must be Indoor, Outdoor, or Mixed.");
 
+        RuleFor(command => command.OpeningHoursStatus)
+            .Must(value => value is null || Enum.IsDefined(value.Value))
+            .WithMessage("Opening hours status must be Verified or Estimated.");
+
         RuleFor(command => command.AverageVisitDurationMinutes)
             .NotNull()
             .GreaterThan(0);

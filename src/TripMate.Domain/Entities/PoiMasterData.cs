@@ -21,6 +21,7 @@ public static class PoiMasterDataFields
     public const string AverageVisitDurationMinutes = "averageVisitDurationMinutes";
     public const string HasShelter = "hasShelter";
     public const string OpeningHours = "openingHours";
+    public const string OpeningHoursStatus = "openingHoursStatus";
     public const string TagIds = "tagIds";
     public const string Photos = "photos";
 }
@@ -40,7 +41,8 @@ public sealed record PoiMasterData(
     int AverageVisitDurationMinutes,
     bool HasShelter,
     IReadOnlyList<PoiOpeningHourValue> OpeningHours,
-    IReadOnlyList<int> TagIds)
+    IReadOnlyList<int> TagIds,
+    OpeningHoursStatus OpeningHoursStatus = OpeningHoursStatus.Verified)
 {
     public static PoiMasterData Normalize(
         string name,
@@ -53,7 +55,8 @@ public sealed record PoiMasterData(
         int averageVisitDurationMinutes,
         bool hasShelter,
         IEnumerable<PoiOpeningHourValue> openingHours,
-        IEnumerable<int> tagIds)
+        IEnumerable<int> tagIds,
+        OpeningHoursStatus openingHoursStatus = OpeningHoursStatus.Verified)
     {
         ArgumentNullException.ThrowIfNull(openingHours);
         ArgumentNullException.ThrowIfNull(tagIds);
@@ -88,6 +91,11 @@ public sealed record PoiMasterData(
             throw new ArgumentOutOfRangeException(nameof(indoorOutdoor));
         }
 
+        if (!Enum.IsDefined(openingHoursStatus))
+        {
+            throw new ArgumentOutOfRangeException(nameof(openingHoursStatus));
+        }
+
         var hours = openingHours.OrderBy(hour => hour.DayOfWeek).ToList();
         foreach (var hour in hours)
         {
@@ -112,7 +120,8 @@ public sealed record PoiMasterData(
             averageVisitDurationMinutes,
             hasShelter,
             hours,
-            tagIds.Distinct().Order().ToList());
+            tagIds.Distinct().Order().ToList(),
+            openingHoursStatus);
     }
 
     /// <summary>Names of the fields whose normalized value differs, ordinal-sorted.</summary>
@@ -138,6 +147,10 @@ public sealed record PoiMasterData(
             !OpeningHours.SequenceEqual(requested.OpeningHours),
             PoiMasterDataFields.OpeningHours);
         AddIf(changed, !TagIds.SequenceEqual(requested.TagIds), PoiMasterDataFields.TagIds);
+        AddIf(
+            changed,
+            OpeningHoursStatus != requested.OpeningHoursStatus,
+            PoiMasterDataFields.OpeningHoursStatus);
 
         changed.Sort(StringComparer.Ordinal);
         return changed;

@@ -41,4 +41,6 @@ public sealed record PoiDetailDto(
     string? City = null,
     Guide.PoiGuideDto? Guide = null,
     string? GoogleMapsUrl = null,
-    string? GooglePlaceId = null);
+    string? GooglePlaceId = null,
+    [property: JsonConverter(typeof(StrictStringEnumJsonConverterFactory))]
+    OpeningHoursStatus OpeningHoursStatus = OpeningHoursStatus.Verified);

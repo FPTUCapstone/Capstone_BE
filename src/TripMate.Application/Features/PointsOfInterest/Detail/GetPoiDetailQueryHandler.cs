@@ -40,6 +40,7 @@ public sealed class GetPoiDetailQueryHandler(
                 p.Address,
                 p.City,
                 p.IndoorOutdoor,
+                p.OpeningHoursStatus,
                 p.AverageVisitDurationMinutes,
                 p.HasShelter,
                 p.ScenicScore,
@@ -156,7 +157,8 @@ public sealed class GetPoiDetailQueryHandler(
             poi.City,
             guide,
             poi.GoogleMapsUrl ?? (poi.GooglePlaceId is null ? PoiGoogleMaps.FromSource(poi.SourceUrl) : null),
-            poi.GooglePlaceId);
+            poi.GooglePlaceId,
+            poi.OpeningHoursStatus);
 
         return Result.Success(detailDto);
     }

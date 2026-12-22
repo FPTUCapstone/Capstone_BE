@@ -137,7 +137,8 @@ public sealed class CreatePoiCommandHandler(
             request.IndoorOutdoor ?? IndoorOutdoorType.Outdoor,
             request.AverageVisitDurationMinutes
                 ?? PointOfInterest.DefaultAverageVisitDurationMinutes,
-            request.HasShelter ?? false);
+            request.HasShelter ?? false,
+            request.OpeningHoursStatus ?? OpeningHoursStatus.Verified);
         if (request.IndoorOutdoor.HasValue)
         {
             pointOfInterest.ReviewIndoorOutdoor(request.IndoorOutdoor.Value, now);
@@ -288,5 +289,6 @@ public sealed class CreatePoiCommandHandler(
                 .OrderBy(tagId => tagId)
                 .ToArray(),
             poi.EstimatedVisitCost,
-            poi.SourceUrl);
+            poi.SourceUrl,
+            poi.OpeningHoursStatus);
 }

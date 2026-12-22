@@ -28,7 +28,9 @@ public sealed record UpdatePoiCommand(
     IReadOnlyCollection<int>? TagIds,
     DateTimeOffset? ExpectedUpdatedAtUtc,
     bool ConfirmDuplicate = false,
-    string? ReferenceSnapshotToken = null)
+    string? ReferenceSnapshotToken = null,
+    [property: JsonConverter(typeof(StrictStringEnumJsonConverterFactory))]
+    OpeningHoursStatus? OpeningHoursStatus = null)
     : IRequest<Result<UpdatePoiResultDto>>
 {
     public IReadOnlyCollection<long>? RetainedPhotoIds { get; init; }

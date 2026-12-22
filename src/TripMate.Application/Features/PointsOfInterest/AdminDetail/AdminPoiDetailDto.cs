@@ -34,7 +34,9 @@ public sealed record AdminPoiDetailDto(
     string? VisitTips = null,
     string? GoogleMapsUrl = null,
     string? GooglePlaceId = null,
-    string? SuggestedGoogleMapsUrl = null);
+    string? SuggestedGoogleMapsUrl = null,
+    [property: JsonConverter(typeof(StrictStringEnumJsonConverterFactory))]
+    OpeningHoursStatus OpeningHoursStatus = OpeningHoursStatus.Verified);
 
 public sealed record AdminPoiCommercialLinksDto(bool HasProviderLink, int CommercialServiceCount);
 

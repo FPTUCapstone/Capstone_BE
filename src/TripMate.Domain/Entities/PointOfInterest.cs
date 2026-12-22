@@ -46,6 +46,9 @@ public class PointOfInterest : BaseEntity
     public IndoorOutdoorType IndoorOutdoor { get; private set; }
     public DateTimeOffset? IndoorOutdoorReviewedAtUtc { get; private set; }
 
+    /// <summary>Whether <see cref="OpeningHours"/> are published or a TripMate estimate (UC-51/52 batch C).</summary>
+    public OpeningHoursStatus OpeningHoursStatus { get; private set; } = OpeningHoursStatus.Verified;
+
     public decimal? ScenicScore { get; private set; }
 
     public decimal? PhotoRating { get; private set; }
@@ -111,7 +114,8 @@ public class PointOfInterest : BaseEntity
         string? description = null,
         IndoorOutdoorType indoorOutdoor = IndoorOutdoorType.Outdoor,
         int averageVisitDurationMinutes = DefaultAverageVisitDurationMinutes,
-        bool hasShelter = false)
+        bool hasShelter = false,
+        OpeningHoursStatus openingHoursStatus = OpeningHoursStatus.Verified)
     {
         ArgumentNullException.ThrowIfNull(category);
 
@@ -147,6 +151,11 @@ public class PointOfInterest : BaseEntity
             throw new ArgumentOutOfRangeException(nameof(indoorOutdoor));
         }
 
+        if (!Enum.IsDefined(openingHoursStatus))
+        {
+            throw new ArgumentOutOfRangeException(nameof(openingHoursStatus));
+        }
+
         return new PointOfInterest
         {
             Category = category,
@@ -158,6 +167,7 @@ public class PointOfInterest : BaseEntity
             IndoorOutdoor = indoorOutdoor,
             AverageVisitDurationMinutes = averageVisitDurationMinutes,
             HasShelter = hasShelter,
+            OpeningHoursStatus = openingHoursStatus,
             Status = PointOfInterestStatus.Active,
             CreatedById = createdById,
             CreatedAtUtc = createdAtUtc,
@@ -403,7 +413,8 @@ public class PointOfInterest : BaseEntity
                     hour.CloseTime,
                     hour.IsClosed))
                 .ToList(),
-            _poiTags.Select(ResolveTagId).Distinct().Order().ToList());
+            _poiTags.Select(ResolveTagId).Distinct().Order().ToList(),
+            OpeningHoursStatus);
 
     /// <summary>
     /// Applies validated master data. Child rows are reconciled in place by key (opening hours by
@@ -436,7 +447,8 @@ public class PointOfInterest : BaseEntity
             data.AverageVisitDurationMinutes,
             data.HasShelter,
             data.OpeningHours,
-            data.TagIds);
+            data.TagIds,
+            data.OpeningHoursStatus);
 
         if (category.Id != normalized.CategoryId)
         {
@@ -460,6 +472,7 @@ public class PointOfInterest : BaseEntity
         Description = normalized.Description;
         AverageVisitDurationMinutes = normalized.AverageVisitDurationMinutes;
         HasShelter = normalized.HasShelter;
+        OpeningHoursStatus = normalized.OpeningHoursStatus;
 
         if (indoorOutdoorChanged)
         {
