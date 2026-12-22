@@ -21,7 +21,8 @@ internal static class OvertimeDraft
         GenerationInput input,
         IRouteDurationProvider routing,
         SchedulingGenerationOptions options,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        long? primaryPoiId = null)
     {
         var chosenIds = input.MandatoryPoiIds.Distinct().ToArray();
         var chosen = Keep(input, chosenIds);
@@ -60,7 +61,7 @@ internal static class OvertimeDraft
         // The fewest places to leave out, never all of them; among equals the one that is back earliest, as the
         // preview's "drop places" option orders them. Keep the traveler's primary exploration place whenever any
         // subset containing it fits before midnight; only drop it if even keeping it alone cannot fit.
-        var primaryId = input.PrimaryPoiId is { } primary && chosenIds.Contains(primary) ? primary : (long?)null;
+        var primaryId = primaryPoiId is { } primary && chosenIds.Contains(primary) ? primary : (long?)null;
         if (primaryId is { } requiredPrimary
             && await TryDropPlacesAsync(generation, relaxed, chosenIds, requiredPrimary, cancellationToken) is { } keepingPrimary)
         {

@@ -648,7 +648,12 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 effectiveGenerationOptions,
                 timeOfDayOptions ?? new TimeOfDayOptions(),
                 matrixCandidates,
-                cancellationToken);
+                cancellationToken,
+                primaryPoiId: ResolvePrimaryPoiId(
+                    input.Candidates,
+                    input.MandatoryPoiIds,
+                    canonical.ExplorationLatitude,
+                    canonical.ExplorationLongitude));
             plan = day.Plan;
             input = day.Input;
             isOvertimeDraft = day.IsOvertimeDraft;
@@ -1331,12 +1336,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
             candidates,
             canonical.MandatoryPoiIds,
             lovedCategories,
-            canonical.LunchBreak,
-            ResolvePrimaryPoiId(
-                candidates,
-                canonical.MandatoryPoiIds,
-                canonical.ExplorationLatitude,
-                canonical.ExplorationLongitude));
+            canonical.LunchBreak);
 
     internal static long? ResolvePrimaryPoiId(
         IReadOnlyCollection<GenerationCandidate> candidates,

@@ -266,7 +266,12 @@ public sealed class TripPlanner(
                 effective.Options,
                 timeOfDayOptions ?? new TimeOfDayOptions(),
                 candidates.Select(candidate => poisById[candidate.Id]).ToArray(),
-                cancellationToken);
+                cancellationToken,
+                primaryPoiId: CreateSchedulingRequestCommandHandler.ResolvePrimaryPoiId(
+                    candidates,
+                    chosenByDay[frame.DayNo],
+                    command.ExplorationLatitude,
+                    command.ExplorationLongitude));
             if (day.Plan.IsFailure)
             {
                 return DayFailure(
@@ -370,12 +375,7 @@ public sealed class TripPlanner(
             candidates,
             mandatoryIds,
             lovedCategories,
-            command.LunchBreak,
-            CreateSchedulingRequestCommandHandler.ResolvePrimaryPoiId(
-                candidates,
-                mandatoryIds,
-                command.ExplorationLatitude,
-                command.ExplorationLongitude));
+            command.LunchBreak);
 
     private static Result<TripPlan> LeaseLost() =>
         Result.Failure<TripPlan>(

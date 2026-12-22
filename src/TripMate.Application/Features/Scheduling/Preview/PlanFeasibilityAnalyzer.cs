@@ -28,7 +28,10 @@ public sealed class PlanFeasibilityAnalyzer(
     private static readonly TimeSpan LatestReturn = new(23, 59, 0);
 
     /// <param name="chosenOnly">The trip with the chosen places as its only candidates, all of them mandatory.</param>
-    public async Task<PlanFeasibility> AnalyzeAsync(GenerationInput chosenOnly, CancellationToken ct)
+    public async Task<PlanFeasibility> AnalyzeAsync(
+        GenerationInput chosenOnly,
+        CancellationToken ct,
+        long? primaryPoiId = null)
     {
         if (chosenOnly.MandatoryPoiIds.Count == 0)
         {
@@ -81,7 +84,7 @@ public sealed class PlanFeasibilityAnalyzer(
             offers.Add(startLater);
         }
 
-        offers.AddRange(await TryDropPlacesAsync(generation, chosenOnly, ct));
+        offers.AddRange(await TryDropPlacesAsync(generation, chosenOnly, primaryPoiId, ct));
         if (await TryIncreaseBudgetAsync(generation, chosenOnly, ct) is { } budget)
         {
             offers.Add(budget);
@@ -222,10 +225,11 @@ public sealed class PlanFeasibilityAnalyzer(
     private static async Task<IReadOnlyList<PlanOption>> TryDropPlacesAsync(
         ItineraryGenerationService generation,
         GenerationInput chosenOnly,
+        long? primaryPoiId,
         CancellationToken ct)
     {
         var chosenIds = chosenOnly.MandatoryPoiIds.ToArray();
-        var primaryId = chosenOnly.PrimaryPoiId is { } primary && chosenIds.Contains(primary)
+        var primaryId = primaryPoiId is { } primary && chosenIds.Contains(primary)
             ? primary
             : (long?)null;
 

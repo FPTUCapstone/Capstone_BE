@@ -27,14 +27,14 @@ public sealed class OvertimeDraftTests
             RestPreference.Auto,
             BudgetVnd: null,
             Candidates: [primary, Poi(1, 240), Poi(2, 240), Poi(3, 240)],
-            MandatoryPoiIds: [7, 1, 2, 3],
-            PrimaryPoiId: 7);
+            MandatoryPoiIds: [7, 1, 2, 3]);
 
         var outcome = await OvertimeDraft.TryPlanAsync(
             input,
             new FixedRoads(60),
             new SchedulingGenerationOptions(),
-            CancellationToken.None);
+            CancellationToken.None,
+            primaryPoiId: 7);
 
         outcome.Should().NotBeNull();
         outcome!.UnplacedPoiIds.Should().NotContain(7);
@@ -56,14 +56,14 @@ public sealed class OvertimeDraftTests
             RestPreference.Auto,
             BudgetVnd: null,
             Candidates: [Poi(7, 300), Poi(1, 60)],
-            MandatoryPoiIds: [7, 1],
-            PrimaryPoiId: 7);
+            MandatoryPoiIds: [7, 1]);
 
         var outcome = await OvertimeDraft.TryPlanAsync(
             input,
             new FixedRoads(10),
             new SchedulingGenerationOptions(),
-            CancellationToken.None);
+            CancellationToken.None,
+            primaryPoiId: 7);
 
         outcome.Should().NotBeNull();
         outcome!.UnplacedPoiIds.Should().Equal(7);

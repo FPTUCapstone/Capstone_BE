@@ -98,19 +98,22 @@ public sealed class PreviewSchedulingRequestQueryHandler(
         var preferenceTokens = TravelerPreferenceScoring.ParsePreferenceTokens(travelerProfile?.InterestTagsJson);
         var lovedCategories = (weightedInputsFactory ?? new WeightedRequestInputsFactory(new PersonalParamsFactory()))
             .DeriveLovedCategories(travelerProfile);
-        var chosenInput = CreateSchedulingRequestCommandHandler.BuildInput(
+        var chosenOnly = CreateSchedulingRequestCommandHandler.BuildInput(
             canonical,
             timeZone,
             endPoi,
             chosenIds
                 .Select(id => CreateSchedulingRequestCommandHandler.ToCandidate(places[id], preferenceTokens, null))
                 .ToArray(),
-            lovedCategories);
-        var chosenOnly = chosenInput with
+            lovedCategories) with
         {
             MandatoryPoiIds = chosenIds,
-            PrimaryPoiId = chosenInput.PrimaryPoiId is { } primary && chosenIds.Contains(primary) ? primary : null,
         };
+        var primaryPoiId = CreateSchedulingRequestCommandHandler.ResolvePrimaryPoiId(
+            chosenOnly.Candidates,
+            chosenIds,
+            canonical.ExplorationLatitude,
+            canonical.ExplorationLongitude);
 
         // The options and the (speed-adjusted) roads of creation, so every offer is judged as creation will run it.
         var effective = await EffectiveSchedulingSettings.ResolveAsync(
@@ -126,6 +129,7 @@ public sealed class PreviewSchedulingRequestQueryHandler(
         {
             return Result.Success(await AnalyzeAsync(
                 chosenOnly,
+                primaryPoiId,
                 query.Request.AllowShorterVisits,
                 unavailable,
                 routing,
@@ -155,6 +159,7 @@ public sealed class PreviewSchedulingRequestQueryHandler(
 
     private async Task<PlanFeasibility> AnalyzeAsync(
         GenerationInput chosenOnly,
+        long? primaryPoiId,
         bool allowShorterVisits,
         IReadOnlyList<BlockedPlace> unavailable,
         IRouteDurationProvider routing,
@@ -169,7 +174,7 @@ public sealed class PreviewSchedulingRequestQueryHandler(
         var analysis = fitted is not null
             ? new PlanFeasibility(true, null, [], [])
             : await new PlanFeasibilityAnalyzer(routing, options, dateTimeProvider.UtcNow)
-                .AnalyzeAsync(chosenOnly, cancellationToken);
+                .AnalyzeAsync(chosenOnly, cancellationToken, primaryPoiId);
         if (allowShorterVisits && !analysis.Feasible)
         {
             // Creation shortens the same way, and the offered values fit without it.
