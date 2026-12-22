@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
 using TripMate.Application.Features.Bookings.DirectRefunds.Overdue;
+using TripMate.Application.Features.Operator.CommissionStatements;
 using TripMate.Application.Features.Tours.Search;
 using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Bookings.Common;
@@ -163,7 +164,9 @@ public sealed class GetTourDetailQueryHandler(
                     stop.DayNo, stop.SequenceNo, stop.PoiId, stop.PlannedTime,
                     stop.StayDurationMinutes, stop.Notes)).ToArray();
                 var operatorSuspended = await OverdueRefundTransfers.HasUnsettledAsync(
-                    dbContext, tour.OperatorUserId, now, transactionCancellationToken);
+                    dbContext, tour.OperatorUserId, now, transactionCancellationToken)
+                    || await DirectCommissionAccess.HasOverdueAsync(
+                        dbContext, tour.OperatorUserId, now, transactionCancellationToken);
                 var schedules = departures
                     .Select(departure =>
                     {
