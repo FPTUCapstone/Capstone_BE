@@ -118,13 +118,16 @@ public sealed class CreateTripCommandHandler(
             await Task.Delay(_reservationOptions.PollInterval, cancellationToken);
         }
 
+        string? permitToken = null;
         if (generateRateLimiter is not null)
         {
-            var denied = await CheckRateLimitAsync(command, reservation, ownerId, cancellationToken);
+            var (denied, permit) = await CheckRateLimitAsync(command, reservation, ownerId, cancellationToken);
             if (denied is not null)
             {
                 return denied;
             }
+
+            permitToken = permit;
         }
 
         var startedAt = Stopwatch.GetTimestamp();
@@ -138,6 +141,14 @@ public sealed class CreateTripCommandHandler(
             if (planned.IsFailure)
             {
                 await EndFailedPlanningAsync(command, reservation.TripId, ownerId, planned);
+
+                // A final 422 is not a generation: the slot goes back so that fixing the request and sending it
+                // again is not answered with a cooldown (QA 2026-12-21, QA-05).
+                if (IsFinalPlanningFailure(planned.ErrorCode))
+                {
+                    await TryGiveRateLimitSlotBackAsync(command.TravelerUserId, permitToken);
+                }
+
                 return Result.Failure<TripResponse>(
                     planned.ErrorCode!,
                     planned.ErrorMessage!,
@@ -317,7 +328,7 @@ public sealed class CreateTripCommandHandler(
                 : null;
     }
 
-    private async Task<Result<TripResponse>?> CheckRateLimitAsync(
+    private async Task<(Result<TripResponse>? Denied, string? PermitToken)> CheckRateLimitAsync(
         CreateTripCommand command,
         Reservation reservation,
         Guid ownerId,
@@ -336,7 +347,7 @@ public sealed class CreateTripCommandHandler(
 
         if (decision.Allowed)
         {
-            return null;
+            return (null, decision.PermitToken);
         }
 
         // A reservation made only for this refused call leaves nothing behind.
@@ -362,14 +373,36 @@ public sealed class CreateTripCommandHandler(
         }, CancellationToken.None);
         dbContext.ClearTrackedEntities();
 
-        return decision.ErrorCode == SchedulingErrorCodes.GenerationRateLimiterUnavailable
+        return (decision.ErrorCode == SchedulingErrorCodes.GenerationRateLimiterUnavailable
             ? Result.Failure<TripResponse>(
                 SchedulingErrorCodes.GenerationRateLimiterUnavailable,
                 "Itinerary generation is temporarily unavailable. Please try again.")
             : Result.Failure<TripResponse>(
                 decision.ErrorCode!,
                 SchedulingMessages.GenerationRateLimited,
-                new Dictionary<string, object?> { ["retryAfterSeconds"] = decision.RetryAfterSeconds });
+                new Dictionary<string, object?> { ["retryAfterSeconds"] = decision.RetryAfterSeconds }), null);
+    }
+
+    /// <summary>The answers that end the trip as Failed (a 422): anything else is abandoned and may be retried.</summary>
+    private static bool IsFinalPlanningFailure(string? errorCode) =>
+        errorCode is SchedulingErrorCodes.ConstraintsInfeasible or TripErrorCodes.LodgingUnavailable;
+
+    private async Task TryGiveRateLimitSlotBackAsync(long travelerUserId, string? permitToken)
+    {
+        if (generateRateLimiter is null || string.IsNullOrEmpty(permitToken))
+        {
+            return;
+        }
+
+        try
+        {
+            await generateRateLimiter.ReleaseAsync(travelerUserId, permitToken, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // Never changes the answer the traveler gets: the slot then simply expires with its window.
+            logger?.LogWarning(ex, "Could not give the generation rate-limit slot back.");
+        }
     }
 
     private async Task<bool> RenewLeaseAsync(
@@ -398,7 +431,7 @@ public sealed class CreateTripCommandHandler(
         Result planned)
     {
         // A timeout or a lost lease is not an answer: the same key generates again. Anything else is final.
-        if (planned.ErrorCode is not (SchedulingErrorCodes.ConstraintsInfeasible or TripErrorCodes.LodgingUnavailable))
+        if (!IsFinalPlanningFailure(planned.ErrorCode))
         {
             await TryAbandonAsync(command, tripId, ownerId);
             return;
