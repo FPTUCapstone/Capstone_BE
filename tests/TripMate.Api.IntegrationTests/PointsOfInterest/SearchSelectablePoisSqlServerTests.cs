@@ -156,6 +156,12 @@ public sealed class SearchSelectablePoisSqlServerTests
     [InlineData("Chùa Linh Ứng – Ngũ Hành Sơn", "Núi Thủy Sơn - Ngũ Hành Sơn")]
     [InlineData("Chùa Linh Ứng - Ngũ Hành Sơn", "Núi Thủy Sơn - Ngũ Hành Sơn")]
     [InlineData("Ngũ Hành Sơn", "Núi Thủy Sơn - Ngũ Hành Sơn")]
+    // QA 2026-12-21 (QA-08): the aliases of the migration 20261222_poi_search_aliases_qa2112.sql.
+    [InlineData("Bảo tàng Chăm", "Bảo tàng Điêu khắc Chăm Đà Nẵng")]
+    [InlineData("bao tang cham", "Bảo tàng Điêu khắc Chăm Đà Nẵng")]
+    [InlineData("Sân bay Quốc tế Đà Nẵng", "Cảng hàng không quốc tế Đà Nẵng")]
+    [InlineData("san bay da nang", "Cảng hàng không quốc tế Đà Nẵng")]
+    [InlineData("Danang Airport", "Cảng hàng không quốc tế Đà Nẵng")]
     public async Task Search_ByOtherNameOrWithoutSpaces_ListsThatPlaceFirst(string query, string expectedFirst)
     {
         await using var database = await SqlServerTestDatabase.CreateAsync();
@@ -185,6 +191,11 @@ public sealed class SearchSelectablePoisSqlServerTests
                 ("Mỳ Quảng gần Ngũ Hành Sơn", "Ngũ Hành Sơn", null),
                 ("VinWonders Nam Hội An", "Võ Chí Công", "Vinpearl Land|Vinpearl Land Nam Hội An|Vinperland"),
                 ("Meliá Vinpearl Danang Riverfront", "Trần Hưng Đạo", null),
+                ("Bảo tàng Điêu khắc Chăm Đà Nẵng", "02 2 Tháng 9", "Bảo tàng Chăm|Bảo tàng Điêu khắc Chăm|Cham Museum|Museum of Cham Sculpture"),
+                ("Cảng hàng không quốc tế Đà Nẵng", "Hòa Cường", "Sân bay Quốc tế Đà Nẵng|Sân bay Đà Nẵng|Sân bay DAD|Da Nang International Airport|Danang Airport"),
+                ("King sân bay", "Trường Thi, Đà Nẵng", null),
+                ("Sân Bay Quán", "Nguyễn Tri Phương, Đà Nẵng", null),
+                ("Việt+ Sân Bay", "Nguyễn Phi Khanh, Đà Nẵng", null),
             };
             // The place asked for is the farthest, so only the name rules can put it first.
             for (var index = 0; index < places.Length; index++)
