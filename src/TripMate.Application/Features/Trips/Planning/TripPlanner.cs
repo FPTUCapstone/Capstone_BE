@@ -14,6 +14,7 @@ using TripMate.Application.Features.Scheduling.Explanation;
 using TripMate.Application.Features.Scheduling.Personalization;
 using TripMate.Application.Features.Scheduling.Planning;
 using TripMate.Application.Features.Scheduling.TimeOfDay;
+using TripMate.Application.Features.Scheduling.Weather;
 using TripMate.Application.Features.Trips.Common;
 using TripMate.Application.Features.Trips.Create;
 using TripMate.Domain.Common;
@@ -45,7 +46,8 @@ public sealed class TripPlanner(
     PoiRankingOrchestrator poiRankingOrchestrator,
     SchedulingGenerationOptions? generationOptions = null,
     TimeOfDayOptions? timeOfDayOptions = null,
-    WeightedRequestInputsFactory? weightedInputsFactory = null)
+    WeightedRequestInputsFactory? weightedInputsFactory = null,
+    SchedulingWeatherForecaster? schedulingWeather = null)
 {
     /// <summary>The routing service takes 25 points; a day needs its start and its end besides its places.</summary>
     private const int MaxPlacesPerDayMatrix = 23;
@@ -249,7 +251,12 @@ public sealed class TripPlanner(
             var input = BuildDayInput(
                 command, timeZone, frame, candidates, chosenByDay[frame.DayNo], dayBudget, lovedCategories);
             var weighted = effective.Options.Csp.Mode == ObjectiveMode.WeightedUtility
-                ? inputsFactory.Create(input.Candidates, profile, input, ranking.OutcomeCategory)
+                ? inputsFactory.Create(
+                    input.Candidates,
+                    profile,
+                    input,
+                    ranking.OutcomeCategory,
+                    weather: await SchedulingWeatherForecaster.LoadOrNoneAsync(schedulingWeather, input, cancellationToken))
                 : null;
             var day = await DayPlanner.PlanAsync(
                 input,
