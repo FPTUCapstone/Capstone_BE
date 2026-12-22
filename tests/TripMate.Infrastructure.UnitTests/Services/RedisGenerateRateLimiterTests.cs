@@ -207,4 +207,85 @@ public sealed class RedisGenerateRateLimiterTests
 
         ((long)capturedValues![3]).Should().Be(61);
     }
+
+    [Fact]
+    public async Task TryAcquireAsync_AllowedDecision_CarriesTheTokenSentToTheScript()
+    {
+        RedisValue[]? capturedValues = null;
+        var limiter = new RedisGenerateRateLimiter(null!, new SchedulingRateLimitOptions())
+        {
+            ScriptEvaluator = (_, values) =>
+            {
+                capturedValues = values;
+                return Task.FromResult(RedisResult.Create(new RedisResult[]
+                {
+                    RedisResult.Create(1),
+                    RedisResult.Create(0),
+                    RedisResult.Create(1),
+                    RedisResult.Create(0),
+                }));
+            },
+        };
+
+        var decision = await limiter.TryAcquireAsync(42, CancellationToken.None);
+
+        decision.PermitToken.Should().NotBeNullOrWhiteSpace();
+        decision.PermitToken.Should().Be((string?)capturedValues![5]);
+    }
+
+    [Fact]
+    public async Task TryAcquireAsync_RefusedDecision_HasNoToken()
+    {
+        var limiter = new RedisGenerateRateLimiter(null!, new SchedulingRateLimitOptions())
+        {
+            ScriptEvaluator = (_, _) => Task.FromResult(RedisResult.Create(new RedisResult[]
+            {
+                RedisResult.Create(2),
+                RedisResult.Create(5000),
+                RedisResult.Create(1),
+                RedisResult.Create(0),
+            })),
+        };
+
+        var decision = await limiter.TryAcquireAsync(42, CancellationToken.None);
+
+        decision.Allowed.Should().BeFalse();
+        decision.PermitToken.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReleaseAsync_RemovesTheTokenFromTheUserKey()
+    {
+        RedisKey? removedFrom = null;
+        RedisValue? removed = null;
+        var options = new SchedulingRateLimitOptions { KeyPrefix = "tripmate:test" };
+        var limiter = new RedisGenerateRateLimiter(null!, options)
+        {
+            MemberRemover = (key, member) =>
+            {
+                removedFrom = key;
+                removed = member;
+                return Task.FromResult(true);
+            },
+        };
+
+        await limiter.ReleaseAsync(42, "permit-1", CancellationToken.None);
+
+        ((string?)removedFrom).Should().Be(RedisRateLimitLuaScript.BuildKeys("tripmate:test", 42).userKey);
+        ((string?)removed).Should().Be("permit-1");
+    }
+
+    [Fact]
+    public async Task ReleaseAsync_WhenTheStoreFails_DoesNotThrow()
+    {
+        var limiter = new RedisGenerateRateLimiter(null!, new SchedulingRateLimitOptions())
+        {
+            MemberRemover = (_, _) => Task.FromException<bool>(new RedisConnectionException(
+                ConnectionFailureType.UnableToConnect, "redis is down")),
+        };
+
+        var release = async () => await limiter.ReleaseAsync(42, "permit-1", CancellationToken.None);
+
+        await release.Should().NotThrowAsync();
+    }
 }

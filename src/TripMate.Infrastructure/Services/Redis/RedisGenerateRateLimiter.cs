@@ -24,6 +24,25 @@ public sealed class RedisGenerateRateLimiter(
 
     internal Func<RedisKey[], RedisValue[], Task<RedisResult>>? ScriptEvaluator { get; init; }
 
+    internal Func<RedisKey, RedisValue, Task<bool>>? MemberRemover { get; init; }
+
+    /// <summary>Gives a slot back (a 422 is not a generation). Never throws: a store failure is only logged.</summary>
+    public async ValueTask ReleaseAsync(long userId, string permitToken, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (userKey, _) = RedisRateLimitLuaScript.BuildKeys(_options.KeyPrefix, userId);
+            Task<bool> removal = MemberRemover is not null
+                ? MemberRemover(userKey, permitToken)
+                : _multiplexer.GetDatabase().SortedSetRemoveAsync(userKey, permitToken);
+            await removal.WaitAsync(_options.CommandTimeout, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Redis rate limiter could not give a slot back; it expires with the window.");
+        }
+    }
+
     public async ValueTask<GenerateRateLimitDecision> TryAcquireAsync(
         long userId,
         CancellationToken cancellationToken)
@@ -65,7 +84,9 @@ public sealed class RedisGenerateRateLimiter(
 
             stopwatch.Stop();
             ParsedRedisRateLimitResult parsed = ParseResult(rawResult);
-            var decision = parsed.Decision;
+            var decision = parsed.Decision.Allowed
+                ? parsed.Decision with { PermitToken = uniqueToken }
+                : parsed.Decision;
 
             if (parsed.IsValid)
             {
