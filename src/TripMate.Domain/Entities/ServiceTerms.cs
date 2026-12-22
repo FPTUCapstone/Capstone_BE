@@ -8,6 +8,8 @@ namespace TripMate.Domain.Entities;
 /// <param name="PriceAmount">The unit price; null when the price came from a stay offer, which only has a total.</param>
 /// <param name="ProviderNote">The provider's free-text note; it never states or changes the refund.</param>
 /// <param name="CancellationRule">Which platform cancellation table applies (<see cref="RuleFor"/>).</param>
+/// <param name="ServiceId">The service these terms describe; null on terms written before it was recorded
+/// (see <see cref="ServiceBooking.AgreedTerms"/>).</param>
 public sealed record ServiceTerms(
     DateTimeOffset SavedAt,
     string ServiceName,
@@ -21,7 +23,8 @@ public sealed record ServiceTerms(
     decimal? Longitude,
     decimal? SecurityPerUnit,
     string? ProviderNote,
-    string CancellationRule)
+    string CancellationRule,
+    long? ServiceId = null)
 {
     /// <summary>Prepaid: 100 % from 48 h before the start, 50 % from 24 h, then nothing (ServiceBooking.RefundPercentFor).</summary>
     public const string RuleTiered = "Tiered48h24h";
@@ -39,7 +42,7 @@ public sealed record ServiceTerms(
         return new ServiceTerms(nowUtc.ToUniversalTime(), service.Name, priceFromOffer ? null : service.PriceAmount,
             service.PriceUnit, service.PriceIncludesTax, service.FulfilmentLocationLabel,
             service.PickupOrArrivalInstructions, place?.Address, place?.Latitude, place?.Longitude,
-            service.RefundableDepositAmount, service.CancellationPolicySummary, RuleFor(paymentPolicy));
+            service.RefundableDepositAmount, service.CancellationPolicySummary, RuleFor(paymentPolicy), service.Id);
     }
 }
 
