@@ -775,8 +775,10 @@ public class UpdatePoiCommandHandlerTests
         var actor = await SeedUser(db, UserRole.Staff);
         var category = await SeedCategory(db, "Bridge");
         var poi = await SeedPoi(db, "Dragon Bridge", category.Id);
-        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc)
-            with { OpeningHoursStatus = OpeningHoursStatus.Estimated };
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            OpeningHoursStatus = OpeningHoursStatus.Estimated,
+        };
         db.ChangeTracker.Clear();
 
         var result = await CreateHandler(db, actor.Id).Handle(command, CancellationToken.None);
