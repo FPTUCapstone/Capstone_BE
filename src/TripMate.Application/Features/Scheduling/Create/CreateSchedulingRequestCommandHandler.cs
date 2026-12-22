@@ -97,6 +97,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
         var requestHash = ComputeRequestHash(canonical);
         var generationOwnerId = Guid.NewGuid();
         var rateLimitChecked = false;
+        string? permitToken = null;
 
         while (true)
         {
@@ -156,6 +157,7 @@ public sealed class CreateSchedulingRequestCommandHandler(
                     throw;
                 }
 
+                permitToken = rateLimit.PermitToken;
                 if (!rateLimit.Allowed)
                 {
                     await CleanupReservationAfterRateLimitDenialAsync(
@@ -274,6 +276,13 @@ public sealed class CreateSchedulingRequestCommandHandler(
                 funnel.Emit(finalized.Outcome);
                 dbContext.ClearTrackedEntities();
 
+                // A 422 is not a generation: the slot goes back so that fixing the request and sending it again
+                // is not answered with a cooldown (QA 2026-12-21, QA-05).
+                if (finalized.Outcome == CandidatePoolFunnelDimensions.OutcomeInfeasible)
+                {
+                    await TryGiveRateLimitSlotBackAsync(canonical.TravelerUserId, permitToken);
+                }
+
                 if (finalized.Kind == FinalizeDecisionKind.RetrySnapshot)
                 {
                     continue;
@@ -298,6 +307,24 @@ public sealed class CreateSchedulingRequestCommandHandler(
                     logger,
                     cancellationToken);
             }
+        }
+    }
+
+    private async Task TryGiveRateLimitSlotBackAsync(long travelerUserId, string? permitToken)
+    {
+        if (generateRateLimiter is null || string.IsNullOrEmpty(permitToken))
+        {
+            return;
+        }
+
+        try
+        {
+            await generateRateLimiter.ReleaseAsync(travelerUserId, permitToken, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // Never changes the answer the traveler gets: the slot then simply expires with its window.
+            logger?.LogWarning(ex, "Could not give the generation rate-limit slot back.");
         }
     }
 

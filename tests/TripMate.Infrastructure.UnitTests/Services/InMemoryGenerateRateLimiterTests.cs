@@ -131,6 +131,82 @@ public sealed class InMemoryGenerateRateLimiterTests
         results.Count(result => !result.Allowed && result.ErrorCode == SchedulingErrorCodes.GenerationRateLimited).Should().Be(13);
     }
 
+    [Fact]
+    public async Task AllowedDecision_CarriesAPermitToken_AndARefusedOneDoesNot()
+    {
+        var limiter = Create(max: 3, cooldown: 15);
+
+        var allowed = await limiter.TryAcquireAsync(1, CancellationToken.None);
+        var refused = await limiter.TryAcquireAsync(1, CancellationToken.None);
+
+        allowed.PermitToken.Should().NotBeNullOrWhiteSpace();
+        refused.PermitToken.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReleasedPermit_LiftsTheCooldown_SoTheNextRequestIsAllowedAtOnce()
+    {
+        var limiter = Create(max: 3, cooldown: 15);
+        var first = await limiter.TryAcquireAsync(1, CancellationToken.None);
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).ErrorCode.Should().Be(
+            SchedulingErrorCodes.GenerationCooldown);
+
+        await limiter.ReleaseAsync(1, first.PermitToken!, CancellationToken.None);
+
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).Allowed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ReleasedPermit_NoLongerCountsAgainstTheQuota()
+    {
+        var limiter = Create(max: 2, cooldown: 0);
+        var first = await limiter.TryAcquireAsync(1, CancellationToken.None);
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).Allowed.Should().BeTrue();
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).ErrorCode.Should().Be(
+            SchedulingErrorCodes.GenerationRateLimited);
+
+        await limiter.ReleaseAsync(1, first.PermitToken!, CancellationToken.None);
+
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).Allowed.Should().BeTrue();
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).ErrorCode.Should().Be(
+            SchedulingErrorCodes.GenerationRateLimited);
+    }
+
+    [Fact]
+    public async Task ReleasingTheNewestPermit_KeepsTheOlderOnesInTheQuota()
+    {
+        var limiter = Create(max: 2, cooldown: 0);
+        await limiter.TryAcquireAsync(1, CancellationToken.None);
+        var newest = await limiter.TryAcquireAsync(1, CancellationToken.None);
+        newest.Allowed.Should().BeTrue();
+
+        await limiter.ReleaseAsync(1, newest.PermitToken!, CancellationToken.None);
+
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).Allowed.Should().BeTrue();
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).ErrorCode.Should().Be(
+            SchedulingErrorCodes.GenerationRateLimited);
+    }
+
+    [Fact]
+    public async Task Release_OfAnUnknownOrAlreadyReleasedToken_ChangesNothing()
+    {
+        var limiter = Create(max: 3, cooldown: 15);
+        var first = await limiter.TryAcquireAsync(1, CancellationToken.None);
+
+        await limiter.ReleaseAsync(1, "not-a-token", CancellationToken.None);
+        await limiter.ReleaseAsync(2, first.PermitToken!, CancellationToken.None);
+
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).ErrorCode.Should().Be(
+            SchedulingErrorCodes.GenerationCooldown);
+
+        await limiter.ReleaseAsync(1, first.PermitToken!, CancellationToken.None);
+        await limiter.ReleaseAsync(1, first.PermitToken!, CancellationToken.None);
+
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).Allowed.Should().BeTrue();
+        (await limiter.TryAcquireAsync(1, CancellationToken.None)).ErrorCode.Should().Be(
+            SchedulingErrorCodes.GenerationCooldown);
+    }
+
     private InMemoryGenerateRateLimiter Create(
         int max,
         int cooldown,
