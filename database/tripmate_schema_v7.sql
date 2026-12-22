@@ -526,6 +526,38 @@ CREATE TABLE catalog.POIOpeningHours (
 );
 GO
 
+-- UC-52 batch D: at most one lunch break per weekday.
+CREATE TABLE catalog.POIOpeningBreaks (
+    poi_id       BIGINT  NOT NULL,
+    day_of_week  TINYINT NOT NULL,
+    break_start  TIME    NOT NULL,
+    break_end    TIME    NOT NULL,
+    CONSTRAINT PK_POIOpeningBreaks PRIMARY KEY (poi_id, day_of_week),
+    CONSTRAINT FK_POIOpeningBreaks_POIs FOREIGN KEY (poi_id) REFERENCES catalog.POIs(poi_id) ON DELETE CASCADE,
+    CONSTRAINT CK_POIOpeningBreaks_Day CHECK (day_of_week BETWEEN 0 AND 6),
+    CONSTRAINT CK_POIOpeningBreaks_Range CHECK (break_start < break_end)
+);
+GO
+
+-- UC-52 batch D: special days that replace the weekday hours of one date.
+CREATE TABLE catalog.POIOpeningExceptions (
+    poi_id          BIGINT        NOT NULL,
+    exception_date  DATE          NOT NULL,
+    is_closed       BIT           NOT NULL,
+    open_time       TIME          NULL,
+    close_time      TIME          NULL,
+    note            NVARCHAR(200) NULL,
+    updated_by_id   BIGINT        NOT NULL,
+    updated_at_utc  DATETIME2     NOT NULL,
+    CONSTRAINT PK_POIOpeningExceptions PRIMARY KEY (poi_id, exception_date),
+    CONSTRAINT FK_POIOpeningExceptions_POIs FOREIGN KEY (poi_id) REFERENCES catalog.POIs(poi_id) ON DELETE CASCADE,
+    CONSTRAINT FK_POIOpeningExceptions_Users FOREIGN KEY (updated_by_id) REFERENCES dbo.Users(user_id),
+    CONSTRAINT CK_POIOpeningExceptions_Hours CHECK (
+        (is_closed = 1 AND open_time IS NULL AND close_time IS NULL)
+        OR (is_closed = 0 AND open_time IS NOT NULL AND close_time IS NOT NULL AND open_time < close_time))
+);
+GO
+
 CREATE TABLE catalog.POIPhotos (
     photo_id     BIGINT IDENTITY(1,1) PRIMARY KEY,
     poi_id       BIGINT NOT NULL REFERENCES catalog.POIs(poi_id) ON DELETE CASCADE,

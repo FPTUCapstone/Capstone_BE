@@ -178,6 +178,32 @@ public class GetPoiDetailQueryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ReturnsBreaksUpcomingSpecialDaysAndOnBreakNow()
+    {
+        await using var dbContext = TestDbContext.Create();
+        var category = await SeedCategory(dbContext, "Museum");
+
+        // Wednesday 2026-09-09 05:00 UTC = 12:00 Vietnam time (day 3), inside the break.
+        var wednesdayNoon = new DateTimeOffset(2026, 9, 9, 5, 0, 0, TimeSpan.Zero);
+        var poi = await SeedPoi(dbContext, category, "Museum", PointOfInterestStatus.Active);
+        poi.AddOpeningHour(PoiOpeningHour.Create(3, new TimeOnly(7, 30), new TimeOnly(17, 0), false));
+        poi.AddOpeningBreak(PoiOpeningBreak.Create(3, new TimeOnly(11, 30), new TimeOnly(13, 30)));
+        dbContext.PoiOpeningExceptions.AddRange(
+            PoiOpeningException.Create(poi, new DateOnly(2026, 9, 2), true, null, null, "past", 1, Now),
+            PoiOpeningException.Create(poi, new DateOnly(2026, 9, 10), true, null, null, "Bảo trì", 1, Now),
+            PoiOpeningException.Create(poi, new DateOnly(2026, 12, 31), true, null, null, "too far", 1, Now));
+        await dbContext.SaveChangesAsync();
+
+        var result = await CreateHandler(dbContext, wednesdayNoon)
+            .Handle(new GetPoiDetailQuery(poi.Id), CancellationToken.None);
+
+        result.Value.IsOpenNow.Should().BeFalse();
+        result.Value.IsOnBreakNow.Should().BeTrue();
+        result.Value.OpeningBreaks.Should().Equal(new PoiOpeningBreakDto(3, new TimeOnly(11, 30), new TimeOnly(13, 30)));
+        result.Value.UpcomingOpeningExceptions!.Select(item => item.Date).Should().Equal(new DateOnly(2026, 9, 10));
+    }
+
+    [Fact]
     public async Task Handle_WithNullableFieldsNullAndEmptyCollections_PreservesNullsAndEmptyCollections()
     {
         await using var dbContext = TestDbContext.Create();

@@ -12,4 +12,6 @@ public static class PoiErrorMessages
         "The point of interest has changed since you opened it. Reload it and try again.";
     public const string CategoryChangeBlocked =
         "The category cannot be changed while the point of interest has commercial data attached.";
+    public const string PastOpeningException =
+        "A special day in the past cannot be added, changed or removed.";
 }

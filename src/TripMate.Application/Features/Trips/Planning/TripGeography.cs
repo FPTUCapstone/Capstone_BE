@@ -11,25 +11,28 @@ internal static class TripGeography
 
     /// <summary>A weekday without opening hours means closed, as the schedule evaluator reads it.</summary>
     public static bool IsOpenOn(GenerationCandidate place, DateOnly date) =>
-        place.OpeningHours.Any(hours => hours.DayOfWeek == (byte)date.DayOfWeek);
+        GenerationOpeningSchedule.IntervalsOn(place, date.ToDateTime(TimeOnly.MinValue)).Count > 0;
 
     /// <summary>
     /// True when the place can be visited inside the day's hours: it is open that weekday and a whole visit fits between
     /// the later of both openings and the earlier of both ends. Roads are not counted, so it is only a first sieve.
     /// </summary>
-    public static bool FitsDay(GenerationCandidate place, TripDayFrame day) =>
-        place.OpeningHours.Any(hours =>
+    public static bool FitsDay(GenerationCandidate place, TripDayFrame day)
+    {
+        var intervals = GenerationOpeningSchedule.IntervalsOn(place, day.Date.ToDateTime(TimeOnly.MinValue));
+        var dayEnd = day.StartTime.ToTimeSpan() + TimeSpan.FromMinutes(day.AvailableMinutes);
+        for (var index = 0; index < intervals.Count; index++)
         {
-            if (hours.DayOfWeek != (byte)day.Date.DayOfWeek)
+            var from = Max(intervals[index].Open.ToTimeSpan(), day.StartTime.ToTimeSpan());
+            var to = Min(intervals[index].Close.ToTimeSpan(), dayEnd);
+            if (to - from >= TimeSpan.FromMinutes(place.VisitDurationMinutes))
             {
-                return false;
+                return true;
             }
+        }
 
-            var dayEnd = day.StartTime.ToTimeSpan() + TimeSpan.FromMinutes(day.AvailableMinutes);
-            var from = Max(hours.OpenTime.ToTimeSpan(), day.StartTime.ToTimeSpan());
-            var to = Min(hours.CloseTime.ToTimeSpan(), dayEnd);
-            return to - from >= TimeSpan.FromMinutes(place.VisitDurationMinutes);
-        });
+        return false;
+    }
 
     private static TimeSpan Max(TimeSpan first, TimeSpan second) => first > second ? first : second;
 

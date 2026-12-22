@@ -22,7 +22,9 @@ public sealed record GenerationCandidate(
     string? CategoryName = null,
     bool HasShelter = false,
     IndoorOutdoorType IndoorOutdoor = IndoorOutdoorType.Outdoor,
-    IReadOnlyCollection<string>? Tags = null);
+    IReadOnlyCollection<string>? Tags = null,
+    IReadOnlyCollection<GenerationOpeningBreak>? OpeningBreaks = null,
+    IReadOnlyCollection<GenerationOpeningException>? OpeningExceptions = null);
 
 public sealed record GenerationInput(
     DateTimeOffset StartAtUtc,

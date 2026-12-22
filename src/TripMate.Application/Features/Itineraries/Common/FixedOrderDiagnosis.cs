@@ -69,7 +69,7 @@ public sealed class FixedOrderDiagnosis(
         {
             Candidates = input.Candidates
                 .Select(candidate => candidate.Id == stop.Id
-                    ? candidate with { OpeningHours = AllDay() }
+                    ? candidate with { OpeningHours = AllDay(), OpeningBreaks = null, OpeningExceptions = null }
                     : candidate)
                 .ToArray(),
         };
@@ -116,11 +116,24 @@ public sealed class FixedOrderDiagnosis(
             return null;
         }
 
+        // The interval the arrival falls in or waits for; after the last one, the day's closing time.
         var local = TimeZoneInfo.ConvertTime(arrivalUtc.Value, timeZone);
-        return stop.OpeningHours
-            .Where(hours => hours.DayOfWeek == (byte)local.DayOfWeek)
-            .Select(hours => (TimeOnly?)hours.CloseTime)
-            .FirstOrDefault();
+        var intervals = GenerationOpeningSchedule.IntervalsOn(stop, local.Date);
+        if (intervals.Count == 0)
+        {
+            return null;
+        }
+
+        var arrival = TimeOnly.FromTimeSpan(local.TimeOfDay);
+        for (var index = 0; index < intervals.Count; index++)
+        {
+            if (arrival < intervals[index].Close)
+            {
+                return intervals[index].Close;
+            }
+        }
+
+        return intervals[intervals.Count - 1].Close;
     }
 
     private static IReadOnlyCollection<GenerationOpeningHours> AllDay() =>

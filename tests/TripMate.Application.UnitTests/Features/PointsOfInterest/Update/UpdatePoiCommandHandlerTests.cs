@@ -818,6 +818,69 @@ public class UpdatePoiCommandHandlerTests
         (await verify.PointsOfInterest.SingleAsync()).OpeningHoursStatus.Should().Be(OpeningHoursStatus.Estimated);
     }
 
+    [Fact]
+    public async Task Handle_AddsABreak_LogsItAndReturnsIt()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        await using var db = TestDbContext.Create(dbName);
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Museum");
+        var poi = await SeedPoi(
+            db, "Cham Museum", category.Id,
+            hours: [PoiOpeningHour.Create(2, new TimeOnly(7, 30), new TimeOnly(17, 0), false)]);
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            OpeningBreaks = [new PoiOpeningBreakInput(2, new TimeOnly(11, 30), new TimeOnly(13, 30))],
+        };
+        db.ChangeTracker.Clear();
+
+        var result = await CreateHandler(db, actor.Id).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.ChangedFields.Should().Equal(PoiMasterDataFields.OpeningBreaks);
+        result.Value.Poi.OpeningBreaks.Should().Equal(new PoiOpeningBreakDto(2, new TimeOnly(11, 30), new TimeOnly(13, 30)));
+        await using var verify = TestDbContext.Create(dbName);
+        (await verify.PoiOpeningBreaks.CountAsync()).Should().Be(1);
+        (await verify.AuditLogs.SingleAsync()).AfterData.Should().Contain(PoiMasterDataFields.OpeningBreaks);
+    }
+
+    [Fact]
+    public async Task Handle_WithoutBreaks_KeepsThoseThatStillFitTheHours()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        await using var db = TestDbContext.Create(dbName);
+        var actor = await SeedUser(db, UserRole.Staff);
+        var category = await SeedCategory(db, "Museum");
+        var poi = await SeedPoi(
+            db, "Cham Museum", category.Id,
+            hours:
+            [
+                PoiOpeningHour.Create(2, new TimeOnly(7, 30), new TimeOnly(17, 0), false),
+                PoiOpeningHour.Create(3, new TimeOnly(7, 30), new TimeOnly(17, 0), false),
+            ]);
+        poi.AddOpeningBreak(PoiOpeningBreak.Create(2, new TimeOnly(11, 30), new TimeOnly(13, 30)));
+        poi.AddOpeningBreak(PoiOpeningBreak.Create(3, new TimeOnly(11, 30), new TimeOnly(13, 30)));
+        await db.SaveChangesAsync(default);
+        // An older client: no breaks, and Wednesday now closes at noon.
+        var command = CommandFrom(poi.ToMasterData(), poi.Id, poi.UpdatedAtUtc) with
+        {
+            OpeningHours =
+            [
+                new CreatePoiOpeningHourInput(2, new TimeOnly(7, 30), new TimeOnly(17, 0), false),
+                new CreatePoiOpeningHourInput(3, new TimeOnly(7, 30), new TimeOnly(12, 0), false),
+            ],
+            OpeningBreaks = null,
+            ReferenceSnapshotToken = null,
+        };
+        db.ChangeTracker.Clear();
+
+        var result = await CreateHandler(db, actor.Id).Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await using var verify = TestDbContext.Create(dbName);
+        (await verify.PoiOpeningBreaks.Select(pause => pause.DayOfWeek).ToListAsync()).Should().Equal((byte)2);
+    }
+
     private static UpdatePoiCommandHandler CreateHandler(
         TestDbContext db,
         long? actorId,

@@ -92,6 +92,8 @@ public interface IApplicationDbContext
     DbSet<RouteSegment> RouteSegments { get; }
 
     DbSet<PoiOpeningHour> PoiOpeningHours { get; }
+    DbSet<PoiOpeningBreak> PoiOpeningBreaks { get; }
+    DbSet<PoiOpeningException> PoiOpeningExceptions { get; }
 
     DbSet<Tag> Tags { get; }
 

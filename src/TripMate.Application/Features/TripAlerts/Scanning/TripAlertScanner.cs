@@ -204,6 +204,9 @@ public sealed class TripAlertScanner(
         var poiIds = items.Select(item => item.PoiId).Distinct().ToArray();
         var pois = await dbContext.PointsOfInterest
             .Include(poi => poi.OpeningHours)
+            .Include(poi => poi.OpeningBreaks)
+            .Include(poi => poi.OpeningExceptions.Where(
+                exception => exception.Date >= TripMate.Application.Features.Scheduling.Common.RecentSpecialDays.Cutoff()))
             .Where(poi => poiIds.Contains(poi.Id))
             .ToDictionaryAsync(poi => poi.Id, cancellationToken);
         var timeZoneId = session.Itinerary.SchedulingRequest?.TimeZoneId
@@ -429,16 +432,22 @@ public sealed class TripAlertScanner(
             return false;
         }
 
+        // A special day or a lunch break counts as closed too (UC-52 batch D, B7); an unknown day never alerts.
         var local = TimeZoneInfo.ConvertTime(plannedAtUtc, timeZone);
-        var hours = poi.OpeningHours.SingleOrDefault(candidate =>
-            candidate.DayOfWeek == (byte)local.DayOfWeek);
-        if (hours is null)
+        if (poi.OpeningIntervalsOn(DateOnly.FromDateTime(local.Date)) is not { } intervals)
         {
             return false;
         }
 
-        return hours.IsClosed
-            || local.TimeOfDay < hours.OpenTime!.Value.ToTimeSpan()
-            || local.TimeOfDay >= hours.CloseTime!.Value.ToTimeSpan();
+        var time = TimeOnly.FromTimeSpan(local.TimeOfDay);
+        for (var index = 0; index < intervals.Count; index++)
+        {
+            if (time >= intervals[index].Open && time < intervals[index].Close)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

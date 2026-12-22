@@ -56,6 +56,44 @@ public static class PoiOpeningState
             utcNow);
 
     /// <summary>
+    /// Whether the place is open now and whether it is on its lunch break, by <see cref="PoiOpeningCalendar"/>
+    /// (UC-52 batch D, B6): a special day of today wins, otherwise today's hours split by the break. A day without
+    /// hours is closed, as <see cref="IsOpenNow(IEnumerable{PoiOpeningHourDto}, DateTimeOffset)"/> reads it.
+    /// </summary>
+    public static (bool IsOpen, bool IsOnBreak) StateNow(
+        IEnumerable<PoiOpeningHourDto> openingHours,
+        IEnumerable<PoiOpeningBreakDto> openingBreaks,
+        IEnumerable<(DateOnly Date, bool IsClosed, TimeOnly? OpenTime, TimeOnly? CloseTime)> specialDays,
+        DateTimeOffset utcNow)
+    {
+        var (day, time) = GetVietnamDayAndTime(utcNow);
+        var today = DateOnly.FromDateTime(utcNow.ToOffset(VietnamUtcOffset).Date);
+        var hours = openingHours.FirstOrDefault(item => item.DayOfWeek == day);
+        var pause = openingBreaks.FirstOrDefault(item => item.DayOfWeek == day);
+        var special = specialDays.Where(item => item.Date == today).Select(item => (OpeningDay?)(item.IsClosed
+                ? OpeningDay.Closed
+                : new OpeningDay(false, item.OpenTime, item.CloseTime)))
+            .FirstOrDefault();
+        OpeningDay? weekday = hours is null ? null : new OpeningDay(hours.IsClosed, hours.OpenTime, hours.CloseTime);
+        var intervals = PoiOpeningCalendar.IntervalsOn(
+            weekday,
+            pause is null ? null : (pause.BreakStart, pause.BreakEnd),
+            special) ?? OpeningIntervals.Closed;
+
+        var isOpen = false;
+        for (var index = 0; index < intervals.Count; index++)
+        {
+            isOpen |= time >= intervals[index].Open && time < intervals[index].Close;
+        }
+
+        var isOnBreak = special is null
+            && intervals.Count == 2
+            && time >= intervals[0].Close
+            && time < intervals[1].Open;
+        return (isOpen, isOnBreak);
+    }
+
+    /// <summary>
     /// Converts a UTC timestamp to Vietnam local day-of-week (Sunday=0)
     /// and time-of-day. The returned day uses the POI schema convention:
     /// 0=Sunday, 1=Monday, ..., 6=Saturday.

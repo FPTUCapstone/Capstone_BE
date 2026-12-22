@@ -1354,7 +1354,28 @@ public sealed class CreateSchedulingRequestCommandHandler(
             CategoryName: poi.Category.Name,
             HasShelter: poi.HasShelter,
             IndoorOutdoor: poi.IndoorOutdoor,
-            Tags: poi.PoiTags.Select(mapping => mapping.Tag.Name).ToArray());
+            Tags: poi.PoiTags.Select(mapping => mapping.Tag.Name).ToArray(),
+            OpeningBreaks: ToOpeningBreaks(poi),
+            OpeningExceptions: ToOpeningExceptions(poi));
+
+    /// <summary>The weekday breaks of a place, or null when it has none (UC-52 batch D).</summary>
+    internal static IReadOnlyCollection<GenerationOpeningBreak>? ToOpeningBreaks(PointOfInterest poi) =>
+        poi.OpeningBreaks.Count == 0
+            ? null
+            : poi.OpeningBreaks
+                .Select(pause => new GenerationOpeningBreak(pause.DayOfWeek, pause.BreakStart, pause.BreakEnd))
+                .ToArray();
+
+    /// <summary>The loaded special days of a place, or null when it has none (UC-52 batch D).</summary>
+    internal static IReadOnlyCollection<GenerationOpeningException>? ToOpeningExceptions(PointOfInterest poi) =>
+        poi.OpeningExceptions.Count == 0
+            ? null
+            : poi.OpeningExceptions
+                .Select(exception => new GenerationOpeningException(
+                    exception.Date,
+                    exception.IsClosed ? null : exception.OpenTime,
+                    exception.IsClosed ? null : exception.CloseTime))
+                .ToArray();
 
     private static PoiRankingSnapshotEntry GetRequiredRankingEntry(
         PoiRankingSnapshot snapshot,

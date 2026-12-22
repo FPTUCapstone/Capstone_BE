@@ -42,11 +42,17 @@ public static class PreTripRiskRules
     /// Opening hours never cross midnight (<see cref="PoiOpeningHour"/> requires open &lt; close), so a visit that
     /// leaves on a later local day than it arrives is past closing time.
     /// </summary>
+    /// <summary>
+    /// A stop is closed when it falls on a closed day, a closed special day or outside every open interval of that
+    /// day; a lunch break splits the day (UC-52 batch D, B7). Nothing known for the day means no warning.
+    /// </summary>
     public static PreTripRiskDto? Closure(
         PointOfInterestStatus status,
         IEnumerable<PoiOpeningHour> openingHours,
         DateTimeOffset arrivalUtc,
-        DateTimeOffset departureUtc)
+        DateTimeOffset departureUtc,
+        IEnumerable<PoiOpeningBreak>? openingBreaks = null,
+        IEnumerable<PoiOpeningException>? openingExceptions = null)
     {
         ArgumentNullException.ThrowIfNull(openingHours);
         if (status == PointOfInterestStatus.Inactive)
@@ -56,28 +62,41 @@ public static class PreTripRiskRules
 
         var arrival = arrivalUtc.ToOffset(LocalOffset);
         var departure = (departureUtc > arrivalUtc ? departureUtc : arrivalUtc).ToOffset(LocalOffset);
+        var date = DateOnly.FromDateTime(arrival.Date);
         var day = openingHours.FirstOrDefault(hours => hours.DayOfWeek == (byte)arrival.DayOfWeek);
-        if (day is null)
+        var pause = openingBreaks?.FirstOrDefault(item => item.DayOfWeek == (byte)arrival.DayOfWeek);
+        var special = openingExceptions?.FirstOrDefault(item => item.Date == date);
+        OpeningDay? weekday = day switch
+        {
+            null => null,
+            { IsClosed: true } => OpeningDay.Closed,
+            { OpenTime: { } open, CloseTime: { } close } => OpeningDay.OpenBetween(open, close),
+            _ => null,
+        };
+        if (PoiOpeningCalendar.IntervalsOn(
+                weekday,
+                pause is null ? null : (pause.BreakStart, pause.BreakEnd),
+                special?.ToOpeningDay()) is not { } intervals)
         {
             return null;
         }
 
-        if (day.IsClosed)
+        if (departure.Date > arrival.Date)
         {
             return Closed();
         }
 
-        if (day.OpenTime is not { } open || day.CloseTime is not { } close)
+        var from = TimeOnly.FromTimeSpan(arrival.TimeOfDay);
+        var until = TimeOnly.FromTimeSpan(departure.TimeOfDay);
+        for (var index = 0; index < intervals.Count; index++)
         {
-            return null;
+            if (from >= intervals[index].Open && from < intervals[index].Close && until <= intervals[index].Close)
+            {
+                return null;
+            }
         }
 
-        var leavesLaterDay = departure.Date > arrival.Date;
-        var outside = TimeOnly.FromTimeSpan(arrival.TimeOfDay) < open
-            || TimeOnly.FromTimeSpan(arrival.TimeOfDay) >= close
-            || leavesLaterDay
-            || TimeOnly.FromTimeSpan(departure.TimeOfDay) > close;
-        return outside ? Closed() : null;
+        return Closed();
     }
 
     private static PreTripRiskDto Closed() => new(PoiClosedCode, WarningSeverity, PoiClosedText);

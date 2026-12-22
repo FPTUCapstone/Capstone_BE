@@ -14,6 +14,9 @@ internal static class RelevantPoiQuery
         .AsSplitQuery()
         .Include(poi => poi.Category)
         .Include(poi => poi.OpeningHours)
+        .Include(poi => poi.OpeningBreaks)
+        // Only the special days a plan can still meet; a day before yesterday is history (UC-52 batch D).
+        .Include(poi => poi.OpeningExceptions.Where(exception => exception.Date >= RecentSpecialDays.Cutoff()))
         .Include(poi => poi.PoiTags)
         .ThenInclude(mapping => mapping.Tag);
 

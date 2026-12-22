@@ -460,26 +460,34 @@ public sealed class RoutingContext
         var dayCount = ItineraryScheduleEvaluator.IsDayPlan(input)
             ? 1
             : (int)((localStart.TimeOfDay.TotalMinutes + input.AvailableMinutes) / 1440) + 1;
-        var windows = new DayWindow[dayCount];
+        var windows = new List<DayWindow>(dayCount);
 
         for (var day = 0; day < dayCount; day++)
         {
             var date = localStart.Date.AddDays(day);
             var dayStart = day == 0 ? int.MinValue : ToMinutes(input, date, ceiling: false);
             var dayEnd = day == dayCount - 1 ? int.MaxValue : ToMinutes(input, date.AddDays(1), ceiling: false);
-            var opening = candidate.OpeningHours.FirstOrDefault(hours => hours.DayOfWeek == (byte)date.DayOfWeek);
+            // One window per open interval, in order: a break gives two (UC-52 batch D), as the evaluator reads it.
+            var intervals = GenerationOpeningSchedule.IntervalsOn(candidate, date);
+            if (intervals.Count == 0)
+            {
+                windows.Add(new DayWindow(dayStart, dayEnd, false, 0, 0));
+                continue;
+            }
 
-            windows[day] = opening is null
-                ? new DayWindow(dayStart, dayEnd, false, 0, 0)
-                : new DayWindow(
+            for (var index = 0; index < intervals.Count; index++)
+            {
+                var opening = intervals[index];
+                windows.Add(new DayWindow(
                     dayStart,
                     dayEnd,
                     true,
-                    ToMinutes(input, date.Add(opening.OpenTime.ToTimeSpan()), ceiling: true),
-                    ToMinutes(input, date.Add(opening.CloseTime.ToTimeSpan()), ceiling: false));
+                    ToMinutes(input, date.Add(opening.Open.ToTimeSpan()), ceiling: true),
+                    ToMinutes(input, date.Add(opening.Close.ToTimeSpan()), ceiling: false)));
+            }
         }
 
-        return windows;
+        return windows.ToArray();
     }
 
     internal static int ToMinutes(GenerationInput input, DateTime localTime, bool ceiling)

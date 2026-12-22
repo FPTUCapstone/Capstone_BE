@@ -803,7 +803,9 @@ public sealed class ItineraryVersionService(
                 CategoryName: poi.Category.Name,
                 HasShelter: poi.HasShelter,
                 IndoorOutdoor: poi.IndoorOutdoor,
-                Tags: poi.PoiTags.Select(mapping => mapping.Tag.Name).ToArray())), keepIds);
+                Tags: poi.PoiTags.Select(mapping => mapping.Tag.Name).ToArray(),
+                OpeningBreaks: CreateSchedulingRequestCommandHandler.ToOpeningBreaks(poi),
+                OpeningExceptions: CreateSchedulingRequestCommandHandler.ToOpeningExceptions(poi))), keepIds);
         // A fixed order schedules only the chosen stops and rest places; every other place would still be a row and a
         // column of the route matrix. Filtered after the limit, so the rest places considered stay the same.
         candidates = candidates
@@ -1115,6 +1117,8 @@ public sealed class ItineraryVersionService(
         var missing = await dbContext.PointsOfInterest
             .AsNoTracking()
             .Include(poi => poi.OpeningHours)
+            .Include(poi => poi.OpeningBreaks)
+            .Include(poi => poi.OpeningExceptions.Where(exception => exception.Date >= RecentSpecialDays.Cutoff()))
             .Where(poi => missingIds.Contains(poi.Id))
             .ToDictionaryAsync(poi => poi.Id, cancellationToken);
         var poiId = missingIds[0];
