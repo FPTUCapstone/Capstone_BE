@@ -51,10 +51,23 @@ internal sealed class GetLatestTourRecommendationsQueryHandler(
                     candidate.MinBudget,
                     candidate.MaxBudget,
                     candidate.RequestedAtUtc,
+                    candidate.InterestTagsJson,
+                    CurrentInterests = dbContext.TravelerProfiles
+                        .Where(profile => profile.UserId == candidate.TravelerUserId)
+                        .Select(profile => profile.InterestTagsJson)
+                        .FirstOrDefault(),
                 })
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (snapshot is null)
+            {
+                return Result.Success(EmptyPage(request.Page, nowUtc));
+            }
+
+            // Both clients refresh on missing criteria. Never serve results for a superseded profile.
+            var current = TourRecommendationScoring.ParseTravelerInterests(snapshot.CurrentInterests);
+            if (current.Length == 0 || !current.SequenceEqual(
+                TourRecommendationScoring.ParseTravelerInterests(snapshot.InterestTagsJson)))
             {
                 return Result.Success(EmptyPage(request.Page, nowUtc));
             }

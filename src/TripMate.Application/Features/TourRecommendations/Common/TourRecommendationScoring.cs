@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 
 using TripMate.Application.Features.TourRecommendations.Refresh;
+using TripMate.Application.Features.Traveler.Preferences.Common;
 
 namespace TripMate.Application.Features.TourRecommendations.Common;
 
@@ -17,6 +18,14 @@ internal static class TourRecommendationScoring
     private const decimal DietWeight = 10m;
     private const decimal MinimumEffectiveThreshold = 80m;
     private const decimal UmbrellaMatchCredit = 0.85m;
+
+    internal static string[] ParseTravelerInterests(string? json) =>
+        TravelerPreferenceMapping.ParseKeys(json)
+            .Select(InterestOptionCatalog.GeneralInterestToken)
+            .Where(token => token.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
 
     internal static TourRecommendationScore Calculate(TourRecommendationScoreInput input)
     {
@@ -167,10 +176,9 @@ internal static class TourRecommendationScoring
             return 0m;
         }
 
-        decimal tourCoverage = Math.Min(1m, matchedWeight / candidateInterests.Count);
-        decimal travelerCoverage = Math.Min(1m, matchedWeight / travelerInterests.Count);
-        decimal coverage = Math.Max(tourCoverage, travelerCoverage);
-        return Math.Clamp((decimal)Math.Sqrt((double)coverage), 0m, 1m);
+        // A tour with only one theme still covers just half of a two-interest profile.
+        decimal coverage = matchedWeight / travelerInterests.Count;
+        return (decimal)Math.Sqrt((double)coverage);
     }
 
     internal static decimal Jaccard(

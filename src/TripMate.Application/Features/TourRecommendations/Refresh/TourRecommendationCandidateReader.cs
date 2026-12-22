@@ -1,14 +1,12 @@
-using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Text;
 
 using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
-using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.Tours.Shared;
 using TripMate.Application.Features.Traveler.Bookings.Common;
 using TripMate.Application.Features.Traveler.Preferences.Common;
+using TripMate.Domain.Constants;
 using TripMate.Domain.Enums;
 
 namespace TripMate.Application.Features.TourRecommendations.Refresh;
@@ -173,104 +171,28 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
         }
     }
 
-    /// <summary>
-    /// Maps English and Vietnamese POI and tour labels to canonical traveler interest keys.
-    /// </summary>
+    // Extra tour labels only. Shared POI aliases and parent themes come from UC-09.
     private static readonly IReadOnlyDictionary<string, string> InterestSynonymMap =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["food & drink"] = "culinary",
-            ["food and drink"] = "culinary",
-            ["am thuc"] = "culinary",
             ["an uong"] = "culinary",
             ["restaurant"] = "culinary",
             ["nha hang"] = "culinary",
             ["quan an"] = "culinary",
             ["cafe"] = "culinary",
-            ["café"] = "culinary",
             ["coffee"] = "culinary",
+            ["food"] = "culinary",
+            ["food drink"] = "culinary",
             ["theme park"] = "adventure",
             ["water park"] = "adventure",
             ["natural attraction"] = "nature",
             ["nature & natural attraction"] = "nature",
             ["culture & museum"] = "culture",
-            ["ngam binh minh"] = "nature",
-            ["cheo sup"] = "adventure",
-
-            // Canonical Vietnamese POI category/tag names from production data, ASCII-folded per
-            // RemoveDiacritics (which also folds 'đ'/'Đ' to 'd'/'D' before stripping marks).
-            ["bai bien"] = "beach",
-            ["bien"] = "beach",
-            ["danh lam & di san"] = "heritage",
-            ["giai tri"] = "adventure",
-            ["thien nhien"] = "nature",
-            ["van hoa"] = "culture",
-            ["gia dinh"] = "relaxation",
-            ["mien phi"] = "relaxation",
-            ["ngam hoang hon"] = "nature",
-            ["phieu luu"] = "adventure",
-            ["chup anh"] = "photography",
-            ["chup anh dep"] = "photography",
-            ["dem"] = "nature",
-            ["lich su"] = "history",
-            ["tam linh"] = "heritage",
-            ["mua sam"] = "shopping",
-            ["kien truc"] = "architecture",
-            ["thu gian"] = "relaxation",
-
-            // Confirmed via direct production query against catalog.POICategories/catalog.Tags
-            // (2026-11-25) and unified POI interest tags (2026-12-05): specific Vietnamese dish
-            // and dining tags that conceptually belong to "culinary".
-            ["banh mi"] = "culinary",
-            ["banh xeo"] = "culinary",
-            ["bun"] = "culinary",
-            ["bun bo"] = "culinary",
-            ["cao lau"] = "culinary",
-            ["che"] = "culinary",
-            ["com"] = "culinary",
-            ["com hen"] = "culinary",
-            ["hai san"] = "culinary",
-            ["mi quang"] = "culinary",
-            ["nem lui"] = "culinary",
-            ["pho"] = "culinary",
-            ["ca phe"] = "culinary",
-            ["tra sua"] = "culinary",
-            ["an vat"] = "culinary",
-            ["an chay"] = "culinary",
-            ["an trua"] = "culinary",
-            ["an toi"] = "culinary",
-            ["do ngot"] = "culinary",
-            ["do uong"] = "culinary",
-            ["nhau"] = "culinary",
-            ["duong pho"] = "culinary",
-            ["food"] = "culinary",
-            ["food drink"] = "culinary",
-
-            // Other production tags confirmed to conceptually match a canonical interest key.
-            ["bao tang"] = "museum",
-            ["di san"] = "heritage",
             ["thang canh"] = "heritage",
             ["unesco"] = "heritage",
-            ["spiritual"] = "heritage",
-            ["family"] = "relaxation",
-            ["cap doi"] = "relaxation",
-            ["tre em"] = "relaxation",
-            ["entertainment"] = "adventure",
-            ["vui choi"] = "adventure",
-            ["hoat dong duoi nuoc"] = "adventure",
-            ["the thao"] = "adventure",
-            ["da ngoai"] = "adventure",
-            ["kham pha"] = "adventure",
-            ["nhom ban"] = "adventure",
-            ["du lich mot minh"] = "adventure",
-            ["nightlife"] = "nature",
-            ["ve dem"] = "nature",
-            ["ngam canh"] = "nature",
-            ["ngoai troi"] = "nature",
-            ["di bo"] = "nature",
-            ["nghe thuat"] = "culture",
-            ["thu cong"] = "culture",
-            ["am nhac"] = "culture",
+            ["spiritual"] = "tam linh",
+            ["entertainment"] = "giai tri",
+            ["vui choi"] = "giai tri",
         };
 
     private static readonly IReadOnlyDictionary<string, string[]> TourCategoryInterestMap =
@@ -280,14 +202,8 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
             ["culture & heritage"] = ["culture", "heritage"],
             ["nature & adventure"] = ["nature", "adventure"],
             ["food & culinary"] = ["culinary"],
-            ["family fun"] = ["relaxation", "gia dinh", "giai tri"],
+            ["family fun"] = ["giai tri"],
             ["city highlights"] = ["culture", "photography"],
-        };
-
-    private static readonly HashSet<string> ExcludedNonInterestCategories =
-        new(StringComparer.OrdinalIgnoreCase)
-        {
-            "luu tru",
         };
 
     internal static string[] ExtractCandidateInterestTokens(
@@ -296,7 +212,6 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
         string? tourCategory)
     {
         var tokens = new HashSet<string>(StringComparer.Ordinal);
-
         foreach (var raw in poiCategories.Concat(poiTags))
         {
             if (string.IsNullOrWhiteSpace(raw))
@@ -304,53 +219,28 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
                 continue;
             }
 
-            string trimmed = raw.Trim();
-            string folded = RemoveDiacritics(trimmed);
-            if (!ExcludedNonInterestCategories.Contains(folded))
+            var theme = InterestOptionCatalog.GeneralInterestToken(raw);
+            if (theme.Length == 0 || theme == "luu tru")
             {
-                string unified = TravelerPreferenceScoring.NormalizePoiPreferenceToken(trimmed);
-                if (unified.Length > 0)
-                {
-                    tokens.Add(unified);
-                }
+                continue;
             }
 
-            string? canonical = ResolveCanonicalInterestKey(trimmed);
-            if (canonical is not null)
-            {
-                tokens.Add(canonical);
-            }
+            tokens.Add(InterestOptionCatalog.PreferenceToken(raw));
+            tokens.Add(InterestSynonymMap.GetValueOrDefault(theme, theme));
         }
 
         if (!string.IsNullOrWhiteSpace(tourCategory))
         {
-            string trimmedCategory = tourCategory.Trim();
-            string foldedCategory = RemoveDiacritics(trimmedCategory);
-            bool matched = false;
-
-            if (TourCategoryInterestMap.TryGetValue(foldedCategory, out var mappedKeys))
+            if (TourCategoryInterestMap.TryGetValue(PoiCategoryNames.Fold(tourCategory), out var mappedKeys))
             {
-                foreach (var key in mappedKeys)
-                {
-                    tokens.Add(key);
-                }
-
-                matched = true;
+                tokens.UnionWith(mappedKeys);
             }
-
-            string? canonicalCategory = ResolveCanonicalInterestKey(trimmedCategory);
-            if (canonicalCategory is not null)
+            else
             {
-                tokens.Add(canonicalCategory);
-                matched = true;
-            }
-
-            if (!matched)
-            {
-                string unifiedCategory = TravelerPreferenceScoring.NormalizePoiPreferenceToken(trimmedCategory);
-                if (unifiedCategory.Length > 0)
+                var theme = InterestOptionCatalog.GeneralInterestToken(tourCategory);
+                if (theme.Length > 0 && theme != "luu tru")
                 {
-                    tokens.Add(unifiedCategory);
+                    tokens.Add(InterestSynonymMap.GetValueOrDefault(theme, theme));
                 }
             }
         }
@@ -365,10 +255,11 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
             return null;
         }
 
-        var trimmed = rawToken.Trim();
-        return TravelerPreferenceKeys.InterestKeys.FirstOrDefault(
-            key => string.Equals(key, trimmed, StringComparison.OrdinalIgnoreCase))
-            ?? InterestSynonymMap.GetValueOrDefault(RemoveDiacritics(trimmed));
+        var theme = InterestOptionCatalog.GeneralInterestToken(rawToken);
+        return theme is "giai tri" or "nightlife" or "ngam canh" or "nghe thuat" or "tam linh"
+            || TravelerPreferenceKeys.InterestKeys.Contains(theme)
+            ? theme
+            : InterestSynonymMap.GetValueOrDefault(theme);
     }
 
     /// <summary>Parses an operator-entered JSON string array (same shape as the UC-09 preference
@@ -392,21 +283,6 @@ internal sealed class TourRecommendationCandidateReader(IApplicationDbContext db
             return [];
         }
     }
-
-    /// <summary>
-    /// TM-71 finding P2-TM71-1: 'đ'/'Đ' is its own Unicode code point, not a base letter plus a
-    /// combining mark, so NFD normalization alone leaves it untouched — a fully undiacritized
-    /// user input (e.g. "gia dinh") never matched the dictionary keys below while they still held
-    /// a literal 'đ' (e.g. "gia đinh"). Folding it to 'd'/'D' first makes diacritic stripping total.
-    /// </summary>
-    private static string RemoveDiacritics(string value) =>
-        new(value
-            .Replace('đ', 'd')
-            .Replace('Đ', 'D')
-            .Normalize(NormalizationForm.FormD)
-            .Where(character => CharUnicodeInfo.GetUnicodeCategory(character)
-                != UnicodeCategory.NonSpacingMark)
-            .ToArray());
 
     internal static bool IsBookable(
         TourRecommendationCandidateSchedule schedule,

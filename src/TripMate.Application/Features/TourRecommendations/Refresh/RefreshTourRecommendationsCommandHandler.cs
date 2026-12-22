@@ -7,10 +7,10 @@ using Microsoft.EntityFrameworkCore;
 
 using TripMate.Application.Common.Interfaces;
 using TripMate.Application.Common.Models;
-using TripMate.Application.Features.Scheduling.Common;
 using TripMate.Application.Features.TourRecommendations.Common;
 using TripMate.Application.Features.Tours.Search;
 using TripMate.Application.Features.Tours.Shared;
+using TripMate.Application.Features.Traveler.Preferences.Common;
 using TripMate.Application.Features.TripReviews.Common;
 using TripMate.Domain.Entities;
 using TripMate.Domain.Enums;
@@ -49,13 +49,13 @@ internal sealed class RefreshTourRecommendationsCommandHandler(
                 profile.FoodPreferencesJson,
             })
             .SingleOrDefaultAsync(cancellationToken);
-        var travelerInterests = ParseInterestTags(travelerPreferences?.InterestTagsJson);
+        var travelerInterests = TourRecommendationScoring.ParseTravelerInterests(travelerPreferences?.InterestTagsJson);
         string? travelerPace = travelerPreferences?.TravelPace?.ToString();
         var travelerTransportTokens = travelerPreferences?.PreferredTransportMode is { } mode
             ? (IReadOnlyCollection<string>)[mode.ToString()]
             : [];
-        var travelerDietTokens = ParseInterestTags(travelerPreferences?.FoodPreferencesJson);
-        if (travelerInterests.Count == 0)
+        var travelerDietTokens = TravelerPreferenceMapping.ParseKeys(travelerPreferences?.FoodPreferencesJson);
+        if (travelerInterests.Length == 0)
         {
             return Result.Failure<TourRecommendationPageDto>(
                 TourRecommendationErrorCodes.InterestTagsRequired,
@@ -313,29 +313,6 @@ internal sealed class RefreshTourRecommendationsCommandHandler(
             .ToListAsync(cancellationToken);
         return TourRecommendationScoring.NormalizeTokens(rows.SelectMany(row =>
             row.Destinations.Concat(row.Category is null ? [] : [row.Category])));
-    }
-
-    private static IReadOnlyCollection<string> ParseInterestTags(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return [];
-        }
-
-        try
-        {
-            return (JsonSerializer.Deserialize<string?[]>(json) ?? [])
-                .Where(value => !string.IsNullOrWhiteSpace(value))
-                .Select(value => TravelerPreferenceScoring.NormalizePoiPreferenceToken(value!))
-                .Where(value => value.Length > 0)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
     }
 
 }

@@ -128,12 +128,22 @@ public sealed class TourRecommendationScoringTests
     public void Calculate_RoundsOnceAwayFromZeroAtTwoDecimals()
     {
         // 3 matches, traveler has 5 interests, tour has 6 interests (3 unmapped) →
-        // max(3/6, 3/5) = 0.6 → √0.6 × 100 = 77.459... → rounds to 77.46
+        // 3/5 = 0.6 → √0.6 × 100 = 77.459... → rounds to 77.46
         var result = TourRecommendationScoring.Calculate(BaseInput(
             travelerInterests: ["a", "b", "c", "d", "e"],
             candidateInterests: ["a", "b", "c", "x", "y", "z"]));
 
         result.Score.Should().Be(77.46m);
+    }
+
+    [Fact]
+    public void Calculate_SingleThemeTourMatchingOneOfTwoTravelerInterests_DoesNotQualify()
+    {
+        var result = TourRecommendationScoring.Calculate(BaseInput(
+            travelerInterests: ["beach", "culture", "BEACH"], candidateInterests: ["beach"]));
+
+        result.Score.Should().Be(70.71m);
+        TourRecommendationScoring.Qualifies(result.Score, 80m).Should().BeFalse();
     }
 
     [Fact]
