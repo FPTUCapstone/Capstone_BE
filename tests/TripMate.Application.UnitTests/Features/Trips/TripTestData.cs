@@ -42,7 +42,7 @@ internal static class TripTestData
         decimal latitude = 16.05m,
         decimal longitude = 108.21m,
         string category = "Culture",
-        decimal cost = 0m,
+        decimal? cost = 0m,
         int visitMinutes = 60,
         byte[]? openDays = null,
         string? address = null)

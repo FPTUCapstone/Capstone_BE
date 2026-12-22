@@ -116,6 +116,11 @@ public sealed class TripMateApiFactory(
         builder.UseSetting("SchedulingRateLimit:Provider", "SingleInstance");
         builder.UseSetting("SchedulingGeneration:TimeFit:Version", "2026.1");
         builder.UseSetting("SchedulingGeneration:Shadow:Enabled", "false");
+        // UC-10 D2/D3: the shipped buffers by mode and rush hours move planned times; the endpoint tests pin the plain
+        // buffers and free-flow roads. Unit tests cover the realistic values.
+        builder.UseSetting("SchedulingGeneration:WalkingBufferMinutes", string.Empty);
+        builder.UseSetting("SchedulingGeneration:CarParkingExtraMinutes", "0");
+        builder.UseSetting("SchedulingGeneration:Traffic:Enabled", "false");
 
         if (corsAllowedOrigins is not null)
         {

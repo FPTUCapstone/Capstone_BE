@@ -9,8 +9,9 @@ namespace TripMate.Application.Features.Scheduling.Create;
 
 /// <summary>
 /// The generation options and the routing a new trip is really planned with: the configured options with the
-/// algorithm parameters an admin set in SystemConfigs (buffer time, motorbike speed). Creation and the preview both
-/// resolve them here, so every offer of the preview is judged with the buffer and the travel times creation uses.
+/// algorithm parameters an admin set in SystemConfigs (buffer time, motorbike speed), then the buffers of the transport
+/// mode. Creation, the preview, regenerate/adjust and trip planning resolve them here, so every offer of the preview is
+/// judged with the buffer and the travel times creation uses.
 /// </summary>
 internal sealed record EffectiveSchedulingSettings(
     SchedulingGenerationOptions Options,
@@ -35,7 +36,8 @@ internal sealed record EffectiveSchedulingSettings(
             routing = new SpeedAdjustedRouteDurationProvider(routeDurationProvider, scaleFactor);
         }
 
-        return new EffectiveSchedulingSettings(options, routing);
+        // UC-10 D2: the buffers of the mode come last, on top of the admin buffer.
+        return new EffectiveSchedulingSettings(options.ForTransportMode(transportMode), routing);
     }
 
     private static async Task<(SchedulingGenerationOptions Options, double? MotorbikeSpeedKmh)> ResolveAlgorithmConfigAsync(
@@ -64,20 +66,7 @@ internal sealed record EffectiveSchedulingSettings(
             var configuredBuffer = AlgorithmParameterDefinitions.ParseBufferTimeMinutes(bufferRow.ConfigValue);
             if (configuredBuffer != configuredOptions.TransitionBufferMinutes)
             {
-                effectiveOptions = new SchedulingGenerationOptions
-                {
-                    TransitionBufferMinutes = configuredBuffer,
-                    FinalReturnBufferMinutes = configuredOptions.FinalReturnBufferMinutes,
-                    MaxMatrixCandidates = configuredOptions.MaxMatrixCandidates,
-                    EnableOptionalRouteOptimization = configuredOptions.EnableOptionalRouteOptimization,
-                    MaxRouteOptimizationSeeds = configuredOptions.MaxRouteOptimizationSeeds,
-                    MaxRouteEvaluations = configuredOptions.MaxRouteEvaluations,
-                    SolverMode = configuredOptions.SolverMode,
-                    MiniRouting = configuredOptions.MiniRouting,
-                    Csp = configuredOptions.Csp,
-                    DiversityCaps = configuredOptions.DiversityCaps,
-                    FillCorridorKm = configuredOptions.FillCorridorKm,
-                };
+                effectiveOptions = configuredOptions.WithTransitionBuffer(configuredBuffer);
             }
         }
 

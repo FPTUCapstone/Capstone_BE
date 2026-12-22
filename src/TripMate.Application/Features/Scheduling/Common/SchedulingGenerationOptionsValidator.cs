@@ -19,6 +19,18 @@ public sealed class SchedulingGenerationOptionsValidator : IValidateOptions<Sche
             failures.Add($"{nameof(options.FinalReturnBufferMinutes)} must be non-negative.");
         }
 
+        if (options.WalkingBufferMinutes < 0)
+        {
+            failures.Add($"{nameof(options.WalkingBufferMinutes)} must be non-negative.");
+        }
+
+        if (options.CarParkingExtraMinutes < 0)
+        {
+            failures.Add($"{nameof(options.CarParkingExtraMinutes)} must be non-negative.");
+        }
+
+        ValidateTraffic(failures, options.Traffic);
+
         if (options.MaxMatrixCandidates < SchedulingGenerationOptions.MinimumMaxMatrixCandidates)
         {
             failures.Add($"{nameof(options.MaxMatrixCandidates)} must be at least {SchedulingGenerationOptions.MinimumMaxMatrixCandidates}.");
@@ -100,6 +112,42 @@ public sealed class SchedulingGenerationOptionsValidator : IValidateOptions<Sche
         }
 
         return failures.Count > 0 ? ValidateOptionsResult.Fail(failures) : ValidateOptionsResult.Success;
+    }
+
+    private static void ValidateTraffic(List<string> failures, TrafficOptions? traffic)
+    {
+        const string section = nameof(SchedulingGenerationOptions.Traffic);
+        if (traffic is null)
+        {
+            failures.Add($"{section} must not be null.");
+            return;
+        }
+
+        for (var index = 0; index < traffic.Periods.Length; index++)
+        {
+            var period = traffic.Periods[index];
+            var name = $"{section}.{nameof(traffic.Periods)}[{index}]";
+            if (period is null)
+            {
+                failures.Add($"{name} must not be null.");
+                continue;
+            }
+
+            if (period.Factor is < TrafficOptions.MinFactor or > TrafficOptions.MaxFactor)
+            {
+                failures.Add($"{name}.{nameof(period.Factor)} must be between {TrafficOptions.MinFactor} and {TrafficOptions.MaxFactor}.");
+            }
+
+            if (period.From >= period.To)
+            {
+                failures.Add($"{name}.{nameof(period.From)} must be earlier than {nameof(period.To)}.");
+            }
+
+            if (period.Days.Length == 0 || period.Days.Any(day => day is < 0 or > 6))
+            {
+                failures.Add($"{name}.{nameof(period.Days)} must list days from 0 (Sunday) to 6 (Saturday).");
+            }
+        }
     }
 
     /// <summary>Null là hợp lệ (giới hạn không đặt); khi đặt thì phải dương.</summary>

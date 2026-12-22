@@ -8,6 +8,9 @@ public enum PlanOptionKind
     StartEarlier,
     DropPlaces,
     IncreaseBudget,
+
+    /// <summary>The same window length, started later: the chosen places open after the start (UC-10 D5).</summary>
+    StartLater,
 }
 
 public sealed record ShortenedVisit(long PoiId, int FromMinutes, int ToMinutes);
@@ -31,9 +34,15 @@ public sealed record PlanOption(
 
 /// <summary>
 /// A chosen place that does not fit even on its own with the longest window. <paramref name="Reason"/> is one of
-/// <see cref="Itineraries.Common.StopInfeasibilityReasons"/>.
+/// <see cref="Itineraries.Common.StopInfeasibilityReasons"/>. <paramref name="OpenDays"/> lists the days it opens
+/// (0 = Sunday) when it is closed that day, otherwise null (UC-10 D5).
 /// </summary>
-public sealed record BlockedPlace(long PoiId, string PoiName, string Reason, TimeOnly? ClosesAt);
+public sealed record BlockedPlace(
+    long PoiId,
+    string PoiName,
+    string Reason,
+    TimeOnly? ClosesAt,
+    IReadOnlyList<int>? OpenDays = null);
 
 /// <summary>
 /// <paramref name="RequiredMinutes"/> is the window all the chosen places need, rounded up to a quarter hour. It is null
