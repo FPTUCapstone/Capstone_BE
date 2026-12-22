@@ -35,6 +35,27 @@ public sealed class StayInquiryTests
         Assert.Equal(StayInquiry.Declined, declined.Status);
     }
 
+    [Fact]
+    public void Declining_is_allowed_from_sent_or_replied_but_cannot_overwrite_a_declined_inquiry()
+    {
+        var sent = NewInquiry();
+        var replied = NewInquiry();
+        replied.TryReply(false, "Đang kiểm tra phòng.");
+        var declined = NewInquiry();
+        declined.TryReply(true, "Hết phòng.");
+
+        Assert.True(sent.TryDecline("  Hết phòng ngày khách chọn  "));
+        Assert.Equal(StayInquiry.Declined, sent.Status);
+        Assert.Equal("Hết phòng ngày khách chọn", sent.Reply);
+
+        Assert.True(replied.TryDecline("Đã kín phòng."));
+        Assert.Equal(StayInquiry.Declined, replied.Status);
+        Assert.Equal("Đã kín phòng.", replied.Reply);
+
+        Assert.False(declined.TryDecline("Lý do khác"));
+        Assert.Equal("Hết phòng.", declined.Reply);
+    }
+
     private static StayInquiry NewInquiry() => new(12, 34, null, new DateOnly(2026, 11, 28), new DateOnly(2026, 11, 30),
         2, "Mai", "mai@example.com", null, Guid.NewGuid(), new string('A', 64), DateTimeOffset.UtcNow);
 }

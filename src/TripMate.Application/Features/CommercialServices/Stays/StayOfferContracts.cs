@@ -13,14 +13,19 @@ namespace TripMate.Application.Features.CommercialServices.Stays;
 /// </summary>
 public sealed record ServiceOfferView(long Id, long StayInquiryId, long ServiceId, string ServiceName,
     DateTimeOffset StartsAtUtc, DateTimeOffset EndsAtUtc, int Quantity, decimal TotalPrice, string? Note, string Status,
-    DateTimeOffset ExpiresAtUtc, long? ServiceBookingId, string PaymentPolicy, int? DepositPercent, decimal AmountDueOnline, ReturnTerms? ReturnTerms = null)
+    DateTimeOffset ExpiresAtUtc, long? ServiceBookingId, string PaymentPolicy, int? DepositPercent, decimal AmountDueOnline,
+    ReturnTerms? ReturnTerms = null,
+    string? FulfilmentLocationLabel = null, string? PickupOrArrivalInstructions = null)
 {
     public static ServiceOfferView From(ServiceOffer offer, CommercialService service, DateTimeOffset nowUtc) => new(
         offer.Id, offer.StayInquiryId, offer.ServiceId, service.Name, offer.StartAtUtc, offer.EndAtUtc, offer.Quantity,
         offer.TotalPrice, offer.Note,
         offer.Status == ServiceOffer.Open && !offer.IsOpenAt(nowUtc) ? ServiceOffer.Expired : offer.Status,
         offer.ExpiresAtUtc, offer.ServiceBookingId, service.PaymentPolicy, service.DepositPercent,
-        ServiceBooking.AmountDueOnlineFor(service.PaymentPolicy, service.DepositPercent, offer.TotalPrice), LateFeePolicy.For(service));
+        ServiceBooking.AmountDueOnlineFor(service.PaymentPolicy, service.DepositPercent, offer.TotalPrice),
+        LateFeePolicy.For(service),
+        service.FulfilmentLocationLabel,
+        service.PickupOrArrivalInstructions);
 }
 
 /// <summary>Spec §12.5 E1/E2: the provider answers an inquiry with an offer for one hotel service of that POI.</summary>
