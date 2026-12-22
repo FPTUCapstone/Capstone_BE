@@ -1,6 +1,7 @@
 using MediatR;
 
 using TripMate.Application.Common.Models;
+using TripMate.Domain.Entities;
 
 namespace TripMate.Application.Features.CommercialServices.Management;
 
@@ -49,7 +50,10 @@ public sealed record ProviderManagedServiceDto(
     string? CancellationPolicySummary,
     IReadOnlyDictionary<string, object?> Attributes,
     int FutureOpenSlotCount,
-    DateTimeOffset LastUpdatedAtUtc);
+    DateTimeOffset LastUpdatedAtUtc,
+    string PaymentPolicy = CommercialService.PaymentPolicyPayAtVenue,
+    int? DepositPercent = null,
+    bool PaymentChannelReady = false);
 
 public sealed record SaveProviderCommercialServiceInput(
     long PoiId,

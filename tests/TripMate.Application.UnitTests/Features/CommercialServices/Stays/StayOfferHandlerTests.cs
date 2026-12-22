@@ -71,6 +71,70 @@ public sealed class StayOfferHandlerTests
     }
 
     [Fact]
+    public async Task Create_on_an_inquiry_with_an_accepted_offer_is_a_conflict()
+    {
+        await using var world = await World.CreateAsync();
+        var first = (await world.CreateOfferAsync()).Value;
+        (await world.AcceptAsync(first.Id)).IsSuccess.Should().BeTrue();
+
+        var second = await world.CreateOfferAsync(price: 1_900_000m);
+
+        second.ErrorCode.Should().Be("Stay.Conflict");
+        (await world.Db.ServiceOffers.AsNoTracking().SingleAsync()).Status.Should().Be(ServiceOffer.Accepted);
+    }
+
+    [Fact]
+    public async Task Decline_after_reply_or_withdrawn_offer_succeeds_and_closes_an_open_offer()
+    {
+        await using var world = await World.CreateAsync();
+        var offer = (await world.CreateOfferAsync()).Value;
+
+        var declined = await world.Handler(world.ProviderId, UserRole.ServiceProvider)
+            .Handle(new ReplyToStayInquiry(world.InquiryId, Declined: true, Reply: "Đã hết phòng."), default);
+
+        declined.IsSuccess.Should().BeTrue(declined.ErrorMessage);
+        declined.Value.Status.Should().Be(StayInquiry.Declined);
+        declined.Value.Reply.Should().Be("Đã hết phòng.");
+        (await world.Db.ServiceOffers.AsNoTracking().SingleAsync(item => item.Id == offer.Id)).Status
+            .Should().Be(ServiceOffer.Withdrawn);
+        world.Db.Notifications.Count(item => item.UserId == world.TravelerId && item.Type == "StayInquiryResponded")
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Decline_after_an_offer_is_accepted_is_refused()
+    {
+        await using var world = await World.CreateAsync();
+        var offer = (await world.CreateOfferAsync()).Value;
+        (await world.AcceptAsync(offer.Id)).IsSuccess.Should().BeTrue();
+
+        var declined = await world.Handler(world.ProviderId, UserRole.ServiceProvider)
+            .Handle(new ReplyToStayInquiry(world.InquiryId, Declined: true, Reply: "Hết phòng."), default);
+
+        declined.ErrorCode.Should().Be("Stay.Conflict");
+        (await world.Db.StayInquiries.AsNoTracking().SingleAsync()).Status.Should().Be(StayInquiry.Replied);
+    }
+
+    [Fact]
+    public async Task Decline_after_a_text_reply_succeeds_but_a_second_non_decline_reply_is_still_refused()
+    {
+        await using var world = await World.CreateAsync();
+        var firstReply = await world.Handler(world.ProviderId, UserRole.ServiceProvider)
+            .Handle(new ReplyToStayInquiry(world.InquiryId, Declined: false, Reply: "Cơ sở đang kiểm tra phòng."), default);
+        firstReply.IsSuccess.Should().BeTrue(firstReply.ErrorMessage);
+
+        var secondReply = await world.Handler(world.ProviderId, UserRole.ServiceProvider)
+            .Handle(new ReplyToStayInquiry(world.InquiryId, Declined: false, Reply: "Nội dung khác."), default);
+        secondReply.ErrorCode.Should().Be("Stay.Conflict");
+
+        var declined = await world.Handler(world.ProviderId, UserRole.ServiceProvider)
+            .Handle(new ReplyToStayInquiry(world.InquiryId, Declined: true, Reply: "Rất tiếc đã hết phòng."), default);
+        declined.IsSuccess.Should().BeTrue(declined.ErrorMessage);
+        declined.Value.Status.Should().Be(StayInquiry.Declined);
+        declined.Value.Reply.Should().Be("Rất tiếc đã hết phòng.");
+    }
+
+    [Fact]
     public async Task Create_needs_an_available_hotel_service_of_the_inquiry_poi()
     {
         await using var world = await World.CreateAsync();
@@ -207,17 +271,17 @@ public sealed class StayOfferHandlerTests
     [Fact]
     public async Task Withdraw_of_an_accepted_or_overdue_offer_is_refused()
     {
-        await using var world = await World.CreateAsync();
-        var offer = (await world.CreateOfferAsync()).Value;
-        (await world.AcceptAsync(offer.Id)).IsSuccess.Should().BeTrue();
+        await using var acceptedWorld = await World.CreateAsync();
+        var offer = (await acceptedWorld.CreateOfferAsync()).Value;
+        (await acceptedWorld.AcceptAsync(offer.Id)).IsSuccess.Should().BeTrue();
+        (await acceptedWorld.WithdrawAsync(offer.Id)).ErrorCode.Should().Be(CommercialServiceErrorCodes.OfferNotOpen);
 
-        (await world.WithdrawAsync(offer.Id)).ErrorCode.Should().Be(CommercialServiceErrorCodes.OfferNotOpen);
-
-        var overdue = (await world.CreateOfferAsync()).Value;
-        world.Clock.UtcNow = Now.AddHours(25);
-        var late = await world.WithdrawAsync(overdue.Id);
+        await using var overdueWorld = await World.CreateAsync();
+        var overdue = (await overdueWorld.CreateOfferAsync()).Value;
+        overdueWorld.Clock.UtcNow = Now.AddHours(25);
+        var late = await overdueWorld.WithdrawAsync(overdue.Id);
         late.ErrorCode.Should().Be(CommercialServiceErrorCodes.OfferExpired);
-        (await world.Db.ServiceOffers.AsNoTracking().SingleAsync(item => item.Id == overdue.Id)).Status
+        (await overdueWorld.Db.ServiceOffers.AsNoTracking().SingleAsync(item => item.Id == overdue.Id)).Status
             .Should().Be(ServiceOffer.Expired);
     }
 
@@ -308,18 +372,19 @@ public sealed class StayOfferHandlerTests
     [Fact]
     public async Task Accept_is_possible_until_the_exact_expiry_instant_and_then_expires_the_offer()
     {
-        await using var world = await World.CreateAsync();
-        var justInTime = (await world.CreateOfferAsync()).Value;
-        world.Clock.UtcNow = Now.AddHours(24).AddTicks(-1);
-        (await world.AcceptAsync(justInTime.Id)).IsSuccess.Should().BeTrue();
+        await using var acceptedWorld = await World.CreateAsync();
+        var justInTime = (await acceptedWorld.CreateOfferAsync()).Value;
+        acceptedWorld.Clock.UtcNow = Now.AddHours(24).AddTicks(-1);
+        (await acceptedWorld.AcceptAsync(justInTime.Id)).IsSuccess.Should().BeTrue();
 
-        world.Clock.UtcNow = Now;
-        var late = (await world.CreateOfferAsync()).Value;
-        world.Clock.UtcNow = Now.AddHours(24);
-        var result = await world.AcceptAsync(late.Id);
+        await using var lateWorld = await World.CreateAsync();
+        lateWorld.Clock.UtcNow = Now;
+        var late = (await lateWorld.CreateOfferAsync()).Value;
+        lateWorld.Clock.UtcNow = Now.AddHours(24);
+        var result = await lateWorld.AcceptAsync(late.Id);
 
         result.ErrorCode.Should().Be(CommercialServiceErrorCodes.OfferExpired);
-        (await world.Db.ServiceOffers.AsNoTracking().SingleAsync(item => item.Id == late.Id)).Status
+        (await lateWorld.Db.ServiceOffers.AsNoTracking().SingleAsync(item => item.Id == late.Id)).Status
             .Should().Be(ServiceOffer.Expired);
     }
 
@@ -403,7 +468,13 @@ public sealed class StayOfferHandlerTests
 
         traveler.Value.Offer!.Id.Should().Be(offer.Id);
         traveler.Value.Offer.Status.Should().Be(ServiceOffer.Open);
+        traveler.Value.Offer.FulfilmentLocationLabel.Should().Be("Quầy lễ tân tầng 1");
+        traveler.Value.Offer.PickupOrArrivalInstructions.Should().Be("Nhận phòng từ 14:00, mang CCCD.");
+        traveler.Value.FacilityAddress.Should().Be("123 Võ Nguyên Giáp, Đà Nẵng");
+        traveler.Value.FacilityLatitude.Should().Be(16m);
+        traveler.Value.FacilityLongitude.Should().Be(108m);
         provider.Value.Offer!.Id.Should().Be(offer.Id);
+        provider.Value.FacilityAddress.Should().Be("123 Võ Nguyên Giáp, Đà Nẵng");
         world.Clock.UtcNow = Now.AddHours(24);
         (await world.InquiryAsync(world.TravelerId, provider: false)).Value.Offer!.Status
             .Should().Be(ServiceOffer.Expired, "an overdue open offer reads as expired before the job runs");
@@ -493,7 +564,7 @@ public sealed class StayOfferHandlerTests
             otherHotelProvider.AssignAccount(other);
             db.ServiceProviders.AddRange(hotelProvider, otherHotelProvider);
             var hotelCategory = PoiCategory.Create("Hotel", null);
-            var poi = PointOfInterest.Create(hotelCategory, "Bien Xanh Resort", 16, 108, provider.Id, Now);
+            var poi = PointOfInterest.Create(hotelCategory, "Bien Xanh Resort", 16, 108, provider.Id, Now, "123 Võ Nguyên Giáp, Đà Nẵng");
             var elsewhere = PointOfInterest.Create(hotelCategory, "Khach San Khac", 16.1m, 108.1m, other.Id, Now);
             db.PointsOfInterest.AddRange(poi, elsewhere);
             await db.SaveChangesAsync();
@@ -502,7 +573,9 @@ public sealed class StayOfferHandlerTests
 
             var hotel = CommercialService.Create(hotelProvider, CommercialService.CategoryHotel, "Deluxe", 1_200_000m,
                 CommercialService.PriceUnitPerNight, CommercialService.AvailabilityAvailable, "VND", true, null, null, null,
-                Now, poiId: poi.Id, capacity: capacity);
+                Now, poiId: poi.Id, capacity: capacity,
+                fulfilmentLocationLabel: "Quầy lễ tân tầng 1",
+                pickupOrArrivalInstructions: "Nhận phòng từ 14:00, mang CCCD.");
             hotel.SetPaymentPolicy(policy, percent, Now);
             var restaurantProvider = ServiceProvider.Create("Nha hang Bien", CommercialService.CategoryRestaurant, ServiceProvider.StatusActive);
             restaurantProvider.AssignAccount(other);

@@ -50,6 +50,9 @@ public sealed partial class StayInquiryHandler
                 if (inquiry is null) return NotFound<ServiceOfferView>();
                 if (inquiry.Status == StayInquiry.Declined)
                     return Conflict<ServiceOfferView>("Yêu cầu đã bị từ chối nên không thể gửi báo giá.");
+                if (await db.ServiceOffers.AnyAsync(
+                        item => item.StayInquiryId == inquiry.Id && item.Status == ServiceOffer.Accepted, ct))
+                    return Conflict<ServiceOfferView>("Khách đã chấp nhận báo giá nên không thể gửi báo giá mới.");
 
                 var service = await db.CommercialServices.AsNoTracking().SingleOrDefaultAsync(item => item.Id == request.ServiceId, ct);
                 if (service is null || service.ServiceCategory != CommercialService.CategoryHotel
